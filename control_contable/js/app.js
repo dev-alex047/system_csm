@@ -4411,47 +4411,32 @@ function consultarUnidadArticulo(fila) {
 
 
 function bindUnidadesVenta() {
-    const selectorCodigo =
-    '#detalleVentaNota [data-item-campo="codigo"]';
-
-const selectorUnidad =
-    '#detalleVentaNota [data-item-campo="unidad"]';
-
-const selectorNombre =
-    '#detalleVentaNota [data-item-campo="nombre"]';
-
-$(document).on("input", selectorNombre, function() {
-
-    const $fila = $(this).closest("tr");
-    const item = obtenerItemUnidad($fila);
-
-    if (!item || !item.product_id) return;
-
-    item.product_id = null;
-    item.codigo = "";
-    item.unidad = "";
-    item.precio = "";
-    item.unidadCatalogo = false;
-
-    $fila.find('[data-item-campo="codigo"]').val("");
-
-    $fila.find('[data-item-campo="precio"]').val("");
-
-    $fila.find('[data-item-campo="unidad"]')
-        .val("")
-        .prop("disabled", false);
-
-    $fila.find(".unidad-info").text(
-        "Producto manual: selecciona la unidad"
-    );
-
-    actualizarTotalesVentaNota();
-
-});
-
-$(document).on("input", selectorCodigo, function() {
-
-    const $fila = $(this).closest("tr");
+    const selectorCodigo = '#detalleVentaNota [data-item-campo="codigo"]';
+    const selectorUnidad = '#detalleVentaNota [data-item-campo="unidad"]';
+    const selectorNombre = '#detalleVentaNota [data-item-campo="nombre"]';
+    
+    $(document).on("input", selectorNombre, function() {
+        const $fila = $(this).closest("tr");
+        const item = obtenerItemUnidad($fila);
+        
+        if (!item || !item.product_id) return;
+        
+        item.product_id = null;
+        item.codigo = "";
+        item.unidad = "";
+        item.precio = "";
+        item.unidadCatalogo = false;
+        
+        $fila.find('[data-item-campo="codigo"]').val("");
+        $fila.find('[data-item-campo="precio"]').val("");
+        $fila.find('[data-item-campo="unidad"]').val("").prop("disabled", false);
+        $fila.find(".unidad-info").text("Producto manual: selecciona la unidad");
+        
+        actualizarTotalesVentaNota();
+    });
+    
+    $(document).on("input", selectorCodigo, function() {
+        const $fila = $(this).closest("tr");
     const item = obtenerItemUnidad($fila);
 
     if (!item) return;
@@ -4463,16 +4448,11 @@ $(document).on("input", selectorCodigo, function() {
     item.unidadCatalogo = false;
 
     if (eraProductoCatalogo) {
-
         item.precio = "";
-
         $fila.find('[data-item-campo="precio"]').val("");
-
     }
 
-    $fila.find('[data-item-campo="unidad"]')
-        .val("")
-        .prop("disabled", false);
+    $fila.find('[data-item-campo="unidad"]').val("").prop("disabled", false);
 
     $fila.find(".unidad-info").text("");
 
@@ -4480,7 +4460,6 @@ $(document).on("input", selectorCodigo, function() {
 
 });
 }
-
 
 function activarAutocompleteProducto(fila) {
     const $fila = $(fila);

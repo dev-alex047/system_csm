@@ -142,9 +142,23 @@ private function unidadCatalogoCodigo($codigo) {
     if ($codigo === '') return null;
 
     $stmt = $this->ejecutarSqlVenta(
-        "SELECT unit FROM products WHERE code = ? LIMIT 2",
-        "s", [$codigo]
-    );
+
+    "SELECT unit
+     FROM products
+     WHERE corp_id = ?
+       AND code = ?
+       AND eliminado = 0
+       AND modo_precio = 'NORMAL'
+     LIMIT 2",
+
+    "ss",
+
+    [
+        $this->corpClientes(),
+        $codigo
+    ]
+
+);
 
     $resultado = $stmt->get_result();
     $primera = $resultado->fetch_assoc();
@@ -182,12 +196,16 @@ private function unidadVenta($item, $codigo) {
     ];*/
 
 
-$permitidas = [
-    "PZA", "PAQ", "CAJA", "SET", "KG", "G",
-    "TON", "M", "M2", "M3", "L", "ML",
-    "BULTO", "SACO", "ROLLO", "JGO",
-    "SERV", "HORA", "DIA", "VIAJE"
-];
+$permitidas = [];
+
+foreach ($this->unidadesProducto() as $grupo) {
+
+    $permitidas = array_merge(
+        $permitidas,
+        array_keys($grupo)
+    );
+
+}
 
 
     if (!in_array($unidad, $permitidas, true)) {
@@ -197,110 +215,157 @@ $permitidas = [
     return $unidad;
 }
 
-
 public function buscarProductosVenta($data = []) {
-    if (!$this->conn) {
-        return [
-            "status" => "error",
-            "answer" => "No existe conexión con MySQL.",
-            "code" => 500
-        ];
-    }
+
+    $json = [];
 
     try {
-        $buscar = $this->textoVenta($data, "buscar", 100);
 
-        if (strlen($buscar) < 2) {
-            return [
-                "status" => "ok",
-                "results" => [],
-                "code" => 200
-            ];
+        if (!$this->conn) {
+
+            throw new RuntimeException(
+                "No existe conexión con MySQL."
+            );
+
         }
 
-        $escapado = str_replace(
-            ["!", "%", "_"],
-            ["!!", "!%", "!_"],
-            $buscar
-        );
+        $corp = $this->corpClientes();
 
-        $contiene = "%" . $escapado . "%";
-        $empieza = $escapado . "%";
-
-        $stmt = $this->ejecutarSqlVenta(
-            "SELECT id, code, name, unit, public_price
-             FROM products
-             WHERE name LIKE ? ESCAPE '!'
-                OR code LIKE ? ESCAPE '!'
-                OR barcode LIKE ? ESCAPE '!'
-             ORDER BY
-                CASE
-                    WHEN code = ? THEN 0
-                    WHEN code LIKE ? ESCAPE '!' THEN 1
-                    WHEN name LIKE ? ESCAPE '!' THEN 2
-                    ELSE 3
-                END,
-                name ASC
-             LIMIT 12",
-            "ssssss",
-            [
-                $contiene,
-                $contiene,
-                $contiene,
-                $buscar,
-                $empieza,
-                $empieza
-            ]
+        $buscar = $this->textoVenta(
+            $data,
+            "buscar",
+            100
         );
 
         $productos = [];
 
-        $resultado = $stmt->get_result();
+        if (strlen($buscar) >= 2) {
 
-        while ($fila = $resultado->fetch_assoc()) {
-            $productos[] = [
-                "id" => (int)$fila["id"],
-                "codigo" => (string)($fila["code"] ?? ""),
-                "nombre" => (string)$fila["name"],
-                "unidad" => (string)($fila["unit"] ?? ""),
-                "precio" => $fila["public_price"] === null
-                    ? ""
-                    : number_format(
-                        (float)$fila["public_price"],
-                        2,
-                        ".",
-                        ""
-                    )
-            ];
+            $escapado = str_replace(
+                ["!", "%", "_"],
+                ["!!", "!%", "!_"],
+                $buscar
+            );
+
+            $contiene = "%" . $escapado . "%";
+            $empieza = $escapado . "%";
+
+            $stmt = $this->ejecutarSqlVenta(
+
+                "SELECT
+                    id,
+                    code,
+                    name,
+                    unit,
+                    precio1,
+                    modo_precio,
+                    tipo_producto,
+                    precio_variable
+
+                 FROM products
+
+                 WHERE corp_id = ?
+                   AND eliminado = 0
+                   AND modo_precio = 'NORMAL'
+
+                   AND (
+                       name LIKE ? ESCAPE '!'
+                       OR code LIKE ? ESCAPE '!'
+                       OR barcode LIKE ? ESCAPE '!'
+                   )
+
+                 ORDER BY
+
+                    CASE
+                        WHEN code = ? THEN 0
+                        WHEN code LIKE ? ESCAPE '!' THEN 1
+                        WHEN name LIKE ? ESCAPE '!' THEN 2
+                        ELSE 3
+                    END,
+
+                    name ASC,
+                    id ASC
+
+                 LIMIT 12",
+
+                "sssssss",
+
+                [
+                    $corp,
+                    $contiene,
+                    $contiene,
+                    $contiene,
+                    $buscar,
+                    $empieza,
+                    $empieza
+                ]
+
+            );
+
+            $resultado = $stmt->get_result();
+
+            while ($fila = $resultado->fetch_assoc()) {
+
+                $productos[] = [
+
+                    "id" => (int)$fila["id"],
+
+                    "codigo" =>
+                        (string)($fila["code"] ?? ""),
+
+                    "nombre" =>
+                        (string)$fila["name"],
+
+                    "unidad" =>
+                        (string)($fila["unit"] ?? ""),
+
+                    "precio" =>
+                        $fila["precio1"] === null
+                            ? ""
+                            : (string)$fila["precio1"],
+
+                    "modo_precio" =>
+                        $fila["modo_precio"],
+
+                    "tipo_producto" =>
+                        $fila["tipo_producto"],
+
+                    "precio_variable" =>
+                        (int)$fila["precio_variable"]
+
+                ];
+
+            }
+
+            $stmt->close();
+
         }
 
-        $stmt->close();
-
-        return [
-            "status" => "ok",
-            "answer" => "Productos consultados.",
-            "results" => $productos,
-            "code" => 200
-        ];
+        $json["status"] = "ok";
+        $json["answer"] = "Productos consultados.";
+        $json["results"] = $productos;
+        $json["code"] = 200;
 
     } catch (InvalidArgumentException $e) {
-        return [
-            "status" => "warning",
-            "answer" => $e->getMessage(),
-            "code" => 400
-        ];
+
+        $json["status"] = "warning";
+        $json["answer"] = $e->getMessage();
+        $json["code"] = 400;
 
     } catch (Throwable $e) {
-      
 
-        return [
-            "status" => "error",
-            "answer" => "No fue posible buscar productos.",
-            "code" => 500
-        ];
+        error_log(
+            "Búsqueda de productos: " . $e->getMessage()
+        );
+
+        $json["status"] = "error";
+        $json["answer"] = "No fue posible buscar productos.";
+        $json["code"] = 500;
+
     }
-}
 
+    return $json;
+}
 
 public function getUnidadProducto($data = []) {
     if (!$this->conn) {
@@ -4895,8 +4960,14 @@ public function operarCosteoComercial(array $data): array {
                 } elseif (in_array($m['grupo_flete'],['BLOCK','BLOCK_PESADO','TABIQUE_LIGERO','LADRILLO'],true) && $m['unidad'] === 'PZA') {
                     $pres = [['PZA','Pieza',1,1,1,0,1],['MILLAR','Millar',1000,1,1,0,0]];
                 } elseif ($m['grupo_flete'] === 'CEMENTO' && $m['unidad'] === 'KG') {
-                    $kg = $this->idCosteo($d,'kg_bulto');
-                    if (!in_array($kg,[25,50],true)) throw new InvalidArgumentException('Selecciona bulto de 25 o 50 kg.');
+                    $kg = $this->enteroProducto(
+    $d['kg_bulto'] ?? 0,
+    'kg_bulto',
+    1,
+    1000
+);
+                    
+                    
                     $pres = [['KG','Kilogramo',1,1,0,0,0],['BULTO_'.$kg,'Bulto de '.$kg.' kg',$kg,1,1,0,1],['TON','Tonelada',1000,1,1,0,0]];
                 } else throw new InvalidArgumentException('Configura manualmente las presentaciones de este grupo.');
                 $valores = []; $partes = [];
@@ -5048,8 +5119,22 @@ $sqls = [
     'materiales' => "SELECT id,producto_id,codigo,nombre,unidad,costo_unitario,grupo_flete,peso_unitario_kg,activo,eliminado
         FROM materiales_costeo WHERE corp_id=? AND activo=1 {$filtro} ORDER BY nombre",
 
-    'listas' => "SELECT id,nombre,activo,eliminado
-        FROM listas_precios_costeo WHERE corp_id=? AND activo=1 {$filtro} ORDER BY nombre",
+    'listas' => "SELECT
+        id,
+        nombre,
+        tipo_precio_id,
+        activo,
+        eliminado
+
+    FROM listas_precios_costeo
+
+    WHERE corp_id = ?
+      AND activo = 1 {$filtro}
+
+    ORDER BY
+        tipo_precio_id IS NULL,
+        tipo_precio_id,
+        nombre",
 
     'vehiculos' => "SELECT id,nombre,tipo,unidad_capacidad,capacidad,
         rendimiento_km_litro,costo_fijo_viaje,vin,tipo_transporte,
@@ -5733,9 +5818,64 @@ public function guardarCatalogoCosteo(array $data): array {
                 }
                 $producto = trim((string)($data['producto_id'] ?? ''));
                 $productoId = $producto === '' ? null : filter_var($producto,FILTER_VALIDATE_INT,['options'=>['min_range'=>1]]);
-                if ($productoId === false || ($productoId && !$this->filaCosteo('SELECT id FROM products WHERE id=?',[$productoId]))) {
-                    throw new InvalidArgumentException('El producto relacionado no existe.');
-                }
+                if ($productoId === false) {
+
+    throw new InvalidArgumentException(
+        'El identificador del producto no es válido.'
+    );
+
+}
+
+if ($productoId !== null) {
+
+    $productoRelacionado = $this->filaCosteo(
+
+        "SELECT id, unit, modo_precio, tipo_producto
+         FROM products
+         WHERE corp_id = ?
+           AND id = ?
+           AND eliminado = 0
+         LIMIT 1",
+
+        [
+            $corp,
+            $productoId
+        ]
+
+    );
+
+    if (!$productoRelacionado) {
+
+        throw new InvalidArgumentException(
+            'El producto relacionado no existe.'
+        );
+
+    }
+
+    if (
+        $productoRelacionado['tipo_producto'] !==
+        'PRODUCTO'
+    ) {
+
+        throw new InvalidArgumentException(
+            'No puedes relacionar un servicio con un material.'
+        );
+
+    }
+
+    if (
+        $productoRelacionado['modo_precio'] === 'ESPECIAL' &&
+        $productoRelacionado['unit'] !== $unidad
+    ) {
+
+        throw new InvalidArgumentException(
+            'La unidad base del producto y del material ' .
+            'deben coincidir.'
+        );
+
+    }
+
+}
                 $peso = trim((string)($data['peso_unitario_kg'] ?? ''));
                 $peso = $peso === '' ? null : $decimal($this->enteroCosteo($peso,4),4);
                 if ($id && $this->filaCosteo('SELECT p.id FROM materiales_presentaciones p JOIN materiales_costeo m ON m.corp_id=p.corp_id AND m.id=p.material_id WHERE m.corp_id=? AND m.id=? AND m.unidad<>? LIMIT 1',[$corp,$id,$unidad])) {
@@ -5986,9 +6126,70 @@ if ($pesoBruto !== null && $cargaUtil !== null &&
                 break;
 
             case 'lista':
-                $campos = ['nombre'];
-                $valores = [$leer('nombre', 100)];
-                break;
+
+    $nombre = $leer('nombre', 80);
+
+    if ($nombre === '') {
+
+        throw new InvalidArgumentException(
+            'Indica el nombre de la lista de precios.'
+        );
+
+    }
+
+    $campos = ['nombre'];
+    $valores = [$nombre];
+
+    if (array_key_exists('tipo_precio_id', $data)) {
+
+        $tipoPrecio = $data['tipo_precio_id'];
+
+        $tipoPrecio = $tipoPrecio === '' ||
+                      $tipoPrecio === null
+            ? null
+            : $this->enteroProducto(
+                $tipoPrecio,
+                'tipo_precio_id',
+                1,
+                10
+            );
+
+        if ($tipoPrecio !== null) {
+
+            $ocupada = $this->filaCosteo(
+
+                "SELECT id, nombre
+                 FROM listas_precios_costeo
+                 WHERE corp_id = ?
+                   AND tipo_precio_id = ?
+                   AND id <> ?
+                 LIMIT 1",
+
+                [
+                    $corp,
+                    $tipoPrecio,
+                    $id
+                ]
+
+            );
+
+            if ($ocupada) {
+
+                throw new InvalidArgumentException(
+                    'Este tipo de precio ya está relacionado ' .
+                    'con otra lista.'
+                );
+
+            }
+
+        }
+
+        $campos[] = 'tipo_precio_id';
+        $valores[] = $tipoPrecio;
+
+    }
+
+    break;
 
             case 'presentacion':
                 $materialId = $this->idCosteo($data,'material_id');
@@ -6011,6 +6212,33 @@ if ($pesoBruto !== null && $cargaUtil !== null &&
                     $anterior = $this->filaCosteo('SELECT material_id,codigo,factor_numerador,factor_denominador FROM materiales_presentaciones WHERE corp_id=? AND id=?',[$corp,$id]);
                     if (!$anterior || (int)$anterior['material_id'] !== $materialId || $anterior['codigo'] !== $codigo || (int)$anterior['factor_numerador'] !== $num || (int)$anterior['factor_denominador'] !== $den) throw new InvalidArgumentException('La equivalencia publicada no se modifica: crea otra presentación.');
                 }
+                // FACTOR COMERCIAL DE LA PRESENTACIÓN
+
+if (array_key_exists('factor_comercial', $data)) {
+
+    $factor = $this->decimalProducto(
+        $data['factor_comercial'],
+        'factor_comercial',
+        6,
+        6
+    );
+
+    if (
+        $factor === null ||
+        (float)$factor <= 0
+    ) {
+
+        throw new InvalidArgumentException(
+            'El factor comercial debe ser mayor que cero.'
+        );
+
+    }
+
+    $campos[] = 'factor_comercial';
+
+    $valores[] = $factor;
+
+}
                 break;
 
             case 'tarifa':
@@ -6863,14 +7091,7 @@ $stmt = $this->ejecutarSqlVenta(
 
             $stmt->close();
 
-            $precios = [];
-
-            for ($i = 1; $i <= 10; $i++) {
-                $precios[] = [
-                    'id' => $i,
-                    'nombre' => 'Tipo de precio ' . $i
-                ];
-            }
+            $precios = $this->listasProducto($corp);
 
             return [
                 'status' => 'ok',
@@ -9575,7 +9796,1928 @@ public function eliminarTasaFinanciamiento(
     }
 }
 
+//productos:
 
+/* ============================================
+   ADMINISTRACIÓN DE PRODUCTOS Y SERVICIOS
+============================================ */
+
+private function operacionProducto(
+    callable $operacion,
+    string $mensaje
+): array {
+
+    $json = [];
+
+    try {
+
+        if (!$this->conn) {
+            throw new RuntimeException(
+                "No existe conexión con MySQL."
+            );
+        }
+
+        $corp = $this->corpClientes();
+
+        $this->exigirAdminClientes();
+
+        $json["results"] = $operacion($corp);
+        $json["status"] = "ok";
+        $json["answer"] = $mensaje;
+        $json["code"] = 200;
+
+    } catch (DomainException $e) {
+
+        $json["status"] = "warning";
+        $json["answer"] = $e->getMessage();
+        $json["code"] = 403;
+
+    } catch (InvalidArgumentException | JsonException $e) {
+
+        $json["status"] = "warning";
+
+        $json["answer"] = $e instanceof JsonException
+            ? "Los datos del producto no son válidos."
+            : $e->getMessage();
+
+        $json["code"] = 400;
+
+    } catch (OutOfBoundsException $e) {
+
+        $json["status"] = "warning";
+        $json["answer"] = $e->getMessage();
+        $json["code"] = 404;
+
+    } catch (UnexpectedValueException $e) {
+
+        $json["status"] = "warning";
+        $json["answer"] = $e->getMessage();
+        $json["code"] = 409;
+
+    } catch (Throwable $e) {
+
+        error_log(
+            "Productos: " . $e->getMessage()
+        );
+
+        if ((int)$e->getCode() === 1062) {
+
+            $json["status"] = "warning";
+            $json["answer"] =
+                "Ya existe un registro con esos datos.";
+            $json["code"] = 409;
+
+        } else {
+
+            $json["status"] = "error";
+            $json["answer"] =
+                "No fue posible completar la operación.";
+            $json["code"] = 500;
+
+        }
+
+    }
+
+    return $json;
+}
+
+
+private function textoProducto(
+    array $data,
+    string $campo,
+    int $maximo,
+    bool $obligatorio = false
+): ?string {
+
+    $valor = $data[$campo] ?? "";
+
+    if (!is_string($valor) && !is_int($valor)) {
+        throw new InvalidArgumentException(
+            "Dato inválido: " . $campo
+        );
+    }
+
+    $valor = trim((string)$valor);
+
+    if (
+        strlen($valor) > $maximo ||
+        strpos($valor, "\0") !== false ||
+        !preg_match('//u', $valor)
+    ) {
+
+        throw new InvalidArgumentException(
+            "Revisa la longitud o contenido de " . $campo . "."
+        );
+
+    }
+
+    if ($obligatorio && $valor === "") {
+
+        throw new InvalidArgumentException(
+            "El campo " . $campo . " es obligatorio."
+        );
+
+    }
+
+    return $valor === "" ? null : $valor;
+}
+
+
+private function decimalProducto(
+    $valor,
+    string $campo,
+    int $enteros = 8,
+    int $decimales = 2
+): ?string {
+
+    if ($valor === null || $valor === "") {
+        return null;
+    }
+
+    if (!is_string($valor) && !is_int($valor)) {
+
+        throw new InvalidArgumentException(
+            "Valor numérico inválido: " . $campo
+        );
+
+    }
+
+    $valor = trim((string)$valor);
+
+    $patron = '/^\d{1,' . $enteros .
+        '}(?:\.\d{1,' . $decimales . '})?$/D';
+
+    if (!preg_match($patron, $valor)) {
+
+        throw new InvalidArgumentException(
+            "Revisa el valor de " . $campo .
+            ". Utiliza punto decimal y valores no negativos."
+        );
+
+    }
+
+    $partes = explode(".", $valor, 2);
+
+    return (string)(int)$partes[0] . "." .
+        str_pad(
+            $partes[1] ?? "",
+            $decimales,
+            "0"
+        );
+}
+
+
+private function enteroProducto(
+    $valor,
+    string $campo,
+    int $minimo = 0,
+    int $maximo = 2147483647
+): int {
+
+    if (!is_string($valor) && !is_int($valor)) {
+
+        throw new InvalidArgumentException(
+            "Valor inválido: " . $campo
+        );
+
+    }
+
+    $numero = filter_var(
+        $valor,
+        FILTER_VALIDATE_INT,
+        [
+            "options" => [
+                "min_range" => $minimo,
+                "max_range" => $maximo
+            ]
+        ]
+    );
+
+    if ($numero === false) {
+
+        throw new InvalidArgumentException(
+            "Revisa el valor de " . $campo . "."
+        );
+
+    }
+
+    return $numero;
+}
+
+private function unidadesProducto(): array {
+
+    return [
+
+        "Conteo y empaque" => [
+            "PZA" => "Pieza",
+            "UND" => "Unidad",
+            "PAR" => "Par",
+            "PAQ" => "Paquete",
+            "CAJA" => "Caja",
+            "LOTE" => "Lote",
+            "JGO" => "Juego",
+            "SET" => "Set",
+            "MILLAR" => "Millar",
+            "BULTO" => "Bulto",
+            "SACO" => "Saco",
+            "ROLLO" => "Rollo",
+            "BOBINA" => "Bobina",
+            "CUBETA" => "Cubeta",
+            "BOTE" => "Bote",
+            "VAR" => "Variedad"
+        ],
+
+        "Peso" => [
+            "MG" => "Miligramo",
+            "G" => "Gramo",
+            "KG" => "Kilogramo",
+            "TON" => "Tonelada"
+        ],
+
+        "Longitud" => [
+            "MM" => "Milímetro",
+            "CM" => "Centímetro",
+            "M" => "Metro",
+            "M2" => "Metro cuadrado"
+        ],
+
+        "Volumen" => [
+            "ML" => "Mililitro",
+            "L" => "Litro",
+            "GAL" => "Galón",
+            "M3" => "Metro cúbico"
+        ],
+
+        "Tiempo y servicios" => [
+            "SEG" => "Segundo",
+            "MIN" => "Minuto",
+            "HORA" => "Hora",
+            "DIA" => "Día",
+            "SEMANA" => "Semana",
+            "MES" => "Mes",
+            "ANIO" => "Año",
+            "SERV" => "Servicio",
+            "VIAJE" => "Viaje"
+        ]
+
+    ];
+}
+
+private function listasProducto(string $corp): array {
+
+    $registros = $this->filasCosteo(
+        "SELECT id, nombre, tipo_precio_id
+         FROM listas_precios_costeo
+         WHERE corp_id = ?
+           AND activo = 1
+           AND eliminado = 0
+           AND tipo_precio_id BETWEEN 1 AND 10
+         ORDER BY tipo_precio_id",
+        [$corp]
+    );
+
+    $relaciones = [];
+
+    foreach ($registros as $registro) {
+
+        $relaciones[
+            (int)$registro["tipo_precio_id"]
+        ] = $registro;
+
+    }
+
+    $listas = [];
+
+    for ($i = 1; $i <= 10; $i++) {
+
+        $relacion = $relaciones[$i] ?? null;
+
+        $listas[] = [
+            "id" => $i,
+
+            "nombre" => $relacion
+                ? $relacion["nombre"]
+                : (
+                    $i === 1
+                        ? "Público general"
+                        : "Tipo de precio " . $i
+                ),
+
+            "campo" => "precio" . $i,
+
+            "campo_desde" => $i === 1
+                ? null
+                : "desde" . $i,
+
+            "lista_costeo_id" => $relacion
+                ? (int)$relacion["id"]
+                : null
+        ];
+
+    }
+
+    return $listas;
+}
+
+public function getCatalogosProductos(): array {
+
+    $json = [];
+
+    $json = $this->operacionProducto(
+
+        function (string $corp): array {
+
+            $clasificaciones = $this->filasCosteo(
+                "SELECT DISTINCT classification AS nombre
+                 FROM products
+                 WHERE corp_id = ?
+                   AND eliminado = 0
+                   AND classification IS NOT NULL
+                   AND TRIM(classification) <> ''
+                 ORDER BY classification",
+                [$corp]
+            );
+
+            return [
+
+                "unidades" => $this->unidadesProducto(),
+
+                "listas" => $this->listasProducto($corp),
+
+                "clasificaciones" => $clasificaciones,
+
+                "tipos_producto" => [
+
+                    [
+                        "id" => "PRODUCTO",
+                        "nombre" => "Producto"
+                    ],
+
+                    [
+                        "id" => "SERVICIO",
+                        "nombre" => "Servicio"
+                    ]
+
+                ],
+
+                "modos_precio" => [
+
+                    [
+                        "id" => "NORMAL",
+                        "nombre" => "Precio normal"
+                    ],
+
+                    [
+                        "id" => "ESPECIAL",
+                        "nombre" => "Material especial"
+                    ]
+
+                ],
+
+                "grupos_flete" => [
+
+                    [
+                        "id" => "PETREO",
+                        "nombre" => "Materiales pétreos"
+                    ],
+
+                    [
+                        "id" => "BLOCK",
+                        "nombre" => "Block"
+                    ],
+
+                    [
+                        "id" => "BLOCK_PESADO",
+                        "nombre" => "Block pesado"
+                    ],
+
+                    [
+                        "id" => "TABIQUE_LIGERO",
+                        "nombre" => "Tabique ligero"
+                    ],
+
+                    [
+                        "id" => "LADRILLO",
+                        "nombre" => "Ladrillo"
+                    ],
+
+                    [
+                        "id" => "CEMENTO",
+                        "nombre" => "Cementos y acabados"
+                    ],
+
+                    [
+                        "id" => "OTRO",
+                        "nombre" => "Otros materiales"
+                    ]
+
+                ],
+
+                "tipos_iva" => [
+                    ["id" => "TASA", "nombre" => "Tasa"],
+                    ["id" => "EXENTO", "nombre" => "Exento"]
+                ],
+
+                "tipos_ieps" => [
+                    ["id" => "TASA", "nombre" => "Tasa"],
+                    ["id" => "CUOTA", "nombre" => "Cuota"]
+                ]
+
+            ];
+
+        },
+
+        "Catálogos consultados correctamente."
+
+    );
+
+    return $json;
+}
+
+public function getProductos(array $data = []): array {
+
+    $json = [];
+
+    $json = $this->operacionProducto(
+
+        function (string $corp) use ($data): array {
+
+            $buscar = $this->textoProducto(
+                $data,
+                "buscar",
+                100
+            ) ?? "";
+
+            $tipo = $data["tipo"] ?? "TODOS";
+            $modo = $data["modo"] ?? "TODOS";
+
+            $clasificacion = $this->textoProducto(
+                $data,
+                "clasificacion",
+                255
+            );
+
+            if (!in_array(
+                $tipo,
+                ["TODOS", "PRODUCTO", "SERVICIO"],
+                true
+            )) {
+
+                throw new InvalidArgumentException(
+                    "Tipo de producto inválido."
+                );
+
+            }
+
+            if (!in_array(
+                $modo,
+                ["TODOS", "NORMAL", "ESPECIAL"],
+                true
+            )) {
+
+                throw new InvalidArgumentException(
+                    "Modalidad de precio inválida."
+                );
+
+            }
+
+            $pagina = $this->enteroProducto(
+                $data["pagina"] ?? 1,
+                "pagina",
+                1,
+                100000
+            );
+
+            $limite = 25;
+
+            $where = " WHERE p.corp_id = ?
+                       AND p.eliminado = 0";
+
+            $tipos = "s";
+            $params = [$corp];
+
+            if ($buscar !== "") {
+
+                $patron = "%" . str_replace(
+                    ["!", "%", "_"],
+                    ["!!", "!%", "!_"],
+                    $buscar
+                ) . "%";
+
+                $where .= " AND (
+                    p.name LIKE ? ESCAPE '!'
+                    OR p.code LIKE ? ESCAPE '!'
+                    OR p.barcode LIKE ? ESCAPE '!'
+                    OR p.brand LIKE ? ESCAPE '!'
+                    OR p.classification LIKE ? ESCAPE '!'
+                )";
+
+                $tipos .= "sssss";
+
+                array_push(
+                    $params,
+                    $patron,
+                    $patron,
+                    $patron,
+                    $patron,
+                    $patron
+                );
+
+            }
+
+            if ($tipo !== "TODOS") {
+
+                $where .= " AND p.tipo_producto = ?";
+                $tipos .= "s";
+                $params[] = $tipo;
+
+            }
+
+            if ($modo !== "TODOS") {
+
+                $where .= " AND p.modo_precio = ?";
+                $tipos .= "s";
+                $params[] = $modo;
+
+            }
+
+            if ($clasificacion !== null) {
+
+                $where .= " AND p.classification = ?";
+                $tipos .= "s";
+                $params[] = $clasificacion;
+
+            }
+
+
+            // TOTAL DE REGISTROS
+
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT COUNT(*) AS total
+                 FROM products p" . $where,
+                $tipos,
+                $params
+            );
+
+            $total = (int)$stmt->get_result()
+                ->fetch_assoc()["total"];
+
+            $stmt->close();
+
+            $paginas = max(
+                1,
+                (int)ceil($total / $limite)
+            );
+
+            $pagina = min($pagina, $paginas);
+
+            $offset = ($pagina - 1) * $limite;
+
+
+            // CONSULTAR PRODUCTOS
+
+            $columnasPrecios = [];
+
+            for ($i = 1; $i <= 10; $i++) {
+                $columnasPrecios[] = "p.precio" . $i;
+            }
+
+            $sql = "SELECT
+                        p.id,
+                        p.code,
+                        p.name,
+                        p.unit,
+                        p.tipo_producto,
+                        p.modo_precio,
+                        p.precio_variable,
+                        p.classification,
+                        p.categoria_id,
+                        p.brand,
+                        p.barcode,
+                        p.presentation,
+                        p.public_price,
+                        p.purchase_price,
+                        p.stock,
+                        p.image_path,
+                        p.version_catalogo,
+                        p.updated_at,
+
+                        " . implode(",", $columnasPrecios) . ",
+
+                        m.id AS material_id,
+                        m.grupo_flete,
+                        m.activo AS material_activo
+
+                    FROM products p
+
+                    LEFT JOIN materiales_costeo m
+                        ON m.corp_id = p.corp_id
+                       AND m.producto_id = p.id
+                       AND m.eliminado = 0
+
+                    " . $where . "
+
+                    ORDER BY p.name ASC, p.id ASC
+
+                    LIMIT ? OFFSET ?";
+
+            $stmt = $this->ejecutarSqlVenta(
+                $sql,
+                $tipos . "ii",
+                array_merge(
+                    $params,
+                    [$limite, $offset]
+                )
+            );
+
+            $productos = $stmt->get_result()
+                ->fetch_all(MYSQLI_ASSOC);
+
+            $stmt->close();
+
+
+            // NORMALIZAR RESULTADOS
+
+            foreach ($productos as &$producto) {
+
+                $producto["id"] = (int)$producto["id"];
+
+                $producto["version_catalogo"] =
+                    (int)$producto["version_catalogo"];
+
+                $producto["precio_variable"] =
+                    (int)$producto["precio_variable"];
+
+                $producto["material_id"] =
+                    $producto["material_id"] === null
+                        ? null
+                        : (int)$producto["material_id"];
+
+                $producto["requiere_configuracion"] =
+                    $producto["modo_precio"] === "ESPECIAL" &&
+                    (
+                        $producto["material_id"] === null ||
+                        (int)$producto["material_activo"] !== 1
+                    );
+
+            }
+
+            unset($producto);
+
+            return [
+                "productos" => $productos,
+                "total" => $total,
+                "pagina" => $pagina,
+                "paginas" => $paginas,
+                "limite" => $limite
+            ];
+
+        },
+
+        "Productos consultados correctamente."
+
+    );
+
+    return $json;
+}
+
+public function getProducto(array $data = []): array {
+
+    $json = [];
+
+    $json = $this->operacionProducto(
+
+        function (string $corp) use ($data): array {
+
+            $id = $this->enteroProducto(
+                $data["id"] ?? 0,
+                "id",
+                1
+            );
+
+            $producto = $this->filaCosteo(
+
+                "SELECT *
+                 FROM products
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND eliminado = 0
+                 LIMIT 1",
+
+                [$corp, $id]
+
+            );
+
+            if (!$producto) {
+
+                throw new OutOfBoundsException(
+                    "El producto no existe o fue eliminado."
+                );
+
+            }
+
+            unset(
+                $producto["myuser_id"],
+                $producto["corp_id"]
+            );
+
+            $producto["id"] = (int)$producto["id"];
+
+            $producto["version_catalogo"] =
+                (int)$producto["version_catalogo"];
+
+
+            // MATERIAL ESPECIAL RELACIONADO
+
+            $material = $this->filaCosteo(
+
+                "SELECT
+                    id,
+                    producto_id,
+                    codigo,
+                    nombre,
+                    unidad,
+                    costo_unitario,
+                    grupo_flete,
+                    peso_unitario_kg,
+                    activo
+
+                 FROM materiales_costeo
+
+                 WHERE corp_id = ?
+                   AND producto_id = ?
+                   AND eliminado = 0
+
+                 LIMIT 1",
+
+                [$corp, $id]
+
+            );
+
+            $presentaciones = [];
+
+            if ($material) {
+
+                $presentaciones = $this->filasCosteo(
+
+                    "SELECT
+                        id,
+                        codigo,
+                        nombre,
+                        factor_numerador,
+                        factor_denominador,
+                        factor_comercial,
+                        permite_entrada,
+                        permite_venta,
+                        permite_mezcla,
+                        cantidad_entera,
+                        activo
+
+                     FROM materiales_presentaciones
+
+                     WHERE corp_id = ?
+                       AND material_id = ?
+                       AND eliminado = 0
+
+                     ORDER BY
+                        factor_numerador /
+                        NULLIF(factor_denominador, 0),
+                        id",
+
+                    [
+                        $corp,
+                        $material["id"]
+                    ]
+
+                );
+
+            }
+
+            return [
+                "producto" => $producto,
+                "material" => $material,
+                "presentaciones" => $presentaciones
+            ];
+
+        },
+
+        "Producto consultado correctamente."
+
+    );
+
+    return $json;
+}
+
+private function preciosProducto(
+    array $data,
+    string $modo,
+    int $variable
+): array {
+
+    $campos = [];
+
+    // PRECIO 1: SE GUARDA EN PUBLIC_PRICE
+
+    $campos["public_price"] = $this->decimalProducto(
+        $data["precio1"] ?? null,
+        "precio1"
+    );
+
+    $precioPublico = $campos["public_price"] === null
+        ? null
+        : $this->centavosVenta(
+            $campos["public_price"]
+        );
+
+    if (
+        $modo === "NORMAL" &&
+        $variable === 0 &&
+        ($precioPublico === null || $precioPublico <= 0)
+    ) {
+
+        throw new InvalidArgumentException(
+            "Indica el precio de venta al público."
+        );
+
+    }
+
+    if ($precioPublico !== null && $precioPublico > 100000000) {
+
+        throw new InvalidArgumentException(
+            "El precio público supera el máximo permitido."
+        );
+
+    }
+
+    $cantidadAnterior = 0;
+
+
+    // PRECIOS 2 A 10
+
+    for ($i = 2; $i <= 10; $i++) {
+
+        $clavePrecio = "precio" . $i;
+        $claveDesde = "desde" . $i;
+
+        $precio = $this->decimalProducto(
+            $data[$clavePrecio] ?? null,
+            $clavePrecio
+        );
+
+        $desde = $this->decimalProducto(
+            $data[$claveDesde] ?? null,
+            $claveDesde,
+            6,
+            2
+        );
+
+        $precioCentavos = $precio === null
+            ? null
+            : $this->centavosVenta($precio);
+
+        $cantidad100 = $desde === null
+            ? 0
+            : $this->centavosVenta($desde);
+
+
+        // CERO EN UN PRECIO ADICIONAL SIGNIFICA
+        // QUE NO SE HA CONFIGURADO ESA LISTA.
+
+        if ($precioCentavos === 0) {
+
+            $precio = null;
+            $precioCentavos = null;
+
+        }
+
+        if (
+            $precioCentavos !== null &&
+            $precioCentavos > 100000000
+        ) {
+
+            throw new InvalidArgumentException(
+                "El precio " . $i .
+                " supera el máximo permitido."
+            );
+
+        }
+
+
+        // CERO EN DESDE SIGNIFICA SIN PRECIO
+        // AUTOMÁTICO POR CANTIDAD.
+
+        if ($cantidad100 === 0) {
+            $desde = null;
+        }
+
+        if ($desde !== null) {
+
+            if ($precioCentavos === null) {
+
+                throw new InvalidArgumentException(
+                    "Configura un importe para el precio " . $i .
+                    " antes de indicar una cantidad mínima."
+                );
+
+            }
+
+            if (
+                $cantidad100 <= $cantidadAnterior ||
+                $cantidad100 > 10000000
+            ) {
+
+                throw new InvalidArgumentException(
+                    "Las cantidades mínimas deben ser progresivas " .
+                    "y no superar las 100,000 unidades. " .
+                    "Revisa el precio " . $i . "."
+                );
+
+            }
+
+            $cantidadAnterior = $cantidad100;
+
+        }
+
+        $campos[$clavePrecio] = $precio;
+        $campos[$claveDesde] = $desde;
+
+    }
+
+    return $campos;
+}
+
+private function fiscalProducto(array $data): array {
+
+    $campos = [];
+
+    $campos["clave_prod_serv_sat"] =
+        $this->textoProducto(
+            $data,
+            "clave_prod_serv_sat",
+            8
+        );
+
+    $campos["clave_unidad_sat"] =
+        $this->textoProducto(
+            $data,
+            "clave_unidad_sat",
+            3
+        );
+
+    $campos["objeto_impuesto_sat"] =
+        $this->textoProducto(
+            $data,
+            "objeto_impuesto_sat",
+            2
+        );
+
+
+    // CLAVE DE PRODUCTO O SERVICIO SAT
+
+    if (
+        $campos["clave_prod_serv_sat"] !== null &&
+        !preg_match(
+            '/^\d{8}$/D',
+            $campos["clave_prod_serv_sat"]
+        )
+    ) {
+
+        throw new InvalidArgumentException(
+            "La clave de producto SAT debe tener ocho dígitos."
+        );
+
+    }
+
+
+    // CLAVE DE UNIDAD SAT
+
+    if ($campos["clave_unidad_sat"] !== null) {
+
+        $campos["clave_unidad_sat"] = strtoupper(
+            $campos["clave_unidad_sat"]
+        );
+
+        if (!preg_match(
+            '/^[A-Z0-9]{1,3}$/D',
+            $campos["clave_unidad_sat"]
+        )) {
+
+            throw new InvalidArgumentException(
+                "La clave de unidad SAT no es válida."
+            );
+
+        }
+
+    }
+
+
+    // OBJETO DE IMPUESTO
+
+    if (
+        $campos["objeto_impuesto_sat"] !== null &&
+        !preg_match(
+            '/^\d{2}$/D',
+            $campos["objeto_impuesto_sat"]
+        )
+    ) {
+
+        throw new InvalidArgumentException(
+            "El objeto de impuesto no es válido."
+        );
+
+    }
+
+
+    // IVA
+
+    $tipoIva = $this->textoProducto(
+        $data,
+        "tipo_iva",
+        10
+    );
+
+    if (!in_array(
+        $tipoIva,
+        [null, "TASA", "EXENTO"],
+        true
+    )) {
+
+        throw new InvalidArgumentException(
+            "Selecciona un tipo de IVA válido."
+        );
+
+    }
+
+    $tasaIva = $this->decimalProducto(
+        $data["tasa_iva"] ?? null,
+        "tasa_iva",
+        3,
+        4
+    );
+
+    if ($tipoIva === "TASA") {
+
+        if ($tasaIva === null || (float)$tasaIva > 100) {
+
+            throw new InvalidArgumentException(
+                "Indica una tasa de IVA válida."
+            );
+
+        }
+
+    } else {
+
+        $tasaIva = null;
+
+    }
+
+    $campos["tipo_iva"] = $tipoIva;
+    $campos["tasa_iva"] = $tasaIva;
+
+
+    // IEPS
+
+    $tipoIeps = $this->textoProducto(
+        $data,
+        "tipo_ieps",
+        10
+    );
+
+    if (!in_array(
+        $tipoIeps,
+        [null, "TASA", "CUOTA"],
+        true
+    )) {
+
+        throw new InvalidArgumentException(
+            "Selecciona un tipo de IEPS válido."
+        );
+
+    }
+
+    $valorIeps = $this->decimalProducto(
+        $data["valor_ieps"] ?? null,
+        "valor_ieps",
+        6,
+        6
+    );
+
+    if ($tipoIeps !== null && $valorIeps === null) {
+
+        throw new InvalidArgumentException(
+            "Indica el valor del IEPS."
+        );
+
+    }
+
+    $campos["tipo_ieps"] = $tipoIeps;
+
+    $campos["valor_ieps"] = $tipoIeps === null
+        ? null
+        : $valorIeps;
+
+
+    // PRECIOS CON IMPUESTOS INCLUIDOS
+
+    $incluye = $data["precios_incluyen_impuestos"] ?? null;
+
+    $campos["precios_incluyen_impuestos"] =
+        $incluye === null || $incluye === ""
+            ? null
+            : $this->enteroProducto(
+                $incluye,
+                "precios_incluyen_impuestos",
+                0,
+                1
+            );
+
+    return $campos;
+}
+
+public function guardarProducto(array $data = []): array {
+
+    $json = [];
+
+    $json = $this->operacionProducto(
+
+        function (string $corp) use ($data): array {
+
+            if (
+                !isset($data["datos"]) ||
+                !is_string($data["datos"])
+            ) {
+
+                throw new InvalidArgumentException(
+                    "No se recibieron los datos del producto."
+                );
+
+            }
+
+            $datos = json_decode(
+                $data["datos"],
+                true,
+                32,
+                JSON_THROW_ON_ERROR
+            );
+
+            if (
+                !is_array($datos) ||
+                array_is_list($datos)
+            ) {
+
+                throw new InvalidArgumentException(
+                    "Formato de producto inválido."
+                );
+
+            }
+
+            $id = $this->enteroProducto(
+                $datos["id"] ?? 0,
+                "id"
+            );
+
+            $anterior = null;
+
+            if (!$this->conn->begin_transaction()) {
+
+                throw new RuntimeException(
+                    "No fue posible iniciar la transacción."
+                );
+
+            }
+
+            try {
+
+                // CONSULTAR PRODUCTO SI ES UNA EDICIÓN
+
+                if ($id > 0) {
+
+                    $anterior = $this->filaCosteo(
+
+                        "SELECT *
+                         FROM products
+                         WHERE corp_id = ?
+                           AND id = ?
+                           AND eliminado = 0
+                         LIMIT 1 FOR UPDATE",
+
+                        [$corp, $id]
+
+                    );
+
+                    if (!$anterior) {
+
+                        throw new OutOfBoundsException(
+                            "El producto ya no está disponible."
+                        );
+
+                    }
+
+                    $version = $this->enteroProducto(
+                        $datos["version_catalogo"] ?? 0,
+                        "version_catalogo",
+                        1,
+                        4294967295
+                    );
+
+                    if (
+                        $version !==
+                        (int)$anterior["version_catalogo"]
+                    ) {
+
+                        throw new UnexpectedValueException(
+                            "Otro usuario modificó este producto. " .
+                            "Consulta nuevamente su información."
+                        );
+
+                    }
+
+                }
+
+
+                // CONSERVAR DATOS NO MODIFICADOS
+
+                $d = array_replace(
+                    $anterior ?? [],
+                    $datos
+                );
+
+
+                // VALIDAR TIPO Y MODALIDAD
+
+                $tipo = $d["tipo_producto"] ?? "PRODUCTO";
+
+                $modo = $d["modo_precio"] ?? "NORMAL";
+
+                if (!in_array(
+                    $tipo,
+                    ["PRODUCTO", "SERVICIO"],
+                    true
+                )) {
+
+                    throw new InvalidArgumentException(
+                        "Selecciona un tipo de producto válido."
+                    );
+
+                }
+
+                if (!in_array(
+                    $modo,
+                    ["NORMAL", "ESPECIAL"],
+                    true
+                )) {
+
+                    throw new InvalidArgumentException(
+                        "Selecciona una modalidad de precio válida."
+                    );
+
+                }
+
+                if (
+                    $tipo === "SERVICIO" &&
+                    $modo === "ESPECIAL"
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "Un servicio no puede configurarse " .
+                        "como material especial."
+                    );
+
+                }
+
+
+                /* ===========================
+                   INFORMACIÓN GENERAL
+                =========================== */
+
+                $campos = [];
+
+                $campos["name"] = $this->textoProducto(
+                    $d, "name", 100, true
+                );
+
+                $campos["code"] = $this->textoProducto(
+                    $d, "code", 100
+                );
+
+                if (
+                    strlen($campos["code"] ?? "") > 80 &&
+                    (
+                        !$anterior ||
+                        $campos["code"] !== $anterior["code"]
+                    )
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "El código interno admite hasta 80 caracteres."
+                    );
+
+                }
+
+                $campos["description"] = $this->textoProducto(
+                    $d, "description", 5000
+                );
+
+                $campos["tipo_producto"] = $tipo;
+
+                $campos["modo_precio"] = $modo;
+
+                $campos["unit"] = $this->textoProducto(
+                    $d, "unit", 20, true
+                );
+
+                $campos["brand"] = $this->textoProducto(
+                    $d, "brand", 50
+                );
+
+                $campos["barcode"] = $this->textoProducto(
+                    $d, "barcode", 50
+                );
+
+                $campos["classification"] =
+                    $this->textoProducto(
+                        $d,
+                        "classification",
+                        255
+                    );
+
+                $campos["presentation"] =
+                    $this->textoProducto(
+                        $d,
+                        "presentation",
+                        100
+                    );
+
+                $campos["content"] = $this->textoProducto(
+                    $d, "content", 100
+                );
+
+                $campos["ficha_tecnica"] =
+                    $this->textoProducto(
+                        $d,
+                        "ficha_tecnica",
+                        5000
+                    );
+
+
+                /* ===========================
+                   VALIDAR UNIDAD DE MEDIDA
+                =========================== */
+
+                $unidades = [];
+
+                foreach ($this->unidadesProducto() as $grupo) {
+
+                    $unidades = array_merge(
+                        $unidades,
+                        array_keys($grupo)
+                    );
+
+                }
+
+                if (
+                    !in_array(
+                        $campos["unit"],
+                        $unidades,
+                        true
+                    ) &&
+                    (
+                        !$anterior ||
+                        $campos["unit"] !== $anterior["unit"]
+                    )
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "Selecciona una unidad de medida válida."
+                    );
+
+                }
+
+                if (
+                    $modo === "ESPECIAL" &&
+                    !in_array(
+                        $campos["unit"],
+                        ["KG", "PZA", "M3"],
+                        true
+                    )
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "Los materiales especiales deben utilizar " .
+                        "KG, PZA o M3 como unidad base."
+                    );
+
+                }
+
+
+                /* ===========================
+                   COSTOS Y PRECIOS
+                =========================== */
+
+                foreach ([
+                    "purchase_price",
+                    "min_price",
+                    "competitor_price"
+                ] as $campo) {
+
+                    $campos[$campo] =
+                        $this->decimalProducto(
+                            $d[$campo] ?? null,
+                            $campo
+                        );
+
+                }
+
+                $campos["precio_variable"] =
+                    $this->enteroProducto(
+                        $d["precio_variable"] ?? 0,
+                        "precio_variable",
+                        0,
+                        1
+                    );
+
+                if ($modo === "ESPECIAL") {
+
+                    $campos["precio_variable"] = 0;
+
+                }
+
+                $campos = array_merge(
+                    $campos,
+                    $this->preciosProducto(
+                        $d,
+                        $modo,
+                        $campos["precio_variable"]
+                    )
+                );
+
+                if (
+                    $modo === "NORMAL" &&
+                    $campos["public_price"] !== null &&
+                    $campos["min_price"] !== null
+                ) {
+
+                    $minimo = $this->centavosVenta(
+                        $campos["min_price"]
+                    );
+
+                    $publico = $this->centavosVenta(
+                        $campos["public_price"]
+                    );
+
+                    if (
+                        $publico > 0 &&
+                        $minimo > $publico
+                    ) {
+
+                        throw new InvalidArgumentException(
+                            "El precio mínimo no puede superar " .
+                            "el precio público."
+                        );
+
+                    }
+
+                }
+
+
+                /* ===========================
+                   CONTROL DE INVENTARIO
+                =========================== */
+
+                $campos["min_stock"] =
+                    $this->enteroProducto(
+                        $d["min_stock"] ?? 0,
+                        "min_stock"
+                    );
+
+                $campos["max_stock"] =
+                    $this->enteroProducto(
+                        $d["max_stock"] ?? 0,
+                        "max_stock"
+                    );
+
+                if (
+                    $campos["max_stock"] > 0 &&
+                    $campos["min_stock"] >
+                    $campos["max_stock"]
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "El stock mínimo no puede superar " .
+                        "el stock máximo."
+                    );
+
+                }
+
+                if ($tipo === "SERVICIO") {
+
+                    $campos["min_stock"] = 0;
+                    $campos["max_stock"] = 0;
+
+                }
+
+
+                /* ===========================
+                   INFORMACIÓN FISCAL
+                =========================== */
+
+                $campos = array_merge(
+                    $campos,
+                    $this->fiscalProducto($d)
+                );
+
+
+                /* ===========================
+                   GARANTÍA
+                =========================== */
+
+                $campos["dias_garantia"] =
+                    $this->enteroProducto(
+                        $d["dias_garantia"] ?? 0,
+                        "dias_garantia",
+                        0,
+                        36500
+                    );
+
+                $campos["terminos_garantia"] =
+                    $this->textoProducto(
+                        $d,
+                        "terminos_garantia",
+                        5000
+                    );
+
+
+                /* ===========================
+                   MATERIAL RELACIONADO
+                =========================== */
+
+                $material = null;
+
+                if ($id > 0) {
+
+                    $material = $this->filaCosteo(
+
+                        "SELECT id, unidad, activo
+                         FROM materiales_costeo
+                         WHERE corp_id = ?
+                           AND producto_id = ?
+                           AND eliminado = 0
+                         LIMIT 1",
+
+                        [$corp, $id]
+
+                    );
+
+                }
+
+                if ($material) {
+
+                    if (
+                        $campos["unit"] !==
+                        $anterior["unit"]
+                    ) {
+
+                        throw new UnexpectedValueException(
+                            "No puedes modificar la unidad base " .
+                            "de un producto con material relacionado."
+                        );
+
+                    }
+
+                    if (
+                        $tipo === "SERVICIO" ||
+                        (
+                            $anterior["modo_precio"] === "ESPECIAL" &&
+                            $modo === "NORMAL"
+                        )
+                    ) {
+
+                        throw new UnexpectedValueException(
+                            "Revisa primero la configuración " .
+                            "del material relacionado."
+                        );
+
+                    }
+
+                    if (
+                        $modo === "ESPECIAL" &&
+                        $campos["unit"] !== $material["unidad"]
+                    ) {
+
+                        throw new UnexpectedValueException(
+                            "La unidad base del producto no coincide " .
+                            "con la unidad del material."
+                        );
+
+                    }
+
+                }
+
+                if (
+                    $anterior &&
+                    $tipo !== $anterior["tipo_producto"] &&
+                    (int)$anterior["stock"] !== 0
+                ) {
+
+                    throw new UnexpectedValueException(
+                        "No puedes cambiar el tipo de un producto " .
+                        "que tiene existencias."
+                    );
+
+                }
+
+
+                /* ===========================
+                   GUARDAR EN MYSQL
+                =========================== */
+
+                if ($id > 0) {
+
+                    // ACTUALIZAR PRODUCTO
+
+                    $asignaciones = [];
+
+                    foreach (array_keys($campos) as $campo) {
+
+                        $asignaciones[] =
+                            "`" . $campo . "` = ?";
+
+                    }
+
+                    $sql = "UPDATE products SET " .
+
+                        implode(", ", $asignaciones) .
+
+                        ", version_catalogo =
+                            version_catalogo + 1
+
+                         WHERE corp_id = ?
+                           AND id = ?
+                           AND eliminado = 0
+                           AND version_catalogo = ?";
+
+                    $valores = array_values($campos);
+
+                    $valores[] = $corp;
+                    $valores[] = $id;
+                    $valores[] = $version;
+
+                    $stmt = $this->ejecutarSqlVenta(
+
+                        $sql,
+
+                        str_repeat(
+                            "s",
+                            count($valores)
+                        ),
+
+                        $valores
+
+                    );
+
+                    $afectados = $stmt->affected_rows;
+
+                    $stmt->close();
+
+                    if ($afectados !== 1) {
+
+                        throw new UnexpectedValueException(
+                            "No fue posible actualizar el producto."
+                        );
+
+                    }
+
+                    $versionFinal = $version + 1;
+
+                } else {
+
+                    // CREAR PRODUCTO
+
+                    $campos["corp_id"] = $corp;
+
+                    $columnas = "`" .
+                        implode(
+                            "`,`",
+                            array_keys($campos)
+                        ) .
+                        "`";
+
+                    $marcas = implode(
+                        ",",
+                        array_fill(
+                            0,
+                            count($campos),
+                            "?"
+                        )
+                    );
+
+                    $stmt = $this->ejecutarSqlVenta(
+
+                        "INSERT INTO products (
+                            {$columnas}
+                         ) VALUES (
+                            {$marcas}
+                         )",
+
+                        str_repeat(
+                            "s",
+                            count($campos)
+                        ),
+
+                        array_values($campos)
+
+                    );
+
+                    $id = (int)$this->conn->insert_id;
+
+                    $stmt->close();
+
+                    if ($id <= 0) {
+
+                        throw new RuntimeException(
+                            "No fue posible obtener el ID del producto."
+                        );
+
+                    }
+
+                    $versionFinal = 1;
+
+                }
+
+
+                // CONFIRMAR TRANSACCIÓN
+
+                if (!$this->conn->commit()) {
+
+                    throw new RuntimeException(
+                        "No fue posible guardar el producto."
+                    );
+
+                }
+
+                return [
+
+                    "id" => $id,
+
+                    "version_catalogo" => $versionFinal,
+
+                    "tipo_producto" => $tipo,
+
+                    "modo_precio" => $modo,
+
+                    "material_id" => $material
+                        ? (int)$material["id"]
+                        : null,
+
+                    "requiere_configuracion" =>
+                        $modo === "ESPECIAL" &&
+                        (
+                            !$material ||
+                            (int)$material["activo"] !== 1
+                        )
+
+                ];
+
+            } catch (Throwable $e) {
+
+                $this->conn->rollback();
+
+                throw $e;
+
+            }
+
+        },
+
+        "Producto guardado correctamente."
+
+    );
+
+    return $json;
+}
+
+public function eliminarProducto(array $data = []): array {
+
+    $json = [];
+
+    $json = $this->operacionProducto(
+
+        function (string $corp) use ($data): array {
+
+            $id = $this->enteroProducto(
+                $data["id"] ?? 0,
+                "id",
+                1
+            );
+
+            $version = $this->enteroProducto(
+                $data["version_catalogo"] ?? 0,
+                "version_catalogo",
+                1,
+                4294967295
+            );
+
+            $producto = $this->filaCosteo(
+
+                "SELECT id, name, stock, version_catalogo
+                 FROM products
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND eliminado = 0
+                 LIMIT 1",
+
+                [$corp, $id]
+
+            );
+
+            if (!$producto) {
+
+                throw new OutOfBoundsException(
+                    "El producto no existe o ya fue eliminado."
+                );
+
+            }
+
+            if (
+                (int)$producto["version_catalogo"] !==
+                $version
+            ) {
+
+                throw new UnexpectedValueException(
+                    "El producto fue modificado por otro usuario."
+                );
+
+            }
+
+            if ((int)$producto["stock"] !== 0) {
+
+                throw new UnexpectedValueException(
+                    "No puedes eliminar un producto con existencias."
+                );
+
+            }
+
+
+            // ELIMINACIÓN LÓGICA
+
+            $stmt = $this->ejecutarSqlVenta(
+
+                "UPDATE products
+
+                 SET eliminado = 1,
+                     version_catalogo = version_catalogo + 1
+
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND version_catalogo = ?
+                   AND eliminado = 0
+                   AND COALESCE(stock, 0) = 0
+
+                   AND NOT EXISTS (
+
+                       SELECT 1
+                       FROM materiales_costeo m
+
+                       WHERE m.corp_id = products.corp_id
+                         AND m.producto_id = products.id
+                         AND m.eliminado = 0
+
+                   )",
+
+                "sii",
+
+                [
+                    $corp,
+                    $id,
+                    $version
+                ]
+
+            );
+
+            $afectados = $stmt->affected_rows;
+
+            $stmt->close();
+
+            if ($afectados !== 1) {
+
+                throw new UnexpectedValueException(
+                    "El producto tiene un material relacionado, " .
+                    "existencias o fue modificado."
+                );
+
+            }
+
+            return [
+                "id" => $id
+            ];
+
+        },
+
+        "Producto eliminado correctamente."
+
+    );
+
+    return $json;
+}
 
 
 
