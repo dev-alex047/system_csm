@@ -1331,6 +1331,9 @@ async function renderFormularioProducto(id = 0) {
 
         pintarFormularioProducto();
 
+        $("#prodMaterialBox").insertBefore("#prodPreciosBox");
+
+
         cargarCatalogosProductosFormulario();
 
         cargarProductoFormulario();
@@ -1772,7 +1775,17 @@ function pintarFormularioProducto() {
 
                     <!-- PRECIOS -->
 
-                    <section class="prod-panel mb-3">
+                    <!-- PRECIOS -->
+
+<details class="prod-panel prod-detalle mb-3" id="prodPreciosBox" open>
+    <summary>
+        <span>
+            <i class="bi bi-tags"></i>
+            <span id="prodTituloPrecios">Precios de venta</span>
+        </span>
+    </summary>
+
+    <div class="prod-detalle-body">
 
                         <div class="prod-titulo mb-4">
 
@@ -1906,9 +1919,9 @@ function pintarFormularioProducto() {
 
                             </div>
 
-                        </details>
-
-                    </section>
+                          </details>
+                    </div>
+                    </details>
 
 
                     <!-- INVENTARIO -->
@@ -2285,11 +2298,11 @@ function pintarFormularioProducto() {
 
                 <div>
 
-                    <h3>Material y presentaciones</h3>
+                    <h3>Costos y precios del material</h3>
 
-                    <p>
-                        Equivalencias, precios y tarifas por entrega.
-                    </p>
+<p>
+    Calcula el costo de adquisición y los precios de venta.
+</p>
 
                 </div>
 
@@ -2726,6 +2739,29 @@ $(".js-prod-lector").toggleClass(
         !especial
 
     );
+
+    // SIMPLIFICAR CONFIGURACIÓN DE PRECIOS
+
+const $precios = $("#prodPreciosBox");
+
+$("#prodTituloPrecios").text(
+    especial ? "Precios de referencia (avanzado)" : "Precios de venta"
+);
+
+if ($precios.data("especial") !== especial) {
+    $precios.prop("open", !especial);
+    $precios.data("especial", especial);
+}
+
+$("#btnGuardarProducto span").text(
+    estadoProductos.guardando
+        ? "Guardando..."
+        : estadoProductos.producto
+            ? "Guardar cambios"
+            : especial
+                ? "Guardar y calcular precios"
+                : "Guardar producto"
+);
 
 
     // PRECIOS
@@ -3503,26 +3539,31 @@ if (p.consultaBarcode) {
 
     }
 
-    mensajeProductos(resultado.answer);
+    const idGuardado = Number(resultado.results.id);
 
-    if (actual.modo_precio === "ESPECIAL") {
+if (actual.modo_precio === "ESPECIAL") {
 
-        // PERMANECER EN EL FORMULARIO PARA
-        // CONFIGURAR EL MATERIAL RELACIONADO
+    const nuevo = Number(actual.id) === 0;
 
-        renderFormularioProducto(
+    await renderFormularioProducto(idGuardado);
 
-            Number(resultado.results.id)
+    if (!p.abierto || p.vista !== "formulario" ||
+        Number(p.producto?.id) !== idGuardado ||
+        p.guardando || p.modificado || p.resultadoIncierto) return;
 
-        );
-
+    if (nuevo) {
+        await calcularAdquisicionProducto();
     } else {
+        mensajeProductos(resultado.answer);
 
-        // PRODUCTOS NORMALES Y SERVICIOS
-
-        renderListadoProductos();
-
+        document.getElementById("prodMaterialBox")
+            ?.scrollIntoView({behavior: "smooth", block: "start"});
     }
+
+} else {
+    mensajeProductos(resultado.answer);
+    renderListadoProductos();
+}
 
 }
 
@@ -3581,18 +3622,13 @@ function pintarConfiguracionMaterial() {
         );
 
     }
-
-    if (!p.producto) {
-
-        aviso(
-
-            "Guarda primero el producto para configurar sus presentaciones y tarifas."
-
-        );
-
-        return;
-
-    }
+if (!p.producto) {
+    aviso(
+        "Completa los datos del producto y presiona «Guardar y calcular precios». " +
+        "Se abrirá automáticamente el cálculo de compra, transporte, gastos y utilidad."
+    );
+    return;
+}
 
     if (p.modificado || p.resultadoIncierto) {
 
