@@ -1566,3 +1566,30 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     }
 
 }
+
+#ventaDireccionDestino[readonly] {
+    background: #f0f5f1;
+    color: #344c3e;
+    border-color: #dce6df;
+    font-weight: 500;
+    cursor: default;
+}
+
+.venta-direccion-icono {
+    background: #f0f5f1;
+    color: #086b47;
+    border-color: #dce6df;
+}
+
+#ventaDireccionAlternativa summary {
+    user-select: none;
+}
+
+#ventaDireccionAlternativa[open] {
+    border-color: #b9d5c4;
+}
+
+#ventaDireccionDestino:focus {
+    box-shadow: none;
+    border-color: #dce6df;
+}

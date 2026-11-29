@@ -435,6 +435,30 @@ if ($modoBarcode) {
     return $json;
 }
 
+private function direccionDestinoVenta(array $d): string {
+    $calle = trim(implode(" ", array_filter([
+        trim((string)($d["calle"] ?? "")),
+        trim((string)($d["numero_exterior"] ?? "")),
+        !empty($d["numero_interior"]) ? "Int. ".$d["numero_interior"] : ""
+    ], static fn($v) => $v !== "")));
+
+    $partes = [
+        $d["nombre"] ?? "",
+        $calle,
+        $d["colonia"] ?? "",
+        $d["municipio"] ?? "",
+        $d["estado"] ?? "",
+        !empty($d["codigo_postal"]) ? "C.P. ".$d["codigo_postal"] : "",
+        $d["referencias"] ?? ""
+    ];
+
+    $partes = array_map(static fn($v) => trim((string)$v), $partes);
+
+    return implode(", ", array_unique(array_filter(
+        $partes, static fn($v) => $v !== ""
+    )));
+}
+
 public function getContextoVenta(): array {
     $json = [];
 
@@ -443,11 +467,17 @@ public function getContextoVenta(): array {
 
         $listas = $this->listasProducto($corp);
         $destinos = $this->filasCosteo(
-            "SELECT id, nombre, municipio, estado
-             FROM destinos_costeo
-             WHERE corp_id=? AND activo=1 AND eliminado=0
-             ORDER BY nombre", [$corp]
-        );
+    "SELECT id,nombre,calle,numero_exterior,numero_interior,
+            colonia,municipio,estado,codigo_postal,referencias
+     FROM destinos_costeo
+     WHERE corp_id=? AND activo=1 AND eliminado=0
+     ORDER BY nombre", [$corp]
+);
+
+foreach ($destinos as &$d) {
+    $d["direccion"] = $this->direccionDestinoVenta($d);
+}
+unset($d);
 
         $vehiculos = $this->filasCosteo(
             "SELECT id, nombre, unidad_capacidad, capacidad
@@ -540,11 +570,12 @@ private function contextoComercialVenta(array $venta, bool $rapida): array {
 
         if ($destinoId > 0) {
             $destino = $this->filaCosteo(
-                "SELECT id,nombre,municipio,estado
-                 FROM destinos_costeo
-                 WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0",
-                [$corp, $destinoId]
-            );
+    "SELECT id,nombre,calle,numero_exterior,numero_interior,
+            colonia,municipio,estado,codigo_postal,referencias
+     FROM destinos_costeo
+     WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0",
+    [$corp,$destinoId]
+);
 
             if (!$destino) {
                 throw new InvalidArgumentException("El destino seleccionado ya no está disponible.");
@@ -566,6 +597,7 @@ private function contextoComercialVenta(array $venta, bool $rapida): array {
         "lista_costeo_id" => $lista["lista_costeo_id"],
         "destino_id" => (int)($destino["id"] ?? 0),
         "destino_nombre" => $destino["nombre"] ?? "Patio",
+        "destino_direccion" => $destino ? $this->direccionDestinoVenta($destino) : "",
         "precio_por_cantidad" => !$rapida && !$manual
     ];
 }
@@ -1223,7 +1255,9 @@ $totalCentavos = $preparacion["totalCentavos"];
 
 // El destino de venta no cambia el domicilio del cliente.
 $direccion = $ctx["destino_id"] > 0
-    ? trim($ctx["destino_nombre"].($direccion !== "" ? " - ".$direccion : ""))
+    ? ($direccion !== ""
+        ? $ctx["destino_nombre"]." - ".$direccion
+        : $ctx["destino_direccion"])
     : "";
 
 if (strlen($direccion) > 255) {
@@ -8561,7 +8595,8 @@ public function getPreparacionValesMaterial(array $data = []): array {
 
         $stmt = $this->ejecutarSqlVenta(
             "SELECT id, note_folio, sale_kind, cliente_id,
-                    client_name, created_at
+       client_name, created_at, client_address,
+       destino_id, destino_nombre
              FROM sales
              WHERE corp_id=?
                AND id=?

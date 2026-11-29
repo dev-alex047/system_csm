@@ -1667,8 +1667,11 @@ function revisarVentaNota() {
 
 agregarDato("Entrega",destino ? destino.nombre : "Recoger en patio");
 
-if (destino && venta.direccion.trim()) {
-    agregarDato("Dirección de entrega",venta.direccion);
+if (destino) {
+    const direccion = String(venta.direccion || "").trim()
+        || destino.direccion || destino.nombre;
+
+    agregarDato("Dirección de entrega", direccion);
 }
 
 const flete = venta.items.reduce(
@@ -5047,20 +5050,37 @@ function contextoVentaPayload() {
 function actualizarContextoVentaUI() {
     const v = state.ventaNota;
     const nota = v.tipo === "nota";
-    const entrega = nota && Number(v.destino_id) > 0;
     const disponibles = Boolean(v.contextoCatalogos);
+    const entrega = nota && Number(v.destino_id) > 0;
+    const admin = Boolean(window.CSM_ES_ADMIN);
+    const bloqueado = Boolean(v.tipoBloqueado);
 
-    $("#ventaDestino").prop("disabled", !nota || !disponibles);
+    const destino = (v.contextoCatalogos?.destinos || []).find(
+        d => Number(d.id) === Number(v.destino_id)
+    );
+
+    $("#ventaDestino").prop(
+        "disabled", !nota || !disponibles || bloqueado
+    );
+
     $("#ventaTipoPrecioManual").prop(
-        "disabled", !nota || !disponibles || !window.CSM_ES_ADMIN
+        "disabled", !nota || !disponibles || !admin || bloqueado
     );
 
     $("#ventaDireccionBox").toggleClass("d-none", !entrega);
-    $("#notaDireccion").prop("disabled", !entrega);
-    $("#btnUsarDomicilioVenta").toggleClass("d-none", !v.clienteDomicilio);
+
+    $("#ventaDireccionDestino").val(
+        entrega ? destino?.direccion || destino?.nombre || "" : ""
+    );
+
+    $("#notaDireccion").prop(
+        "disabled", !entrega || bloqueado
+    );
 
     $("#ventaPrecioManualBox, #btnConfigurarDestinoVenta")
-        .toggleClass("d-none", !window.CSM_ES_ADMIN);
+        .toggleClass("d-none", !admin);
+
+    $("#btnConfigurarDestinoVenta").prop("disabled", bloqueado);
 }
 
 function cargarContextoComercialVenta() {
@@ -5632,32 +5652,33 @@ function bindUnidadesVenta() {
     );
 
     $doc.on("input change",
-        "#notaCliente, #ventaDestino, #ventaTipoPrecioManual",
-        function() {
-            const v = state.ventaNota;
-
-            if (this.id === "ventaDestino") {
-    v.destino_id = this.value;
-    v.items.forEach(i => i.vehiculo_id = 0);
-
-    v.direccion = "";
-    $("#notaDireccion").val("");
-} else if (this.id === "ventaTipoPrecioManual") {
-                v.tipo_precio_manual = this.value;
-            }
-
-            actualizarContextoVentaUI();
-            actualizarPreciosVenta();
-        }
-    );
-
-    $doc.on("click","#btnUsarDomicilioVenta",function() {
+    "#notaCliente, #ventaDestino, #ventaTipoPrecioManual",
+    function(event) {
         const v = state.ventaNota;
+        if (v.tipoBloqueado) return;
 
-        if (v.clienteDomicilio) {
-            $("#notaDireccion").val(v.clienteDomicilio).trigger("input");
+        if (this.id === "ventaDestino") {
+            if (event.type !== "change") return;
+
+            v.destino_id = this.value;
+            v.direccion = "";
+
+            v.items.forEach(i => i.vehiculo_id = 0);
+
+            $("#notaDireccion").val("");
+            $("#ventaDireccionAlternativa").prop("open", false);
+
+        } else if (this.id === "ventaTipoPrecioManual") {
+            if (event.type !== "change") return;
+            v.tipo_precio_manual = this.value;
         }
-    });
+
+        actualizarContextoVentaUI();
+        actualizarPreciosVenta();
+    }
+);
+
+   
 
     $doc.on("click","#btnReintentarContextoVenta",cargarContextoComercialVenta);
 
@@ -7083,13 +7104,21 @@ function vmImprimir(id) {
 
     const fecha = v.fechaAlta || "";
 
-    const domicilio = [
-        v.domicilio,
-        v.colonia,
-        v.municipio,
-        v.estado_cliente,
-        v.codigo_postal_cliente
-    ].filter(Boolean).join(", ");
+    const venta = vmEstado.datos.venta;
+
+const domicilioAnterior = [
+    v.domicilio,
+    v.colonia,
+    v.municipio,
+    v.estado_cliente,
+    v.codigo_postal_cliente
+].filter(Boolean).join(", ");
+
+const domicilio = Number(venta.destino_id) > 0
+    ? venta.client_address || venta.destino_nombre || ""
+    : venta.destino_nombre === "Patio"
+        ? "Recoger en patio"
+        : venta.client_address || domicilioAnterior;
 
     const campos = [
         ["Venta", vmEstado.datos.venta.note_folio || vmEstado.ventaId],
@@ -7100,7 +7129,7 @@ function vmImprimir(id) {
         ["Colaborador", v.colaborador || "No disponible"],
         ["Vehículo", vehiculo],
         ["Destinatario", v.destinatario || vmEstado.datos.venta.client_name],
-        ["Dirección", domicilio || "No registrada"],
+        ["Lugar de entrega", domicilio || "No registrado"],
         ["Indicaciones", v.indicaciones || "—"],
         ["Estado", v.estado]
     ];
