@@ -367,6 +367,14 @@ function crearBorradorVentaNota(tipo = "rapida") {
         folio: "",
         cliente: "",
         cliente_id: null,
+        destino_id: "0",
+tipo_precio_manual: "0",
+clienteDomicilio: "",
+contextoCatalogos: null,
+comercialVersion: 0,
+comercialTimer: null,
+comercialPendiente: false,
+errorContexto: "",
         direccion: "",
         telefono: "",
         vendedor: "",
@@ -452,6 +460,8 @@ function bindVentaNota() {
         $(this).closest("tr").remove();
         if (!state.ventaNota.items.length) agregarItemVentaNota();
         actualizarTotalesVentaNota();
+        actualizarPreciosVenta();
+        
     });
 
     $(document).on("input change","#formVentaNota [data-campo-nota]",function(){
@@ -567,6 +577,7 @@ function renderVentaConNota() {
     actualizarModoVenta();
 
     getCajasVenta();
+    cargarContextoComercialVenta();
 
    
 
@@ -631,6 +642,9 @@ function actualizarModoVenta() {
     alternarCamposPagoNota();
     actualizarTotalesVentaNota();
 
+    actualizarContextoVentaUI();
+actualizarPreciosVenta();
+
 }
 
 function agregarItemVentaNota(enfocar = true) {
@@ -638,6 +652,11 @@ function agregarItemVentaNota(enfocar = true) {
         id:state.ventaNota.siguienteId++,
         origen:"MANUAL",
         product_id:null,
+        especial: false,
+variable: false,
+presentacion_id: 0,
+vehiculo_id: 0,
+cotizacion: null,
         codigo:"",
         nombre:"",
         cantidad:"1",
@@ -688,9 +707,11 @@ $unidad.val(valorUnidad)
         ? "Unidad del catálogo"
         : ""
 );
-    if (item.codigo) consultarUnidadArticulo(fila);
-
     activarAutocompleteProducto(fila);
+
+if (item.product_id) {
+    pintarArticuloComercialVenta(item);
+}
 }
 
 function numeroNotaValido(texto,minimo,maximo) {
@@ -701,6 +722,18 @@ function numeroNotaValido(texto,minimo,maximo) {
 }
 
 function importeItemVentaNota(item) {
+
+    if (item.product_id) {
+    const venta = state.ventaNota;
+    const r = item.cotizacion;
+
+    if (venta.comercialPendiente || venta.errorContexto ||
+        !r || r.error || !r.total) {
+        return null;
+    }
+
+    return Math.round(Number(r.total) * 100);
+}
 
     const cantidad = numeroNotaValido(
         item.cantidad,
@@ -798,6 +831,20 @@ function actualizarTotalesVentaNota() {
     });
 
     const total = obtenerImportesVentaNota();
+    const venta = state.ventaNota;
+
+const fleteCentavos = venta.comercialPendiente || venta.errorContexto
+    ? 0
+    : venta.items.reduce(function(suma,item) {
+        return suma + (
+            item.product_id && item.cotizacion && !item.cotizacion.error
+                ? Math.round(Number(item.cotizacion.flete || 0) * 100)
+                : 0
+        );
+    },0);
+
+$("#ventaResumenFleteBox").toggleClass("d-none", fleteCentavos <= 0);
+$("#ventaResumenFlete").text(monedaMXN(fleteCentavos / 100));
     $("#notaTotal").text(monedaMXN(total.totalCentavos / 100));
     $("#notaAbonado").text(monedaMXN(total.abonadoCentavos / 100));
     $("#notaSaldo").text(monedaMXN(total.saldoCentavos / 100));
@@ -823,6 +870,14 @@ $("#notaSaldo").toggleClass(
     "venta-saldo-pendiente",
     total.saldoCentavos > 0
 );
+
+const preciosPendientes = venta.comercialPendiente ||
+    Boolean(venta.errorContexto) ||
+    venta.items.some(i => i.product_id && (!i.cotizacion || i.cotizacion.error));
+
+if (preciosPendientes) {
+    $("#notaTotal, #notaAbonado, #notaSaldo").text("—");
+}
 }
 
 function errorVentaNota(mensaje,selector) {
@@ -835,6 +890,26 @@ function validarVentaNota() {
 
     const venta = state.ventaNota;
     const esNota = venta.tipo === "nota";
+
+    if (venta.comercialPendiente) {
+    return errorVentaNota("Espera a que se actualicen los precios.");
+}
+
+if (venta.errorContexto) {
+    actualizarPreciosVenta();
+    return errorVentaNota("No se confirmaron los precios. Revisa la consulta.");
+}
+
+if (esNota && !venta.contextoCatalogos) {
+    return errorVentaNota("Consulta nuevamente los destinos y listas de precios.");
+}
+
+if (esNota && Number(venta.destino_id) > 0 &&
+    !venta.contextoCatalogos.destinos.some(
+        d => Number(d.id) === Number(venta.destino_id)
+    )) {
+    return errorVentaNota("Selecciona un destino disponible.","#ventaDestino");
+}
 
     const formasPermitidas = esNota
         ? ["EFECTIVO", "TRANSFERENCIA", "CREDITO", "PARCIALIDADES"]
@@ -906,12 +981,22 @@ function validarVentaNota() {
     }
 
     for (let i = 0; i < venta.items.length; i++) {
+    const item = venta.items[i];
+    const fila = '#detalleVentaNota tr[data-item-id="' + item.id + '"]';
 
-        const item = venta.items[i];
+    if (item.product_id && (!item.cotizacion || item.cotizacion.error)) {
+        return errorVentaNota(
+            item.cotizacion?.error ||
+            "No se ha confirmado el precio de " + item.nombre + "."
+        );
+    }
 
-        const fila =
-            '#detalleVentaNota tr[data-item-id="' +
-            item.id + '"]';
+    if (item.especial && !item.presentacion_id) {
+        return errorVentaNota(
+            "Selecciona una presentación para " + item.nombre + ".",
+            fila + " .js-presentacion-venta"
+        );
+    }
 
         if (!String(item.nombre || "").trim()) {
             return errorVentaNota(
@@ -1113,6 +1198,26 @@ function revisarVentaNota() {
         }
 
     }
+
+    const destino = venta.tipo === "nota"
+    ? (venta.contextoCatalogos?.destinos || []).find(
+        d => Number(d.id) === Number(venta.destino_id)
+    )
+    : null;
+
+agregarDato("Entrega",destino ? destino.nombre : "Recoger en patio");
+
+if (destino && venta.direccion.trim()) {
+    agregarDato("Dirección de entrega",venta.direccion);
+}
+
+const flete = venta.items.reduce(
+    (suma,i) => suma + Math.round(Number(i.cotizacion?.flete || 0) * 100),0
+);
+
+if (flete > 0) {
+    agregarDato("Flete incluido",monedaMXN(flete / 100));
+}
 
     agregarDato(
         "Forma de pago",
@@ -1390,6 +1495,23 @@ function protegerSolicitudVenta(venta, datos) {
 
 }
 
+function obtenerArticulosComercialesVenta() {
+    return state.ventaNota.items.map(function(item) {
+        return {
+            origen: item.product_id ? "CATALOGO" : "MANUAL",
+            product_id: item.product_id || null,
+            codigo: item.codigo,
+            nombre: item.nombre,
+            cantidad: item.cantidad,
+            unidad: item.unidad,
+            precio: item.precio,
+            presentacion_id: item.presentacion_id || 0,
+            vehiculo_id: item.vehiculo_id || 0,
+            tipo_precio_aplicado: item.cotizacion?.tipo_precio_id || 0,
+            total_cotizado: item.cotizacion?.total || ""
+        };
+    });
+}
 
 function guardarVentaRapida(fechaSeleccionada = "") {
     if (
@@ -1415,7 +1537,7 @@ modo_fecha: window.CSM_ES_ADMIN && fechaSeleccionada
     : "AUTOMATICA",
 fecha_operacion: fechaSeleccionada,
 
-        items:venta.items.map(function(item){
+        /*items:venta.items.map(function(item){
             return {
                 origen:"MANUAL",
                 codigo:item.codigo,
@@ -1424,7 +1546,9 @@ fecha_operacion: fechaSeleccionada,
                 unidad:item.unidad,
                 precio:item.precio
             };
-        })
+        })*/
+
+        items: obtenerArticulosComercialesVenta()
     };
 
     /*state.guardandoVentaRapida = true;
@@ -1492,6 +1616,20 @@ actualizarModoVenta();
         });
     }).fail(function(xhr) {
         const data = xhr.responseJSON || {};
+
+        if (xhr.status === 409 && data.recalcular === true) {
+    venta.tipoBloqueado = false;
+    venta.datosEnviados = null;
+
+    actualizarModoVenta();
+
+    return Swal.fire({
+        icon: "warning",
+        title: "Precios actualizados",
+        text: data.answer + " Revisa nuevamente el total de la venta.",
+        confirmButtonColor: "#086b47"
+    });
+}
 
         Swal.fire({
             icon:data.status === "warning" ? "warning" : "error",
@@ -1584,6 +1722,8 @@ function guardarVentaNota(fechaSeleccionada = "") {
     const datos = {
     solicitud_id: venta.solicitud_id,
     cliente_id: venta.cliente_id || null,
+    destino_id: Number(venta.destino_id || 0),
+tipo_precio_manual: Number(venta.tipo_precio_manual || 0),
     folio: venta.folio,
     cliente: venta.cliente,
     direccion: venta.direccion,
@@ -1625,7 +1765,7 @@ function guardarVentaNota(fechaSeleccionada = "") {
 
     fecha_operacion: fechaSeleccionada,
 
-    items: venta.items.map(function(item) {
+    /*items: venta.items.map(function(item) {
         return {
             origen: "MANUAL",
             codigo: item.codigo,
@@ -1634,7 +1774,10 @@ function guardarVentaNota(fechaSeleccionada = "") {
             unidad: item.unidad,
             precio: item.precio
         };
-    })
+    })*/
+
+    items: obtenerArticulosComercialesVenta()
+
 };
 
     /*venta.tipoBloqueado = true;
@@ -1709,6 +1852,19 @@ Swal.fire({
         
     }).fail(function(xhr) {
         const data = xhr.responseJSON || {};
+        if (xhr.status === 409 && data.recalcular === true) {
+    venta.tipoBloqueado = false;
+    venta.datosEnviados = null;
+
+    actualizarModoVenta();
+
+    return Swal.fire({
+        icon: "warning",
+        title: "Precios actualizados",
+        text: data.answer + " Revisa nuevamente el total de la venta.",
+        confirmButtonColor: "#086b47"
+    });
+}
         Swal.fire({
             icon:data.status === "warning" ? "warning" : "error",
             title:"No se pudo confirmar la venta",
@@ -1992,6 +2148,7 @@ function generarPdfNotaVenta(idVenta) {
 }).fail(function(xhr) {
     const data = xhr.responseJSON || {};
     const debug = data.debug || {};
+
 
     console.error("ERROR PDF:", xhr.status, data, xhr.responseText);
 
@@ -4414,8 +4571,445 @@ function consultarUnidadArticulo(fila) {
     });
 }
 
+function contextoVentaPayload() {
+    const v = state.ventaNota;
+    const nota = v.tipo === "nota";
+
+    return {
+        tipo: v.tipo,
+        cliente_id: nota ? v.cliente_id : null,
+        cliente: nota ? v.cliente : "",
+        destino_id: nota ? Number(v.destino_id || 0) : 0,
+        tipo_precio_manual: nota ? Number(v.tipo_precio_manual || 0) : 0
+    };
+}
+
+function actualizarContextoVentaUI() {
+    const v = state.ventaNota;
+    const nota = v.tipo === "nota";
+    const entrega = nota && Number(v.destino_id) > 0;
+    const disponibles = Boolean(v.contextoCatalogos);
+
+    $("#ventaDestino").prop("disabled", !nota || !disponibles);
+    $("#ventaTipoPrecioManual").prop(
+        "disabled", !nota || !disponibles || !window.CSM_ES_ADMIN
+    );
+
+    $("#ventaDireccionBox").toggleClass("d-none", !entrega);
+    $("#notaDireccion").prop("disabled", !entrega);
+    $("#btnUsarDomicilioVenta").toggleClass("d-none", !v.clienteDomicilio);
+
+    $("#ventaPrecioManualBox, #btnConfigurarDestinoVenta")
+        .toggleClass("d-none", !window.CSM_ES_ADMIN);
+}
+
+function cargarContextoComercialVenta() {
+    const venta = state.ventaNota;
+    const versionVista = state.versionVista;
+    venta.contextoCatalogos = null;
+
+    $("#ventaDestino, #ventaTipoPrecioManual").prop("disabled", true);
+    $("#ventaErrorCatalogos").addClass("d-none");
+
+    $.ajax({
+        url: "php/index.php",
+        type: "POST",
+        dataType: "json",
+        data: {action: "getContextoVenta"}
+    }).done(function(r) {
+        if (state.ventaNota !== venta || state.versionVista !== versionVista) return;
+
+        if (r.status !== "ok" || !r.results) {
+            $("#ventaErrorCatalogos").removeClass("d-none");
+            return;
+        }
+
+        venta.contextoCatalogos = r.results;
+
+        const $destinos = $("#ventaDestino").empty()
+            .append(new Option("Recoger en patio", "0"));
+
+        (r.results.destinos || []).forEach(function(d) {
+            const nombre = [d.nombre,d.municipio,d.estado].filter(Boolean);
+            $destinos.append(new Option([...new Set(nombre)].join(" · "), d.id));
+        });
+
+        if (!$destinos.find("option").filter(function() {
+            return this.value === String(venta.destino_id);
+        }).length) {
+            $destinos.append(new Option(
+                "Destino no disponible — selecciona otro", venta.destino_id
+            ));
+        }
+
+        $destinos.val(String(venta.destino_id));
+
+        const $listas = $("#ventaTipoPrecioManual").empty()
+            .append(new Option("Automática según el cliente", "0"));
+
+        (r.results.listas || []).forEach(function(l) {
+            $listas.append(new Option(l.nombre,l.id));
+        });
+
+        $listas.val(String(venta.tipo_precio_manual || 0));
+
+        $destinos.prop("disabled", venta.tipo === "rapida");
+        $listas.prop("disabled", venta.tipo === "rapida");
+
+        actualizarContextoVentaUI();
+        actualizarPreciosVenta();
+
+    }).fail(function() {
+        if (state.ventaNota !== venta || state.versionVista !== versionVista) return;
+        $("#ventaErrorCatalogos").removeClass("d-none");
+    });
+}
+
+function actualizarPreciosVenta() {
+    const venta = state.ventaNota;
+
+    if (!$("#formVentaNota").length || venta.tipoBloqueado) return;
+
+    const version = ++venta.comercialVersion;
+    const versionVista = state.versionVista;
+
+    clearTimeout(venta.comercialTimer);
+
+    venta.comercialPendiente = true;
+    venta.errorContexto = "";
+
+    $("#ventaEstadoPrecios").removeClass("d-none")
+        .text("Actualizando precios...");
+
+    $("#formVentaNota button[type='submit']").prop("disabled", true);
+
+    venta.items.filter(i => i.product_id).forEach(function(item) {
+        $("#detalleVentaNota tr[data-item-id='" + item.id + "'] .venta-precio-info")
+            .text("Calculando...");
+    });
+
+    actualizarTotalesVentaNota();
+
+    venta.comercialTimer = setTimeout(function() {
+        const datos = {
+            ...contextoVentaPayload(),
+            items: venta.items.filter(i => i.product_id).map(function(i) {
+                return {
+                    id: i.id,
+                    product_id: i.product_id,
+                    cantidad: i.cantidad,
+                    precio: i.precio,
+                    presentacion_id: i.presentacion_id || 0,
+                    vehiculo_id: i.vehiculo_id || 0
+                };
+            })
+        };
+
+        const vigente = function() {
+            return state.ventaNota === venta &&
+                state.versionVista === versionVista &&
+                venta.comercialVersion === version &&
+                $("#formVentaNota").length > 0;
+        };
+
+        if (!vigente()) return;
+
+        $.ajax({
+            url: "php/index.php",
+            type: "POST",
+            dataType: "json",
+            data: {
+                action: "calcularPreciosVenta",
+                venta: JSON.stringify(datos)
+            }
+        }).done(function(r) {
+            if (!vigente()) return;
+
+            if (r.status !== "ok" || !Array.isArray(r.results?.items)) {
+                venta.errorContexto = r.answer || "No fue posible calcular los precios.";
+                return;
+            }
+
+            $("#ventaListaAplicada").text(r.results.lista_nombre);
+
+            r.results.items.forEach(function(resultado) {
+                const item = venta.items.find(i => i.id === Number(resultado.id));
+                if (!item || !item.product_id) return;
+
+                item.cotizacion = resultado;
+
+                if (resultado.producto_id) {
+                    item.nombre = resultado.nombre;
+item.codigo = resultado.codigo;
+
+const $fila = $("#detalleVentaNota tr[data-item-id='" + item.id + "']");
+
+$fila.find('[data-item-campo="nombre"]').val(item.nombre);
+$fila.find('[data-item-campo="codigo"]').val(item.codigo);
+                    item.especial = Boolean(resultado.especial);
+                    item.variable = Boolean(resultado.variable);
+                    item.presentacion_id = Number(resultado.presentacion_id || 0);
+                    item.vehiculo_id = Number(resultado.vehiculo_id || 0);
+                    item.unidad = resultado.unidad || "";
+                    item.unidadCatalogo = true;
+
+                    if (!resultado.error || !item.variable) {
+                        item.precio = resultado.error ? "" : resultado.precio;
+                    }
+                }
+
+                pintarArticuloComercialVenta(item);
+            });
+
+            if (r.results.items.length !== datos.items.length) {
+                venta.errorContexto = "La consulta de precios quedó incompleta.";
+            }
+
+        }).fail(function(xhr) {
+            if (!vigente()) return;
+
+            venta.errorContexto = xhr.responseJSON?.answer ||
+                "No se pudieron consultar los precios. Intenta nuevamente.";
+
+        }).always(function() {
+            if (!vigente()) return;
+
+            venta.comercialPendiente = false;
+
+            const errores = venta.items.filter(i =>
+                i.product_id && (!i.cotizacion || i.cotizacion.error)
+            ).length;
+
+            $("#ventaEstadoPrecios")
+                .toggleClass("d-none", !errores && !venta.errorContexto)
+                .text(venta.errorContexto ||
+                    (errores ? "Revisa " + errores + " artículo(s) antes de continuar." : ""));
+
+            $("#formVentaNota button[type='submit']").prop("disabled", false);
+
+            actualizarTotalesVentaNota();
+        });
+
+    }, 250);
+}
+
+function pintarArticuloComercialVenta(item) {
+    const venta = state.ventaNota;
+    const r = item.cotizacion;
+    const $fila = $("#detalleVentaNota tr[data-item-id='" + item.id + "']");
+
+    if (!$fila.length) return;
+
+    const $unidad = $fila.find('[data-item-campo="unidad"]');
+    const $precio = $fila.find('[data-item-campo="precio"]');
+    const $presentacion = $fila.find(".js-presentacion-venta");
+
+    const entera = item.especial && Number(r?.cantidad_entera) === 1;
+
+$fila.find('[data-item-campo="cantidad"]')
+    .attr("min", entera ? "1" : "0.01")
+    .attr("step", entera ? "1" : "0.01");
+
+    $unidad.toggleClass("d-none", item.especial);
+
+    $precio.prop("readonly", Boolean(item.product_id && !item.variable));
+
+    $presentacion.toggleClass("d-none", !item.especial);
+    $fila.find(".js-vehiculo-box").addClass("d-none");
+
+    if (!item.product_id) {
+        $unidad.prop("disabled", false);
+        $presentacion.empty();
+        $fila.find(".venta-precio-info, .venta-flete-info, .unidad-info").empty();
+        return;
+    }
+
+    $precio.val(item.precio ?? "");
+
+    if (item.especial) {
+        $presentacion.empty()
+            .append(new Option("Selecciona presentación", "0"));
+
+        (r?.presentaciones || []).forEach(function(p) {
+            $presentacion.append(new Option(p.nombre,p.id));
+        });
+
+        $presentacion.val(String(item.presentacion_id || 0))
+            .prop("disabled", !r?.presentaciones?.length);
+
+        $fila.find(".unidad-info").text("Material especial");
+
+        const requiereVehiculo =
+            Number(venta.destino_id) > 0 && venta.tipo === "nota" &&
+            (/vehículo/i.test(r?.error || "") || Number(item.vehiculo_id) > 0);
+
+        if (requiereVehiculo) {
+            const $vehiculo = $fila.find(".js-vehiculo-venta").empty()
+                .append(new Option("Selecciona vehículo","0"));
+
+            (venta.contextoCatalogos?.vehiculos || [])
+                .filter(v => v.unidad_capacidad === r?.unidad_base)
+                .forEach(function(v) {
+                    $vehiculo.append(new Option(
+                        v.nombre + " · " + v.capacidad + " " + v.unidad_capacidad,
+                        v.id
+                    ));
+                });
+
+            $vehiculo.val(String(item.vehiculo_id || 0));
+            $fila.find(".js-vehiculo-box").removeClass("d-none");
+        }
+
+    } else {
+        if (item.unidad && !$unidad.find("option").filter(function() {
+            return this.value === item.unidad;
+        }).length) {
+            $unidad.append(new Option(item.unidad,item.unidad));
+        }
+
+        $unidad.val(item.unidad).prop("disabled", true);
+        $fila.find(".unidad-info").text("Unidad del catálogo");
+    }
+
+    const lista = (venta.contextoCatalogos?.listas || []).find(
+        l => Number(l.id) === Number(r?.tipo_precio_id)
+    );
+
+    const mensaje = r?.error ||
+        (item.variable ? "Precio variable" :
+            r?.precio_destino ? "Precio final de entrega" :
+            lista?.nombre || "Precio automático");
+
+    $fila.find(".venta-precio-info")
+        .text(mensaje)
+        .toggleClass("text-danger", Boolean(r?.error));
+
+    $fila.find(".venta-flete-info").text(
+        Number(r?.flete) > 0
+            ? "Incluye " + monedaMXN(r.flete) + " de flete"
+            : r?.precio_destino ? "Precio de entrega" : ""
+    );
+}
 
 function bindUnidadesVenta() {
+    const $doc = $(document);
+
+    $doc.on("input",
+        '#detalleVentaNota [data-item-campo="nombre"], #detalleVentaNota [data-item-campo="codigo"]',
+        function() {
+            const $fila = $(this).closest("tr");
+            const item = obtenerItemUnidad($fila);
+
+            if (!item || !item.product_id) return;
+
+            const campo = $(this).attr("data-item-campo");
+
+            if (campo === "nombre") {
+                item.codigo = "";
+                $fila.find('[data-item-campo="codigo"]').val("");
+            } else {
+                item.nombre = "";
+                $fila.find('[data-item-campo="nombre"]').val("");
+            }
+
+            Object.assign(item, {
+                product_id: null,
+                origen: "MANUAL",
+                especial: false,
+                variable: false,
+                presentacion_id: 0,
+                vehiculo_id: 0,
+                cotizacion: null,
+                unidad: "",
+                unidadCatalogo: false,
+                precio: ""
+            });
+
+            $fila.find('[data-item-campo="unidad"]').val("");
+            $fila.find('[data-item-campo="precio"]').val("");
+
+            pintarArticuloComercialVenta(item);
+            actualizarPreciosVenta();
+        }
+    );
+
+    $doc.on("input change",
+        '#detalleVentaNota [data-item-campo="cantidad"], #detalleVentaNota [data-item-campo="precio"]',
+        function() {
+            const item = obtenerItemUnidad($(this).closest("tr"));
+
+            if (!item || !item.product_id) return;
+
+            if ($(this).attr("data-item-campo") === "cantidad") {
+                item.cantidad = this.value;
+            } else if (item.variable) {
+                item.precio = this.value;
+            }
+
+            actualizarPreciosVenta();
+        }
+    );
+
+    $doc.on("change",
+        "#detalleVentaNota .js-presentacion-venta, #detalleVentaNota .js-vehiculo-venta",
+        function() {
+            const item = obtenerItemUnidad($(this).closest("tr"));
+            if (!item || !item.product_id) return;
+
+            if ($(this).hasClass("js-presentacion-venta")) {
+                item.presentacion_id = Number(this.value || 0);
+                item.vehiculo_id = 0;
+            } else {
+                item.vehiculo_id = Number(this.value || 0);
+            }
+
+            actualizarPreciosVenta();
+        }
+    );
+
+    $doc.on("input change",
+        "#notaCliente, #ventaDestino, #ventaTipoPrecioManual",
+        function() {
+            const v = state.ventaNota;
+
+            if (this.id === "ventaDestino") {
+    v.destino_id = this.value;
+    v.items.forEach(i => i.vehiculo_id = 0);
+
+    v.direccion = "";
+    $("#notaDireccion").val("");
+} else if (this.id === "ventaTipoPrecioManual") {
+                v.tipo_precio_manual = this.value;
+            }
+
+            actualizarContextoVentaUI();
+            actualizarPreciosVenta();
+        }
+    );
+
+    $doc.on("click","#btnUsarDomicilioVenta",function() {
+        const v = state.ventaNota;
+
+        if (v.clienteDomicilio) {
+            $("#notaDireccion").val(v.clienteDomicilio).trigger("input");
+        }
+    });
+
+    $doc.on("click","#btnReintentarContextoVenta",cargarContextoComercialVenta);
+
+    $doc.on("click","#btnConfigurarDestinoVenta",function() {
+        if (!window.CSM_ES_ADMIN) return;
+        renderAdminCosteo();
+    });
+
+    $doc.on("hidden.bs.modal","#ccModalCatalogos",function() {
+        if ($("#formVentaNota").length && !state.ventaNota.tipoBloqueado) {
+            cargarContextoComercialVenta();
+        }
+    });
+}
+
+function bindUnidadesVenta_old() {
     const selectorCodigo = '#detalleVentaNota [data-item-campo="codigo"]';
     const selectorUnidad = '#detalleVentaNota [data-item-campo="unidad"]';
     const selectorNombre = '#detalleVentaNota [data-item-campo="nombre"]';
@@ -4501,9 +5095,13 @@ function activarAutocompleteProducto(fila) {
                     : [];
 
                 response(productos.map(function(p) {
-                    const precio = p.precio === ""
-                        ? "Precio manual"
-                        : monedaMXN(p.precio);
+                    const precio = p.modo_precio === "ESPECIAL"
+    ? "Por presentación"
+    : Number(p.precio_variable) === 1
+        ? "Precio variable"
+        : p.precio === ""
+            ? "Sin precio"
+            : monedaMXN(p.precio) + " público";
 
                     return {
                         label: p.nombre +
@@ -4520,66 +5118,40 @@ function activarAutocompleteProducto(fila) {
         },
 
         select: function(event, ui) {
-            const p = ui.item.producto;
-            const item = obtenerItemUnidad($fila);
+    const p = ui.item.producto;
+    const item = obtenerItemUnidad($fila);
 
-            if (!item) return false;
+    if (!item) return false;
 
-            item.product_id = Number(p.id);
-            item.codigo = String(p.codigo || "");
-            item.nombre = String(p.nombre || "");
-            item.unidad = String(p.unidad || "").trim();
-            item.unidadCatalogo = item.unidad !== "";
+    Object.assign(item, {
+        product_id: Number(p.id),
+        origen: "CATALOGO",
+        codigo: String(p.codigo || ""),
+        nombre: String(p.nombre || ""),
+        unidad: String(p.unidad || ""),
+        unidadCatalogo: true,
+        especial: p.modo_precio === "ESPECIAL",
+        variable: Number(p.precio_variable) === 1,
+        presentacion_id: 0,
+        vehiculo_id: 0,
+        cotizacion: null,
+        precio: ""
+    });
 
-            /*if (p.precio !== "") {
-                item.precio = String(p.precio);
-            }*/
+    $fila.find('[data-item-campo="codigo"]').val(item.codigo);
+    $fila.find('[data-item-campo="nombre"]').val(item.nombre);
 
-            item.precio =
-    p.precio !== "" &&
-    p.precio !== null &&
-    p.precio !== undefined
-        ? String(p.precio)
-        : "";
+    pintarArticuloComercialVenta(item);
+    actualizarPreciosVenta();
 
-            $fila.find('[data-item-campo="codigo"]')
-                .val(item.codigo);
+    if (item.variable) {
+        $fila.find('[data-item-campo="precio"]').trigger("focus");
+    } else {
+        $fila.find('[data-item-campo="cantidad"]').trigger("focus").select();
+    }
 
-            $fila.find('[data-item-campo="nombre"]')
-                .val(item.nombre);
-
-            $fila.find('[data-item-campo="precio"]')
-                .val(item.precio);
-
-            const $unidad = $fila.find(
-                '[data-item-campo="unidad"]'
-            );
-
-            if (item.unidad) {
-                const existe = $unidad.find("option").filter(function() {
-                    return this.value === item.unidad;
-                }).length > 0;
-
-                if (!existe) {
-                    $unidad.append(
-                        new Option(item.unidad, item.unidad)
-                    );
-                }
-            }
-
-            $unidad.val(item.unidad)
-                .prop("disabled", item.unidadCatalogo);
-
-            $fila.find(".unidad-info").text(
-                item.unidadCatalogo
-                    ? "Unidad del catálogo"
-                    : "Selecciona la unidad"
-            );
-
-            actualizarTotalesVentaNota();
-
-            return false;
-        }
+    return false;
+}
     });
 }
 

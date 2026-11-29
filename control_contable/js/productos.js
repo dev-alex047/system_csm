@@ -4613,6 +4613,8 @@ async function consultarBarcodeProducto() {
 
     );
 
+    prepararAudioEscanerCSM();
+
     try {
 
         consulta.xhr = apiProductos(
@@ -4668,6 +4670,8 @@ async function consultarBarcodeProducto() {
         // PRODUCTO EXISTENTE
 
         if (resultado.estado === "EXISTENTE") {
+            sonidoEscanerCSM("error");
+
 
             estadoBarcodeProducto(
 
@@ -4733,6 +4737,16 @@ async function consultarBarcodeProducto() {
 
         // NO ENCONTRADO, LÍMITE O CÓDIGO INTERNO
 
+        if ([
+    "NO_ENCONTRADO",
+    "NO_DISPONIBLE",
+    "LIMITE"
+].includes(resultado.estado)) {
+
+    sonidoEscanerCSM("error");
+
+}
+
         estadoBarcodeProducto(
 
             resultado.mensaje ||
@@ -4757,6 +4771,8 @@ async function consultarBarcodeProducto() {
             ) ||
             p.guardando
         ) return;
+
+        sonidoEscanerCSM("error");
 
         estadoBarcodeProducto(
 
@@ -4846,7 +4862,7 @@ async function escanearBarcodeProducto(
 
         if (consultarInformacion) {
 
-            await consultarBarcodeProducto();
+            consultarBarcodeProducto();
 
         } else {
 

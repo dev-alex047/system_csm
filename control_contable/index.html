@@ -375,6 +375,94 @@
     </div>
 
 </div>
+
+<section class="nota-bloque mb-3 js-solo-nota" id="ventaContextoComercial">
+
+    <div class="nota-seccion-titulo">
+        <i class="bi bi-person-vcard"></i>
+        <div>
+            <h2>Cliente y entrega</h2>
+            <small>Los precios se calcularán automáticamente.</small>
+        </div>
+    </div>
+
+    <div class="row g-3">
+        <div class="col-lg-6">
+            <label for="notaCliente" class="form-label" id="ventaEtiquetaCliente">
+                Cliente (opcional)
+            </label>
+            <input id="notaCliente" data-campo-nota="cliente"
+                   class="form-control" maxlength="100" autocomplete="off"
+                   placeholder="Busca un cliente o escribe su nombre...">
+
+            <div class="venta-lista-aplicada mt-2">
+                <i class="bi bi-tag"></i>
+                <span>Lista aplicada:</span>
+                <strong id="ventaListaAplicada">Público general</strong>
+            </div>
+        </div>
+
+        <div class="col-lg-6">
+            <label for="ventaDestino" class="form-label">
+                Lugar de entrega
+            </label>
+            <select id="ventaDestino" data-campo-nota="destino_id" class="form-select">
+                <option value="0">Recoger en patio</option>
+            </select>
+
+            <div class="d-flex justify-content-between align-items-center gap-2 mt-2">
+                <small class="text-secondary">
+                    Puede ser diferente al domicilio del cliente.
+                </small>
+                <button type="button" id="btnConfigurarDestinoVenta"
+                        class="btn btn-link btn-sm text-success p-0 d-none">
+                    <i class="bi bi-plus-lg"></i> Configurar
+                </button>
+            </div>
+        </div>
+
+        <div class="col-12 d-none" id="ventaDireccionBox">
+            <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                <label for="notaDireccion" class="form-label mb-0">
+                    Dirección específica de entrega (opcional)
+                </label>
+                <button type="button" id="btnUsarDomicilioVenta"
+                        class="btn btn-link btn-sm text-success p-0 d-none">
+                    Usar domicilio del cliente
+                </button>
+            </div>
+
+            <input id="notaDireccion" data-campo-nota="direccion"
+                   class="form-control" maxlength="180"
+                   placeholder="Calle, número, colonia y referencias">
+        </div>
+
+        <div class="col-12 d-none" id="ventaPrecioManualBox">
+            <details class="venta-opciones-comerciales">
+                <summary>
+                    <i class="bi bi-sliders2 me-2"></i>
+                    Cambiar lista de precios
+                </summary>
+                <select id="ventaTipoPrecioManual"
+                        data-campo-nota="tipo_precio_manual"
+                        class="form-select mt-3">
+                    <option value="0">Automática según el cliente</option>
+                </select>
+            </details>
+        </div>
+
+        <div class="col-12 d-none" id="ventaErrorCatalogos">
+            <div class="alert alert-warning mb-0 py-2">
+                No se pudieron cargar los destinos.
+                <button type="button" id="btnReintentarContextoVenta"
+                        class="btn btn-sm btn-link">
+                    Reintentar
+                </button>
+            </div>
+        </div>
+    </div>
+</section>
+
     <div class="row g-3">
         <div class="col-xl-8">
 
@@ -643,6 +731,11 @@
 
     <div class="venta-resumen-detalles">
 
+        <div class="venta-resumen-fila d-none" id="ventaResumenFleteBox">
+    <span><i class="bi bi-truck me-1"></i>Flete incluido</span>
+    <strong id="ventaResumenFlete">$0.00</strong>
+</div>
+
         <div class="venta-resumen-fila">
             <span>Conceptos</span>
             <strong id="ventaCantidadArticulos">0</strong>
@@ -664,6 +757,11 @@
         <strong>Saldo pendiente</strong>
         <strong id="notaSaldo">$0.00</strong>
     </div>
+
+    <div id="ventaEstadoPrecios"
+     class="small text-secondary mb-3 d-none"
+     aria-live="polite">
+</div>
 
     <button type="submit"
             class="btn btn-success venta-btn-confirmar">
@@ -752,13 +850,30 @@
         <option value="VIAJE">VIAJE</option>
         <option value="SET">SET</option>
     </select>
+
+    <select class="form-select form-select-sm js-presentacion-venta d-none"
+        aria-label="Presentación de venta"
+        style="min-width:140px">
+</select>
+
+<div class="js-vehiculo-box d-none mt-2">
+    <label class="small text-secondary">Vehículo de entrega</label>
+    <select class="form-select form-select-sm js-vehiculo-venta"
+            aria-label="Vehículo de entrega">
+    </select>
+</div>
+
     <small class="unidad-info text-secondary"></small>
 </td>
 
         <td data-label="Precio unitario">
             <input type="number" class="form-control form-control-sm" data-item-campo="precio" min="0" step="0.01" inputmode="decimal" placeholder="0.00" aria-label="Precio unitario">
+            <small class="venta-precio-info d-block mt-1 text-secondary" aria-live="polite"></small>
         </td>
-        <td data-label="Importe"><strong class="nota-importe-fila text-nowrap">—</strong></td>
+        <td data-label="Importe">
+    <strong class="nota-importe-fila text-nowrap">—</strong>
+    <small class="venta-flete-info d-block text-secondary mt-1"></small>
+</td>
         <td data-label="Acción">
             <button type="button" class="btn btn-outline-danger btn-sm btnEliminarItemNota" title="Quitar artículo" aria-label="Quitar artículo"><i class="bi bi-trash"></i></button>
         </td>

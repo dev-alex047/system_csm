@@ -144,12 +144,12 @@ private function unidadCatalogoCodigo($codigo) {
     $stmt = $this->ejecutarSqlVenta(
 
     "SELECT unit
-     FROM products
-     WHERE corp_id = ?
-       AND code = ?
-       AND eliminado = 0
-       AND modo_precio = 'NORMAL'
-     LIMIT 2",
+FROM products
+WHERE corp_id = ?
+  AND code = ?
+  AND eliminado = 0
+  AND modo_precio = 'NORMAL'
+LIMIT 2",
 
     "ss",
 
@@ -257,7 +257,7 @@ public function buscarProductosVenta($data = []) {
                     code,
                     name,
                     unit,
-                    precio1,
+                    public_price AS precio1,
                     modo_precio,
                     tipo_producto,
                     precio_variable
@@ -266,7 +266,6 @@ public function buscarProductosVenta($data = []) {
 
                  WHERE corp_id = ?
                    AND eliminado = 0
-                   AND modo_precio = 'NORMAL'
 
                    AND (
                        name LIKE ? ESCAPE '!'
@@ -366,6 +365,177 @@ public function buscarProductosVenta($data = []) {
 
     return $json;
 }
+
+public function getContextoVenta(): array {
+    $json = [];
+
+    try {
+        $corp = $this->corpClientes();
+
+        $listas = $this->listasProducto($corp);
+        $destinos = $this->filasCosteo(
+            "SELECT id, nombre, municipio, estado
+             FROM destinos_costeo
+             WHERE corp_id=? AND activo=1 AND eliminado=0
+             ORDER BY nombre", [$corp]
+        );
+
+        $vehiculos = $this->filasCosteo(
+            "SELECT id, nombre, unidad_capacidad, capacidad
+             FROM vehiculos_costeo
+             WHERE corp_id=? AND activo=1 AND eliminado=0
+             ORDER BY nombre", [$corp]
+        );
+
+        $json["results"] = [
+            "listas" => $listas,
+            "destinos" => $destinos,
+            "vehiculos" => $vehiculos
+        ];
+        $json["status"] = "ok";
+        $json["answer"] = "Información comercial consultada.";
+        $json["code"] = 200;
+
+    } catch (Throwable $e) {
+        error_log("Contexto de venta: " . $e->getMessage());
+
+        $json["status"] = "error";
+        $json["answer"] = "No fue posible consultar la información comercial.";
+        $json["code"] = 500;
+    }
+
+    return $json;
+}
+
+
+private function contextoComercialVenta(array $venta, bool $rapida): array {
+    $corp = $this->corpClientes();
+    $tipoPrecio = 1;
+    $clienteId = null;
+    $destino = null;
+    $manual = false;
+
+    if (!$rapida) {
+        if (!empty($venta["cliente_id"])) {
+            $clienteId = $this->idCosteo($venta, "cliente_id");
+
+            $cliente = $this->filaCosteo(
+                "SELECT id, tipo_precio_id
+                 FROM clientes
+                 WHERE corp_id=? AND id=? AND eliminado=0
+                   AND tipo=1", [$corp, $clienteId]
+            );
+
+            if (!$cliente) {
+                throw new InvalidArgumentException("El cliente ya no está disponible.");
+            }
+
+            $tipoPrecio = (int)($cliente["tipo_precio_id"] ?? 1);
+
+        } else {
+            $nombre = $this->textoVenta($venta, "cliente", 100);
+            $nombre = preg_replace('/\s+/u', ' ', $nombre);
+
+            if ($nombre !== "") {
+                $clientes = $this->filasCosteo(
+                    "SELECT id, tipo_precio_id
+                     FROM clientes
+                     WHERE corp_id=? AND eliminado=0
+                       AND TRIM(CONCAT_WS(' ',nombre,apellido))=?
+                     LIMIT 2", [$corp, $nombre]
+                );
+
+                if (count($clientes) > 1) {
+                    throw new InvalidArgumentException("Selecciona el cliente correcto del catálogo.");
+                }
+
+                if (count($clientes) === 1) {
+                    $tipoPrecio = (int)($clientes[0]["tipo_precio_id"] ?? 1);
+                }
+            }
+        }
+
+        $listaManual = $this->idCosteo([
+            "lista" => $venta["tipo_precio_manual"] ?? 0
+        ], "lista", true);
+
+        if ($listaManual > 0) {
+            $this->exigirAdminClientes();
+            $tipoPrecio = $listaManual;
+            $manual = true;
+        }
+
+        $destinoId = $this->idCosteo([
+            "destino" => $venta["destino_id"] ?? 0
+        ], "destino", true);
+
+        if ($destinoId > 0) {
+            $destino = $this->filaCosteo(
+                "SELECT id,nombre,municipio,estado
+                 FROM destinos_costeo
+                 WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0",
+                [$corp, $destinoId]
+            );
+
+            if (!$destino) {
+                throw new InvalidArgumentException("El destino seleccionado ya no está disponible.");
+            }
+        }
+    }
+
+    if ($tipoPrecio < 1 || $tipoPrecio > 10) {
+        throw new InvalidArgumentException("La lista de precios del cliente no es válida.");
+    }
+
+    $listas = $this->listasProducto($corp);
+    $lista = $listas[$tipoPrecio - 1];
+
+    return [
+        "corp" => $corp,
+        "tipo_precio_id" => $tipoPrecio,
+        "lista_nombre" => $lista["nombre"],
+        "lista_costeo_id" => $lista["lista_costeo_id"],
+        "destino_id" => (int)($destino["id"] ?? 0),
+        "destino_nombre" => $destino["nombre"] ?? "Patio",
+        "precio_por_cantidad" => !$rapida && !$manual
+    ];
+}
+
+private function precioCatalogoVenta(
+    array $producto,
+    int $tipoPrecio,
+    int $cantidad100,
+    bool $porCantidad
+): array {
+    $campo = $tipoPrecio === 1
+        ? "public_price" : "precio" . $tipoPrecio;
+
+    $precio = $this->centavosVenta($producto[$campo] ?? "");
+    $aplicado = $tipoPrecio;
+
+    if ($porCantidad) {
+        for ($i = 2; $i <= 10; $i++) {
+            $desde = $this->centavosVenta($producto["desde".$i] ?? "");
+            $especial = $this->centavosVenta($producto["precio".$i] ?? "");
+
+            if ($desde > 0 && $cantidad100 >= $desde && $especial > 0) {
+                $precio = $especial;
+                $aplicado = $i;
+            }
+        }
+    }
+
+    if ($precio === null || $precio <= 0) {
+        $precio = $this->centavosVenta($producto["public_price"] ?? "");
+        $aplicado = 1;
+    }
+
+    return [
+        "centavos" => $precio,
+        "tipo_precio_id" => $aplicado
+    ];
+}
+
 
 public function getUnidadProducto($data = []) {
     if (!$this->conn) {
@@ -860,6 +1030,11 @@ if ($modoFecha === "AUTOMATICA" && $fechaSolicitada !== "") {
             $token = $this->textoVenta($venta, 'solicitud_id', 32);
             if (!preg_match('/^[a-f0-9]{32}$/D', $token)) throw new InvalidArgumentException('Identificador de solicitud inválido.');
 
+
+            $hash = hash("sha256",$data["venta"]);
+            $registrada = $this->ventaRegistradaComercial($token,"NOTA",$hash);
+            if ($registrada !== null) return $registrada;
+
             //$cliente = '';
             $cliente = $this->textoVenta($venta, 'cliente', 100);
             $cliente = preg_replace('/\s+/u', ' ', $cliente);
@@ -970,7 +1145,23 @@ if ($requiereCliente && $clienteId === null && $cliente === '') {
             if (!in_array($forma, ['EFECTIVO','TRANSFERENCIA','CREDITO','PARCIALIDADES'], true)) throw new InvalidArgumentException('Modalidad de pago inválida.');
             if (!isset($venta['items']) || !is_array($venta['items']) || count($venta['items']) < 1 || count($venta['items']) > 100) throw new InvalidArgumentException('Agrega entre 1 y 100 artículos.');
 
-            $items = [];
+
+$ctx = $this->contextoComercialVenta($venta,false);
+
+$preparacion = $this->prepararArticulosVenta($venta,$ctx);
+$items = $preparacion["items"];
+$totalCentavos = $preparacion["totalCentavos"];
+
+// El destino de venta no cambia el domicilio del cliente.
+$direccion = $ctx["destino_id"] > 0
+    ? trim($ctx["destino_nombre"].($direccion !== "" ? " - ".$direccion : ""))
+    : "";
+
+if (strlen($direccion) > 255) {
+    throw new InvalidArgumentException("La dirección de entrega supera la longitud permitida.");
+}
+
+            /*$items = [];
             $totalCentavos = 0;
 
             foreach ($venta['items'] as $index => $item) {
@@ -1002,7 +1193,7 @@ if ($requiereCliente && $clienteId === null && $cliente === '') {
                 ];
             }
 
-            if ($totalCentavos <= 0) throw new InvalidArgumentException('El total de la venta debe ser mayor que cero.');
+            if ($totalCentavos <= 0) throw new InvalidArgumentException('El total de la venta debe ser mayor que cero.');*/
 
             $pagadoCentavos = 0;
             $metodoCobro = '';
@@ -1038,16 +1229,16 @@ if ($requiereCliente && $clienteId === null && $cliente === '') {
             //$stmt = $this->ejecutarSqlVenta('SELECT id, note_folio FROM sales WHERE request_token = ? LIMIT 1', 's', [$token]);
             
             $stmt = $this->ejecutarSqlVenta(
-    "SELECT id, note_folio, created_at FROM sales WHERE request_token = ? LIMIT 1",
-    "s",
-    [$token]
+    "SELECT id, note_folio, created_at FROM sales WHERE corp_id = ? AND request_token = ? LIMIT 1",
+    "ss", [$this->corpClientes(),$token]
 );
             $anterior = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
             if ($anterior) {
+                return $this->ventaRegistradaComercial($token,"NOTA",$hash);
 
-if ($modoFecha === "MANUAL") {
+/*                if ($modoFecha === "MANUAL") {
     $fechaEsperada = str_replace("T", " ", $fechaSolicitada);
 
     if (substr((string)$anterior["created_at"], 0, strlen($fechaEsperada)) !== $fechaEsperada) {
@@ -1062,7 +1253,7 @@ if ($modoFecha === "MANUAL") {
                     'status'=>'ok','answer'=>'Esta nota ya estaba registrada; no se duplicó.',
                     'results'=>['id'=>(int)$anterior['id'],'folio'=>$anterior['note_folio'],'duplicada'=>true],
                     'code'=>200
-                ];
+                ];*/
             } else {
                 $fecha = date('Y-m-d H:i:s');
                 $idCajaVenta = $pagadoCentavos > 0 && $metodoCobro === 'EFECTIVO' ? $cajaId : null;
@@ -1151,6 +1342,7 @@ $stmt = $this->ejecutarSqlVenta(
                 $stmt->close();
 
                 $idVenta = (int)$this->conn->insert_id;
+                $this->guardarContextoVenta($idVenta,$ctx,$hash);
                 $folio = $folioInicial !== null ? $folioInicial : 'N-' . str_pad((string)$idVenta, 8, '0', STR_PAD_LEFT);
 
                 $stmt = $this->ejecutarSqlVenta('UPDATE sales SET note_folio = ?, ticket_barcode = ? WHERE id = ?', 'ssi', [$folio,$folio,$idVenta]);
@@ -1182,7 +1374,9 @@ if ($modoFecha === "MANUAL") {
 
 
                 $etapa = "insertar_articulos";
-                
+                $this->insertarArticulosVenta($idVenta,$items);
+
+                /*
 $stmtItem = $this->conn->prepare(
     "INSERT INTO sale_items
     (sale_id,product_id,quantity,price,total,item_origin,manual_name,manual_code,unit_code)
@@ -1217,7 +1411,7 @@ foreach ($items as $item) {
     }
 }
 
-$stmtItem->close();
+$stmtItem->close();*/
 
 
                 /*if ($saldoCentavos > 0) {
@@ -1340,9 +1534,19 @@ $etapa = "registrar_cobro";
                     'code'=>200
                 ];
             }
-        } catch (InvalidArgumentException $e) {
-            if ($transaccion) $this->conn->rollback();
-            $json = ['status'=>'warning','answer'=>$e->getMessage(),'code'=>400];
+        } catch (DomainException $e) {
+    if ($transaccion) $this->conn->rollback();
+
+    $json["status"] = "warning";
+    $json["answer"] = $e->getMessage();
+    $json["code"] = 403;
+
+} catch (InvalidArgumentException $e) {
+    if ($transaccion) $this->conn->rollback();
+            $json["status"] = "warning";
+$json["answer"] = $e->getMessage();
+$json["code"] = $e->getCode() === 409 ? 409 : 400;
+$json["recalcular"] = $e->getCode() === 409;
         } catch (Throwable $e) {
             if ($transaccion) $this->conn->rollback();
             
@@ -1360,7 +1564,17 @@ $json["diagnostico"] = [
 ];
 
 
-            if ((int)$e->getCode() === 1062) {
+
+if ((int)$e->getCode() === 1062 && $token !== "" && isset($hash)) {
+    try {
+        $registrada = $this->ventaRegistradaComercial($token,"NOTA",$hash);
+        
+        if ($registrada !== null) $json = $registrada;
+    } catch (Throwable $otroError) {
+        error_log($otroError->getMessage());
+    }
+}
+            /*if ((int)$e->getCode() === 1062) {
                 try {
                     //$stmt = $this->ejecutarSqlVenta('SELECT id, note_folio FROM sales WHERE request_token = ? LIMIT 1', 's', [$token]);
                     
@@ -1397,9 +1611,11 @@ $stmt = $this->ejecutarSqlVenta(
                         $json = ['status'=>'warning','answer'=>'El folio ya está utilizado en otra nota.','code'=>409];
                     }
                 } catch (Throwable $otroError) {
+
+                    
                     
                 }
-            }
+            }*/
         }
     }
 
@@ -1608,6 +1824,12 @@ if ($modoFecha === "AUTOMATICA" && $fechaSolicitada !== "") {
         $token = $this->textoVenta($venta, "solicitud_id", 32);
         if (!preg_match('/^[a-f0-9]{32}$/D', $token)) throw new InvalidArgumentException("Identificador de solicitud inválido.");
 
+
+        $hash = hash("sha256", $data["venta"]);
+$registrada = $this->ventaRegistradaComercial($token, "RAPIDA", $hash);
+
+if ($registrada !== null) return $registrada;
+
         $forma = $this->textoVenta($venta, "forma_pago", 30);
         $referencia = $this->textoVenta($venta, "referencia", 80);
         $observaciones = $this->textoVenta($venta, "observaciones", 500);
@@ -1618,7 +1840,13 @@ if ($modoFecha === "AUTOMATICA" && $fechaSolicitada !== "") {
         if ($forma !== "TRANSFERENCIA") $referencia = "";
         if (!isset($venta["items"]) || !is_array($venta["items"]) || count($venta["items"]) < 1 || count($venta["items"]) > 100) throw new InvalidArgumentException("Agrega entre 1 y 100 artículos.");
 
-        $items = [];
+
+        $ctx = $this->contextoComercialVenta($venta,true);
+
+$preparacion = $this->prepararArticulosVenta($venta,$ctx);
+$items = $preparacion["items"];
+$totalCentavos = $preparacion["totalCentavos"];
+        /*$items = [];
         $totalCentavos = 0;
 
         foreach ($venta["items"] as $i => $item) {
@@ -1649,22 +1877,23 @@ if ($modoFecha === "AUTOMATICA" && $fechaSolicitada !== "") {
             ];
         }
 
-        if ($totalCentavos <= 0) throw new InvalidArgumentException("El total debe ser mayor que cero.");
+        if ($totalCentavos <= 0) throw new InvalidArgumentException("El total debe ser mayor que cero.");*/
 
         $total = number_format($totalCentavos / 100, 2, ".", "");
         $usuario = (int)$this->usuarioOperador;
         if ($usuario <= 0) throw new InvalidArgumentException("Configura el operador.");
 
         $stmt = $this->ejecutarSqlVenta(
-            "SELECT id, sale_kind, ticket_barcode, total_amount, payment_method, created_at FROM sales WHERE request_token = ? LIMIT 1",
-            "s", [$token]
+            "SELECT id, sale_kind, ticket_barcode, total_amount, payment_method, created_at FROM sales WHERE corp_id = ? AND request_token = ? LIMIT 1",
+            "ss", [$this->corpClientes(),$token]
         );
         $anterior = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
         if ($anterior) {
+            return $this->ventaRegistradaComercial($token,"RAPIDA",$hash);
 
-
+/*
 if ($modoFecha === "MANUAL") {
     $fechaEsperada = str_replace("T", " ", $fechaSolicitada);
 
@@ -1690,7 +1919,7 @@ if ($modoFecha === "MANUAL") {
                 "forma_pago" => $forma,
                 "duplicada" => true
             ];
-            $json["code"] = 200;
+            $json["code"] = 200;*/
         } else {
             $stmt = $this->ejecutarSqlVenta("SELECT id FROM users WHERE id = ? LIMIT 1", "i", [$usuario]);
             $existeUsuario = $stmt->get_result()->fetch_assoc();
@@ -1763,6 +1992,7 @@ $stmt = $this->ejecutarSqlVenta(
             $stmt->close();
 
             $idVenta = (int)$this->conn->insert_id;
+            $this->guardarContextoVenta($idVenta,$ctx,$hash);
             $numero = "VR-" . str_pad((string)$idVenta, 8, "0", STR_PAD_LEFT);
 
             $stmt = $this->ejecutarSqlVenta(
@@ -1794,7 +2024,7 @@ if ($modoFecha === "MANUAL") {
 
 
             
-$stmtItem = $this->conn->prepare(
+/*$stmtItem = $this->conn->prepare(
     "INSERT INTO sale_items
     (sale_id,product_id,quantity,price,total,item_origin,manual_name,manual_code,unit_code)
     VALUES (?,NULL,?,?,?,'MANUAL',?,?,?)"
@@ -1830,7 +2060,9 @@ foreach ($items as $item) {
     }
 }
 
-$stmtItem->close();
+$stmtItem->close();*/
+
+$this->insertarArticulosVenta($idVenta, $items);
 
 
             $origen = $forma === "EFECTIVO" ? "CAJA" : "BANCO";
@@ -1874,13 +2106,22 @@ $stmtItem->close();
             ];
             $json["code"] = 200;
         }
-    } catch (InvalidArgumentException $e) {
-        if ($transaccion) $this->conn->rollback();
+    } catch (DomainException $e) {
+    if ($transaccion) $this->conn->rollback();
 
-        $json["status"] = "warning";
-        $json["answer"] = $e->getMessage();
-        $json["code"] = 400;
-    } catch (Throwable $e) {
+    $json["status"] = "warning";
+    $json["answer"] = $e->getMessage();
+    $json["code"] = 403;
+
+} catch (InvalidArgumentException $e) {
+    if ($transaccion) $this->conn->rollback();
+
+    $json["status"] = "warning";
+    $json["answer"] = $e->getMessage();
+    $json["code"] = $e->getCode() === 409 ? 409 : 400;
+    $json["recalcular"] = $e->getCode() === 409;
+
+} catch (Throwable $e) {
         if ($transaccion) $this->conn->rollback();
         
 
@@ -1888,11 +2129,21 @@ $stmtItem->close();
         $json["answer"] = "No fue posible guardar la venta rápida.";
         $json["code"] = 500;
 
-        if ((int)$e->getCode() === 1062 && $token !== "") {
+        if ((int)$e->getCode() === 1062 && $token !== "" && isset($hash)) {
+    try {
+        $registrada = $this->ventaRegistradaComercial($token,"RAPIDA",$hash);
+        //$registrada = $this->ventaRegistradaComercial($token,"NOTA",$hash);
+        if ($registrada !== null) $json = $registrada;
+    } catch (Throwable $otroError) {
+        error_log($otroError->getMessage());
+    }
+}
+
+        /*if ((int)$e->getCode() === 1062 && $token !== "") {
             try {
                 $stmt = $this->ejecutarSqlVenta(
-                    "SELECT id,sale_kind,ticket_barcode,total_amount,payment_method,created_at FROM sales WHERE request_token = ? LIMIT 1",
-                    "s", [$token]
+                    "SELECT id,sale_kind,ticket_barcode,total_amount,payment_method,created_at FROM sales WHERE corp_id = ? AND request_token = ? LIMIT 1",
+                    "ss", [$this->corpClientes(),$token]
                 );
                 $repetida = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
@@ -1926,9 +2177,11 @@ if (
                     $json["code"] = 409;
                 }
             } catch (Throwable $otroError) {
+
+                
                 
             }
-        }
+        }*/
     }
 
     return $json;
@@ -4999,7 +5252,7 @@ public function operarCosteoComercial(array $data): array {
     }
 }
 
-private function calcularComercialCosteo(string $corp, array $d): array {
+private function calcularComercialCosteo(string $corp, array $d, ?array $productoVenta = null): array {
     $material = $this->idCosteo($d,'material_id');
     $presentacion = $this->idCosteo($d,'presentacion_id');
     $lista = $this->idCosteo($d,'lista_id');
@@ -5043,16 +5296,106 @@ private function calcularComercialCosteo(string $corp, array $d): array {
         $h = $destino ? $this->precioVigenteCosteo($corp,$material,$presentacion,$lista,$destino) : null;
         $directo = $h !== null;
         $h ??= $this->precioVigenteCosteo($corp,$material,$presentacion,$lista,0);
-        if (!$h) throw new InvalidArgumentException('No hay precio vigente para esta presentación y lista.');
-        $subtotal = intdiv($cantidad100*$this->enteroCosteo($h['precio'],2)+50,100);
-        $detalle[] = ['material_id'=>$material,'material'=>$p['material'],'precio_id'=>(int)$h['id'],'cantidad'=>$cantidad,'unidad'=>$p['codigo'],'precio'=>$h['precio'],'importe'=>$mxn($subtotal)];
-        if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; else $pesoCompleto=false;
+
+if (!$h && $productoVenta !== null) {
+    $basePresentacion = $this->filaCosteo(
+        "SELECT id FROM materiales_presentaciones
+         WHERE corp_id=? AND material_id=? AND codigo=?
+           AND factor_numerador=1 AND factor_denominador=1
+           AND activo=1 AND eliminado=0 AND permite_venta=1
+         LIMIT 1", [$corp,$material,$p["unidad"]]
+    );
+
+    $basePrecio = $basePresentacion
+        ? $this->precioVigenteCosteo(
+            $corp,$material,(int)$basePresentacion["id"],$lista,0
+        ) : null;
+
+    $tipo = (int)$productoVenta["tipo_precio_id"];
+    $campo = $tipo === 1 ? "public_price" : "precio".$tipo;
+
+    $centavosBase = $basePrecio
+        ? $this->enteroCosteo($basePrecio["precio"],2)
+        : $this->centavosVenta($productoVenta["producto"][$campo] ?? "");
+
+    if ($centavosBase === null || $centavosBase <= 0) {
+        throw new InvalidArgumentException(
+            "Falta configurar el precio base de esta lista."
+        );
+    }
+
+    $factorComercial = (float)($p["factor_comercial"] ?? 1);
+
+    if ($factorComercial <= 0) {
+        throw new InvalidArgumentException("El factor comercial no es válido.");
+    }
+
+    $precioDerivado = (int)round(
+        $centavosBase * $factor * $factorComercial,
+        0, PHP_ROUND_HALF_UP
+    );
+
+    if ($precioDerivado <= 0 || $precioDerivado > 100000000) {
+        throw new InvalidArgumentException("El precio de la presentación está fuera de rango.");
+    }
+
+    $h = [
+        "id" => $basePrecio["id"] ?? null,
+        "precio" => $mxn($precioDerivado),
+        "derivado" => true
+    ];
+}
+
+if (!$h) {
+    throw new InvalidArgumentException(
+        "No hay precio vigente para esta presentación y lista."
+    );
+}
+
+$subtotal = intdiv(
+    $cantidad100 * $this->enteroCosteo($h["precio"],2) + 50, 100
+);
+
+$detalle[] = [
+    "material_id" => $material,
+    "material" => $p["material"],
+    "precio_id" => isset($h["id"]) ? (int)$h["id"] : null,
+    "derivado" => !empty($h["derivado"]),
+    "cantidad" => $cantidad,
+    "unidad" => $p["codigo"],
+    "precio" => $h["precio"],
+    "importe" => $mxn($subtotal)
+];
+
+if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; else $pesoCompleto=false;
     }
     $flete = 0; $tarifa = null; $viajes = null; $avisos = [];
     if ($destino && !$directo) {
         $tarifa = $this->filaCosteo("SELECT * FROM destinos_tarifas_costeo WHERE corp_id=? AND destino_id=? AND grupo_flete=? AND presentacion IN (?, 'TODAS') AND activo=1 AND eliminado=0 AND fecha_vigencia<=NOW() ORDER BY (presentacion=?) DESC,fecha_vigencia DESC,id DESC LIMIT 1",[$corp,$destino,$p['grupo_flete'],$p['codigo'],$p['codigo']]);
         if (!$tarifa) throw new InvalidArgumentException('No hay tarifa de entrega configurada para esta comunidad y material.');
-        if ($tarifa['unidad_cobro'] === 'VIAJE' && !$vehiculo) throw new InvalidArgumentException('Selecciona el vehículo para calcular los viajes.');
+
+        if ($tarifa["unidad_cobro"] === "VIAJE" && !$vehiculo) {
+    $cargaCompleta =
+        $productoVenta !== null &&
+        $p["grupo_flete"] === "PETREO" &&
+        $tarifa["presentacion"] === $p["codigo"] &&
+        preg_match('/^(VOLTEO_[2-7]|TORTON_14|GONDOLA_30)$/D', $p["codigo"]) &&
+        $cantidad100 % 100 === 0;
+
+    if (!$cargaCompleta) {
+        throw new InvalidArgumentException(
+            "Selecciona el vehículo para calcular los viajes."
+        );
+    }
+
+    $viajes = (int)$cantidad;
+    if ($viajes > 500) {
+    throw new InvalidArgumentException(
+        "Divide la operación en menos de 500 viajes."
+    );
+}
+}
+        
     }
     if ($destino && $vehiculo) {
         $v = $this->filaCosteo('SELECT unidad_capacidad,capacidad,carga_util_kg FROM vehiculos_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$vehiculo]);
@@ -5061,6 +5404,7 @@ private function calcularComercialCosteo(string $corp, array $d): array {
         if ((int)$p['permite_mezcla']) {
             if ($factor > $cap+1e-9) throw new InvalidArgumentException('La presentación supera la capacidad del vehículo.');
             $viajes = (int)$cantidad;
+            
         } else $viajes = max(1,(int)ceil($base/$cap-1e-9));
         if ($viajes>500) throw new InvalidArgumentException('Divide la operación en menos de 500 viajes.');
         if ($pesoCompleto && (float)$v['carga_util_kg']>0) {
@@ -5085,6 +5429,516 @@ private function calcularComercialCosteo(string $corp, array $d): array {
     return ['material'=>$p['material'],'presentacion'=>$p['nombre'],'cantidad'=>$cantidad,'cantidad_base'=>$base,'unidad_base'=>$p['unidad'],'viajes'=>$viajes,'precio_destino'=>$directo,'tarifa_id'=>$tarifa ? (int)$tarifa['id'] : null,'subtotal'=>$mxn($subtotal),'flete'=>$mxn($flete),'total'=>$mxn($subtotal+$flete),'componentes'=>$detalle,'avisos'=>$avisos];
 }
 
+private function cotizarArticuloVenta(array $ctx, array $item): array {
+    $corp = $ctx["corp"];
+    $id = $this->idCosteo($item, "product_id");
+
+    $producto = $this->filaCosteo(
+        "SELECT * FROM products
+         WHERE corp_id=? AND id=? AND eliminado=0 LIMIT 1",
+        [$corp,$id]
+    );
+
+    if (!$producto) {
+        throw new InvalidArgumentException("El producto ya no está disponible.");
+    }
+
+    $especial = $producto["modo_precio"] === "ESPECIAL";
+    $variable = !$especial && (int)$producto["precio_variable"] === 1;
+    $mxn = static fn($c) => number_format($c / 100,2,'.','');
+
+    $r = [
+        "producto_id" => $id,
+        "nombre" => $producto["name"],
+        "codigo" => $producto["code"] ?? "",
+        "unidad" => $producto["unit"] ?? "",
+        "unidad_base" => $producto["unit"] ?? "",
+        "especial" => $especial,
+        "variable" => $variable,
+        "presentacion_id" => 0,
+        "presentaciones" => [],
+        "presentacion" => null,
+        "vehiculo_id" => 0,
+        "tipo_precio_id" => $ctx["tipo_precio_id"],
+        "destino_id" => $ctx["destino_id"],
+        "destino_nombre" => $ctx["destino_nombre"],
+        "precio" => "",
+        "subtotal" => "",
+        "flete" => "0.00",
+        "total" => "",
+        "error" => ""
+    ];
+
+    try {
+        $cantidad100 = $this->centavosVenta($item["cantidad"] ?? "");
+
+        if ($especial) {
+            $m = $this->filaCosteo(
+                "SELECT id,unidad,grupo_flete FROM materiales_costeo
+                 WHERE corp_id=? AND producto_id=?
+                   AND activo=1 AND eliminado=0 LIMIT 1",
+                [$corp,$id]
+            );
+
+            if (!$m) {
+                throw new InvalidArgumentException("Configura el material relacionado con este producto.");
+            }
+
+            if ($m["unidad"] !== $producto["unit"]) {
+                throw new InvalidArgumentException("La unidad base del material no coincide con el producto.");
+            }
+
+            $opciones = $this->filasCosteo(
+                "SELECT id,codigo,nombre,cantidad_entera,
+                        factor_numerador,factor_denominador
+                 FROM materiales_presentaciones
+                 WHERE corp_id=? AND material_id=?
+                   AND activo=1 AND eliminado=0 AND permite_venta=1
+                   AND factor_numerador>0 AND factor_denominador>0
+                 ORDER BY factor_numerador/factor_denominador,id",
+                [$corp,$m["id"]]
+            );
+
+            $r["presentaciones"] = $opciones;
+            $r["unidad_base"] = $m["unidad"];
+
+            if (!$opciones) {
+                throw new InvalidArgumentException("El material no tiene presentaciones de venta.");
+            }
+
+            $seleccion = $this->idCosteo([
+                "id" => $item["presentacion_id"] ?? 0
+            ],"id",true);
+
+            $p = null;
+
+            foreach ($opciones as $opcion) {
+                if ($seleccion > 0 && (int)$opcion["id"] === $seleccion) {
+                    $p = $opcion;
+                    break;
+                }
+
+                if ($seleccion === 0 && $opcion["codigo"] === $m["unidad"]) {
+                    $p = $opcion;
+                }
+            }
+
+            if ($seleccion > 0 && !$p) {
+                throw new InvalidArgumentException("Selecciona una presentación disponible.");
+            }
+
+            if ($seleccion === 0 && $m["grupo_flete"] === "CEMENTO") {
+                $bultos = array_values(array_filter(
+                    $opciones, static fn($o) => str_starts_with($o["codigo"],"BULTO_")
+                ));
+
+                if (count($bultos) === 1) $p = $bultos[0];
+            }
+
+            $p ??= $opciones[0];
+
+            $r["presentacion_id"] = (int)$p["id"];
+            $r["presentacion"] = $p["nombre"];
+            $r["unidad"] = $p["codigo"];
+            $r["cantidad_entera"] = (int)$p["cantidad_entera"];
+            $r["material_id"] = (int)$m["id"];
+
+            if (!$ctx["lista_costeo_id"]) {
+                throw new InvalidArgumentException(
+                    "La lista de precios del cliente no está vinculada con los materiales."
+                );
+            }
+
+            if (!$cantidad100 || $cantidad100 > 10000000) {
+                throw new InvalidArgumentException("Indica una cantidad válida.");
+            }
+
+            $vehiculoId = $ctx["destino_id"] > 0
+                ? $this->idCosteo([
+                    "id" => $item["vehiculo_id"] ?? 0
+                ],"id",true) : 0;
+
+            $r["vehiculo_id"] = $vehiculoId;
+
+            $calculo = $this->calcularComercialCosteo($corp, [
+                "material_id" => (int)$m["id"],
+                "presentacion_id" => (int)$p["id"],
+                "lista_id" => $ctx["lista_costeo_id"],
+                "destino_id" => $ctx["destino_id"],
+                "vehiculo_id" => $vehiculoId,
+                "cantidad" => $mxn($cantidad100)
+            ], [
+                "producto" => $producto,
+                "tipo_precio_id" => $ctx["tipo_precio_id"]
+            ]);
+
+            $r["precio"] = $calculo["componentes"][0]["precio"];
+            $r["subtotal"] = $calculo["subtotal"];
+            $r["flete"] = $calculo["flete"];
+            $r["total"] = $calculo["total"];
+            $r["tarifa_id"] = $calculo["tarifa_id"];
+            $r["precio_historial_id"] = $calculo["componentes"][0]["precio_id"];
+            $r["derivado"] = $calculo["componentes"][0]["derivado"] ?? false;
+            $r["precio_destino"] = $calculo["precio_destino"];
+            $r["cantidad_base"] = $calculo["cantidad_base"];
+            $r["avisos"] = $calculo["avisos"];
+
+        } else {
+            if (!$cantidad100 || $cantidad100 > 10000000) {
+                throw new InvalidArgumentException("Indica una cantidad válida.");
+            }
+
+            if ($variable) {
+                $precio = $this->centavosVenta($item["precio"] ?? "");
+                $minimo = $this->centavosVenta($producto["min_price"] ?? "") ?? 0;
+
+                if ($precio === null || $precio < $minimo || $precio > 100000000) {
+                    throw new InvalidArgumentException("Captura un precio variable válido.");
+                }
+
+            } else {
+                $resultado = $this->precioCatalogoVenta(
+                    $producto, $ctx["tipo_precio_id"],
+                    $cantidad100, $ctx["precio_por_cantidad"]
+                );
+
+                $precio = $resultado["centavos"];
+                $r["tipo_precio_id"] = $resultado["tipo_precio_id"];
+
+                if ($precio === null || $precio <= 0 || $precio > 100000000) {
+                    throw new InvalidArgumentException("El producto no tiene un precio válido.");
+                }
+            }
+
+            if ($r["unidad"] === "") {
+                throw new InvalidArgumentException("El producto no tiene unidad configurada.");
+            }
+
+            $importe = intdiv($cantidad100 * $precio + 50,100);
+
+            $r["precio"] = $mxn($precio);
+            $r["subtotal"] = $mxn($importe);
+            $r["total"] = $mxn($importe);
+        }
+
+    } catch (InvalidArgumentException $e) {
+        $r["error"] = $e->getMessage();
+    }
+
+    return $r;
+}
+
+public function calcularPreciosVenta(array $data): array {
+    $json = [];
+
+    try {
+        $venta = json_decode($data["venta"] ?? "{}",true,32,JSON_THROW_ON_ERROR);
+
+        if (!is_array($venta) || !in_array($venta["tipo"] ?? "",["nota","rapida"],true)) {
+            throw new InvalidArgumentException("Modalidad de venta inválida.");
+        }
+
+        $items = $venta["items"] ?? [];
+
+        if (!is_array($items) || count($items) > 100) {
+            throw new InvalidArgumentException("Revisa los artículos de la venta.");
+        }
+
+        $ctx = $this->contextoComercialVenta($venta,$venta["tipo"] === "rapida");
+        $resultados = [];
+
+        foreach ($items as $item) {
+            if (!is_array($item)) {
+                throw new InvalidArgumentException("Artículo inválido.");
+            }
+
+            $idFila = $this->idCosteo($item,"id");
+
+            try {
+                $r = $this->cotizarArticuloVenta($ctx,$item);
+            } catch (InvalidArgumentException $e) {
+                $r = ["error" => $e->getMessage()];
+            }
+
+            $r["id"] = $idFila;
+            $resultados[] = $r;
+        }
+
+        $json["results"] = [
+            "items" => $resultados,
+            "lista_nombre" => $ctx["lista_nombre"],
+            "tipo_precio_id" => $ctx["tipo_precio_id"],
+            "destino_nombre" => $ctx["destino_nombre"]
+        ];
+        $json["status"] = "ok";
+        $json["answer"] = "Precios calculados correctamente.";
+        $json["code"] = 200;
+
+    } catch (DomainException $e) {
+        $json = ["status"=>"warning","answer"=>$e->getMessage(),"code"=>403];
+
+    } catch (InvalidArgumentException | JsonException $e) {
+        $json = ["status"=>"warning","answer"=>$e->getMessage(),"code"=>400];
+
+    } catch (Throwable $e) {
+        error_log("Precios de venta: ".$e->getMessage());
+        $json = ["status"=>"error","answer"=>"No fue posible calcular los precios.","code"=>500];
+    }
+
+    return $json;
+}
+
+private function prepararArticulosVenta(array $venta, array $ctx): array {
+    $items = [];
+    $totalCentavos = 0;
+    $mxn = static fn($c) => number_format($c / 100,2,'.','');
+
+    foreach ($venta["items"] as $i => $item) {
+        if (!is_array($item)) {
+            throw new InvalidArgumentException("Artículo inválido.");
+        }
+
+        $cantidad100 = $this->centavosVenta($item["cantidad"] ?? "");
+
+        if (!$cantidad100 || $cantidad100 > 10000000) {
+            throw new InvalidArgumentException("Revisa la cantidad del artículo ".($i+1).".");
+        }
+
+        $productoId = $this->idCosteo([
+            "id" => $item["product_id"] ?? 0
+        ],"id",true);
+
+        $detalle = null;
+        $flete = 0;
+
+        if ($productoId > 0) {
+            
+            try {
+    $r = $this->cotizarArticuloVenta($ctx,$item);
+} catch (InvalidArgumentException $e) {
+    throw new InvalidArgumentException($e->getMessage(),409);
+}
+
+            if ($r["error"] !== "") {
+                throw new InvalidArgumentException(
+                    $r["nombre"].": ".$r["error"],409
+                );
+            }
+
+            $precio = $this->centavosVenta($r["precio"]);
+            $importe = $this->centavosVenta($r["subtotal"]);
+            $flete = $this->centavosVenta($r["flete"]);
+
+            // Comprobar exactamente el precio aceptado por el vendedor.
+            if (
+                $this->centavosVenta($item["precio"] ?? "") !== $precio ||
+                $this->centavosVenta($item["total_cotizado"] ?? "") !== $importe + $flete ||
+                (int)($item["presentacion_id"] ?? 0) !== $r["presentacion_id"] ||
+                (int)($item["tipo_precio_aplicado"] ?? 0) !== $r["tipo_precio_id"]
+            ) {
+                throw new InvalidArgumentException(
+                    "Cambió el precio de ".$r["nombre"].". Revisa los importes antes de continuar.",
+                    409
+                );
+            }
+
+            $nombre = $r["nombre"];
+            $codigo = $r["codigo"];
+            $unidad = $r["unidad"];
+
+            if ($r["especial"]) {
+                $nombre .= " - ".$r["presentacion"];
+            }
+
+            if (strlen($nombre) > 200 || strlen($codigo) > 80 ||
+                strlen($unidad) > 40 || $unidad === "") {
+                throw new InvalidArgumentException("Revisa la descripción o unidad del producto.");
+            }
+
+            $detalle = $r;
+            unset($detalle["presentaciones"],$detalle["error"]);
+            $detalle["cantidad"] = $mxn($cantidad100);
+
+        } else {
+            if (($item["origen"] ?? "") !== "MANUAL") {
+                throw new InvalidArgumentException("Selecciona el producto del catálogo.");
+            }
+
+            $nombre = $this->textoVenta($item,"nombre",200);
+            $codigo = $this->textoVenta($item,"codigo",80);
+
+            // Evitar registrar un producto existente como manual
+            // para omitir sus precios comerciales.
+            $existente = $this->filaCosteo(
+                "SELECT id FROM products
+                 WHERE corp_id=? AND eliminado=0
+                   AND (name=? OR (?<>'' AND (code=? OR barcode=?)))
+                 LIMIT 1",
+                [$ctx["corp"],$nombre,$codigo,$codigo,$codigo]
+            );
+
+            if ($existente) {
+                throw new InvalidArgumentException(
+                    "Selecciona ".$nombre." desde el catálogo de productos."
+                );
+            }
+
+            $unidad = $this->unidadVenta($item,$codigo);
+            $precio = $this->centavosVenta($item["precio"] ?? "");
+
+            if ($nombre === "" || $precio === null || $precio > 100000000) {
+                throw new InvalidArgumentException("Revisa el artículo ".($i+1).".");
+            }
+
+            $importe = intdiv($cantidad100 * $precio + 50,100);
+        }
+
+        $totalCentavos += $importe + $flete;
+
+        if ($totalCentavos > 9999999999) {
+            throw new InvalidArgumentException("El total supera el máximo permitido.");
+        }
+
+        $items[] = [
+            "producto_id" => $productoId ?: null,
+            "nombre" => $nombre,
+            "codigo" => $codigo,
+            "unidad" => $unidad,
+            "cantidad" => $mxn($cantidad100),
+            "precio" => $mxn($precio),
+            "importe" => $mxn($importe),
+            "detalle_comercial" => $detalle,
+            "es_flete" => 0
+        ];
+
+        if ($flete > 0) {
+            $items[] = [
+                "producto_id" => null,
+                "nombre" => "Flete del artículo ".($i+1),
+                "codigo" => "",
+                "unidad" => "SERV",
+                "cantidad" => "1.00",
+                "precio" => $mxn($flete),
+                "importe" => $mxn($flete),
+                "detalle_comercial" => $detalle,
+                "es_flete" => 1
+            ];
+        }
+    }
+
+    if ($totalCentavos <= 0) {
+        throw new InvalidArgumentException("El total de la venta debe ser mayor que cero.");
+    }
+
+    return ["items"=>$items,"totalCentavos"=>$totalCentavos];
+}
+
+private function insertarArticulosVenta(int $idVenta, array $items): void {
+    $stmt = $this->conn->prepare(
+        "INSERT INTO sale_items
+         (sale_id,product_id,quantity,price,total,item_origin,
+          manual_name,manual_code,unit_code,detalle_comercial,es_flete)
+         VALUES (?,?,?,?,?,'MANUAL',?,?,?,?,?)"
+    );
+
+    $productoId = null;
+    $cantidad = $precio = $importe = "";
+    $nombre = $codigo = $unidad = "";
+    $detalle = null;
+    $esFlete = 0;
+
+    try {
+        $stmt->bind_param(
+            "iisssssssi",
+            $idVenta,$productoId,$cantidad,$precio,$importe,
+            $nombre,$codigo,$unidad,$detalle,$esFlete
+        );
+
+        foreach ($items as $item) {
+            $productoId = $item["producto_id"];
+            $cantidad = $item["cantidad"];
+            $precio = $item["precio"];
+            $importe = $item["importe"];
+            $nombre = $item["nombre"];
+            $codigo = $item["codigo"];
+            $unidad = $item["unidad"];
+            $esFlete = $item["es_flete"];
+
+            $detalle = $item["detalle_comercial"] === null
+                ? null
+                : json_encode(
+                    $item["detalle_comercial"],
+                    JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+                );
+
+            if (!$stmt->execute()) {
+                throw new RuntimeException($stmt->error);
+            }
+        }
+
+    } finally {
+        $stmt->close();
+    }
+}
+
+private function ventaRegistradaComercial(
+    string $token, string $tipo, string $hash
+): ?array {
+    $r = $this->filaCosteo(
+        "SELECT id,sale_kind,note_folio,ticket_barcode,
+                total_amount,payment_method,solicitud_hash
+         FROM sales WHERE corp_id=? AND request_token=? LIMIT 1",
+        [$this->corpClientes(),$token]
+    );
+
+    if (!$r) return null;
+
+    if (
+        $r["sale_kind"] !== $tipo ||
+        !$r["solicitud_hash"] ||
+        !hash_equals($r["solicitud_hash"],$hash)
+    ) {
+        return [
+            "status"=>"warning",
+            "answer"=>"La solicitud ya corresponde a otra operación. Verifica el historial.",
+            "code"=>409
+        ];
+    }
+
+    return [
+        "status"=>"ok",
+        "answer"=>"La venta ya estaba registrada; no se duplicó.",
+        "results"=>[
+            "id"=>(int)$r["id"],
+            "folio"=>$r["note_folio"],
+            "referencia"=>$r["ticket_barcode"],
+            "total"=>$r["total_amount"],
+            "forma_pago"=>$r["payment_method"],
+            "duplicada"=>true
+        ],
+        "code"=>200
+    ];
+}
+
+private function guardarContextoVenta(
+    int $idVenta, array $ctx, string $hash
+): void {
+    $stmt = $this->ejecutarSqlVenta(
+        "UPDATE sales
+         SET destino_id=?,destino_nombre=?,tipo_precio_id=?,solicitud_hash=?
+         WHERE corp_id=? AND id=?",
+        "isissi",
+        [
+            $ctx["destino_id"] ?: null,
+            $ctx["destino_nombre"],
+            $ctx["tipo_precio_id"],
+            $hash,
+            $ctx["corp"],
+            $idVenta
+        ]
+    );
+    $stmt->close();
+}
 
 public function getCatalogosCosteo(array $data = []): array {
     $json = [];
@@ -6554,7 +7408,9 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
         $json = ['status'=>'warning','answer'=>$e->getMessage(),'code'=>403];
 
     } catch (InvalidArgumentException $e) {
-        $json = ['status'=>'warning','answer'=>$e->getMessage(),'code'=>400];
+    $json["status"] = "warning";
+    $json["answer"] = $e->getMessage();
+    $json["code"] = 400;
 
     } catch (Throwable $e) {
         error_log($e->getMessage());
@@ -7685,6 +8541,7 @@ public function getPreparacionValesMaterial(array $data = []): array {
                 GROUP BY venta_item_id
              ) v ON v.venta_item_id=si.id
              WHERE si.sale_id=?
+             AND si.es_flete=0
              ORDER BY si.id",
             'sii',
             [$corp, $ventaId, $ventaId]
@@ -7923,6 +8780,7 @@ public function guardarValeMaterial(array $data = []): array {
              WHERE s.corp_id=?
                AND s.id=?
                AND si.id=?
+               AND si.es_flete=0
                AND s.sale_kind='NOTA'
              LIMIT 1",
             'sii',

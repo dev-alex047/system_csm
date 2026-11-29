@@ -39,31 +39,39 @@ switch ($action) {
         $response = $consultas->buscarProductosVenta($_POST);
         break;
 
+    case "getContextoVenta":
+        $response = $consultas->getContextoVenta();
+        break;
+
+    case "calcularPreciosVenta":
+        $response = $consultas->calcularPreciosVenta($_POST);
+        break;
+
     case "getUnidadProducto":
         $response = $consultas->getUnidadProducto($_POST);
         break;
 
     // ADMINISTRACIÓN DE PRODUCTOS Y SERVICIOS
 
-case "getCatalogosProductos":
-    $response = $consultas->getCatalogosProductos();
-    break;
-
-case "getProductos":
-    $response = $consultas->getProductos($_POST);
-    break;
-
-case "getProducto":
-    $response = $consultas->getProducto($_POST);
-    break;
-
-case "guardarProducto":
-    $response = $consultas->guardarProducto($_POST);
-    break;
-
-case "eliminarProducto":
-    $response = $consultas->eliminarProducto($_POST);
-    break;
+    case "getCatalogosProductos":
+        $response = $consultas->getCatalogosProductos();
+        break;
+        
+    case "getProductos":
+        $response = $consultas->getProductos($_POST);
+        break;
+        
+    case "getProducto":
+        $response = $consultas->getProducto($_POST);
+        break;
+        
+    case "guardarProducto":
+        $response = $consultas->guardarProducto($_POST);
+        break;
+        
+    case "eliminarProducto":
+        $response = $consultas->eliminarProducto($_POST);
+        break;
         
     case "getVentas":
         $response = $consultas->getVentas($_POST);

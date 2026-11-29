@@ -1,11 +1,77 @@
-/* ==========================================
-   ESCÁNER UNIVERSAL DE CÓDIGOS
-========================================== */
-
 const estadoEscanerCSM = {
     abierto: false
 };
 
+
+
+let audioEscanerCSM = null;
+
+function prepararAudioEscanerCSM() {
+
+    try {
+        const Audio = window.AudioContext || window.webkitAudioContext;
+
+        if (!Audio) return;
+
+        if (!audioEscanerCSM || audioEscanerCSM.state === "closed") {
+            audioEscanerCSM = new Audio();
+        }
+
+        if (audioEscanerCSM.state !== "running") {
+            audioEscanerCSM.resume().catch(function() {});
+        }
+
+    } catch (error) {}
+}
+
+function sonidoEscanerCSM(tipo = "success") {
+
+    try {
+        const audio = audioEscanerCSM;
+
+        if (!audio || audio.state !== "running") return;
+
+        const ahora = audio.currentTime;
+
+        const tonos = tipo === "error"
+            ? [
+                {frecuencia: 380, inicio: 0, duracion: 0.13},
+                {frecuencia: 260, inicio: 0.16, duracion: 0.18}
+            ]
+            : [
+                {frecuencia: 2200, inicio: 0, duracion: 0.11}
+            ];
+
+        tonos.forEach(function(tono) {
+
+            const oscilador = audio.createOscillator();
+            const volumen = audio.createGain();
+
+            const inicio = ahora + tono.inicio;
+            const fin = inicio + tono.duracion;
+
+            oscilador.type = "sine";
+            oscilador.frequency.setValueAtTime(tono.frecuencia, inicio);
+
+            volumen.gain.setValueAtTime(0.001, inicio);
+            volumen.gain.exponentialRampToValueAtTime(0.18, inicio + 0.008);
+            volumen.gain.exponentialRampToValueAtTime(0.001, fin);
+
+            oscilador.connect(volumen);
+            volumen.connect(audio.destination);
+
+            oscilador.onended = function() {
+                oscilador.disconnect();
+                volumen.disconnect();
+            };
+
+            oscilador.start(inicio);
+            oscilador.stop(fin);
+
+        });
+
+    } catch (error) {}
+}
 
 function normalizarCodigoEscaneado(valor) {
 
@@ -19,6 +85,151 @@ function normalizarCodigoEscaneado(valor) {
 
 }
 
+
+/* ==========================================
+   LECTURA DE LA REGIÓN VISIBLE
+========================================== */
+
+function iniciarLecturaZonaCSM(video, visor, obtenerZoom, alDetectar, alEsperar) {
+
+    const lector = new ZXingBrowser.BrowserMultiFormatReader();
+
+    const canvas = document.createElement("canvas");
+    const contexto = canvas.getContext("2d", {
+        willReadFrequently: true
+    });
+
+    if (!contexto || typeof lector.decodeFromCanvas !== "function") {
+        throw new Error("El lector de imágenes no está disponible.");
+    }
+
+    let activo = true;
+    let temporizador = null;
+    let inicio = Date.now();
+    let ultimoError = "";
+
+    function detener() {
+        activo = false;
+        clearTimeout(temporizador);
+    }
+
+    function leer() {
+
+        if (!activo) return;
+
+        if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+
+            const anchoVideo = video.videoWidth;
+            const altoVideo = video.videoHeight;
+
+            const anchoVisor = visor.clientWidth;
+            const altoVisor = visor.clientHeight;
+
+            if (anchoVisor && altoVisor) {
+
+                // CALCULAR LA REGIÓN REALMENTE VISIBLE
+
+                const escala = Math.max(
+                    anchoVisor / anchoVideo,
+                    altoVisor / altoVideo
+                ) * obtenerZoom();
+
+                const anchoRecorte = anchoVisor / escala;
+                const altoRecorte = altoVisor / escala;
+
+                const x = (anchoVideo - anchoRecorte) / 2;
+                const y = (altoVideo - altoRecorte) / 2;
+
+                // CONSERVAR LA RESOLUCIÓN SIN SOBRECARGAR EL CELULAR
+
+                const factor = Math.min(
+                    1,
+                    1600 / Math.max(anchoRecorte, altoRecorte)
+                );
+
+                const ancho = Math.max(1, Math.round(anchoRecorte * factor));
+                const alto = Math.max(1, Math.round(altoRecorte * factor));
+
+                if (canvas.width !== ancho) canvas.width = ancho;
+                if (canvas.height !== alto) canvas.height = alto;
+
+                let resultado = null;
+
+                try {
+                    contexto.drawImage(
+                        video,
+                        x, y,
+                        anchoRecorte, altoRecorte,
+                        0, 0,
+                        ancho, alto
+                    );
+
+                    resultado = lector.decodeFromCanvas(canvas);
+
+                } catch (error) {
+
+    const tipo = typeof error?.getKind === "function"
+        ? error.getKind()
+        : error?.name;
+
+    const erroresLectura = [
+        "NotFoundException",
+        "ChecksumException",
+        "FormatException"
+    ];
+
+    if (!erroresLectura.includes(tipo)) {
+
+        const mensaje = String(
+            error?.message || tipo || "Error desconocido"
+        );
+
+        if (ultimoError !== mensaje) {
+
+            ultimoError = mensaje;
+
+            console.warn(
+                "CSM - Error del lector de códigos:",
+                error
+            );
+
+        }
+
+    }
+
+}
+
+                if (resultado) {
+
+                    const codigo = normalizarCodigoEscaneado(
+                        resultado.getText()
+                    );
+
+                    if (codigo) {
+                        detener();
+                        alDetectar(codigo);
+                        return;
+                    }
+                }
+
+            }
+        }
+
+        if (typeof alEsperar === "function") {
+            alEsperar(Date.now() - inicio);
+        }
+
+        if (activo) {
+            temporizador = setTimeout(leer, 150);
+        }
+    }
+
+    temporizador = setTimeout(leer, 150);
+
+    return {
+        stop: detener
+    };
+}
 
 async function escanearCodigoCSM(opciones = {}) {
 
@@ -81,7 +292,9 @@ async function escanearCodigoCSM(opciones = {}) {
 
     }
 
-    estadoEscanerCSM.abierto = true;
+   estadoEscanerCSM.abierto = true;
+
+prepararAudioEscanerCSM();
 
     let stream = null;
     let controles = null;
@@ -190,6 +403,38 @@ async function escanearCodigoCSM(opciones = {}) {
 
                     </div>
 
+                    <div class="csm-escaner-herramientas">
+
+    <div class="csm-escaner-zoom" aria-label="Ampliación de cámara">
+
+        <button type="button" data-zoom="1" aria-pressed="false">
+            1×
+        </button>
+
+        <button type="button" data-zoom="1.5"
+                class="active" aria-pressed="true">
+            1.5×
+        </button>
+
+        <button type="button" data-zoom="2" aria-pressed="false">
+            2×
+        </button>
+
+    </div>
+
+    <button type="button"
+            class="csm-escaner-linterna"
+            title="Encender linterna"
+            aria-label="Encender linterna"
+            aria-pressed="false"
+            hidden>
+
+        <i class="bi bi-lightning-charge-fill"></i>
+
+    </button>
+
+</div>
+
                     <p class="csm-escaner-instruccion"></p>
 
                     <div class="csm-escaner-estado"
@@ -204,7 +449,11 @@ async function escanearCodigoCSM(opciones = {}) {
 
             `,
 
-            width: 500,
+            width: 520,
+
+customClass: {
+    popup: "csm-escaner-popup"
+},
 
             showConfirmButton: false,
 
@@ -240,28 +489,18 @@ async function escanearCodigoCSM(opciones = {}) {
 
                 try {
 
-                    const camara =
-                        await navigator.mediaDevices.getUserMedia({
+                    const camara = await navigator.mediaDevices.getUserMedia({
 
-                            audio: false,
+    audio: false,
 
-                            video: {
+    video: {
+        facingMode: {ideal: "environment"},
+        width: {ideal: 1920},
+        height: {ideal: 1080},
+        frameRate: {ideal: 30, max: 30}
+    }
 
-                                facingMode: {
-                                    ideal: "environment"
-                                },
-
-                                width: {
-                                    ideal: 1280
-                                },
-
-                                height: {
-                                    ideal: 720
-                                }
-
-                            }
-
-                        });
+});
 
 
                     // EL USUARIO PUDO CERRAR EL ESCÁNER
@@ -281,75 +520,205 @@ async function escanearCodigoCSM(opciones = {}) {
 
                     stream = camara;
 
-                    const lector =
-                        new ZXingBrowser.BrowserMultiFormatReader();
+const visor = elemento.querySelector(".csm-escaner-visor");
+const track = stream.getVideoTracks()[0];
+const btnLinterna = elemento.querySelector(".csm-escaner-linterna");
 
-                    estado.textContent =
-                        "Buscando código de barras...";
+let capacidades = {};
+let zoom = 1.5;
+let linternaActiva = false;
 
-                    const control =
-                        await lector.decodeFromStream(
+try {
+    capacidades = track.getCapabilities?.() || {};
+} catch (error) {}
 
-                            stream,
 
-                            video,
+// ENFOQUE AUTOMÁTICO CONTINUO
 
-                            function(resultado) {
+const enfoque = Array.isArray(capacidades.focusMode) &&
+    capacidades.focusMode.includes("continuous");
 
-                                if (
-                                    cerrado ||
-                                    codigoLeido !== null ||
-                                    !resultado
-                                ) return;
+if (enfoque) {
 
-                                const codigo =
-                                    normalizarCodigoEscaneado(
-                                        resultado.getText()
-                                    );
+    try {
+        await track.applyConstraints({
+            advanced: [{focusMode: "continuous"}]
+        });
+    } catch (error) {}
+}
 
-                                if (!codigo) {
+if (cerrado) return;
 
-                                    estado.textContent =
-                                        "El código no tiene un " +
-                                        "formato comercial compatible.";
 
-                                    return;
+// CONFIGURAR EL VISOR
 
-                                }
+video.muted = true;
+video.playsInline = true;
+video.srcObject = stream;
 
-                                codigoLeido = codigo;
+video.style.setProperty("--csm-zoom", zoom);
 
-                                if (navigator.vibrate) {
+await video.play();
 
-                                    try {
+if (cerrado) return;
 
-                                        navigator.vibrate(100);
 
-                                    } catch (error) {}
+// CONTROLES DE ZOOM
 
-                                }
+elemento.querySelectorAll("[data-zoom]").forEach(function(boton) {
 
-                                Swal.close();
+    boton.addEventListener("click", function() {
 
-                            }
+        if (cerrado) return;
 
-                        );
+        zoom = Number(this.dataset.zoom);
 
-                    controles = control;
+        video.style.setProperty("--csm-zoom", zoom);
 
-                    if (cerrado) {
+        elemento.querySelectorAll("[data-zoom]").forEach(function(b) {
 
-                        liberarCamara();
+            const activo = Number(b.dataset.zoom) === zoom;
 
-                    }
+            b.classList.toggle("active", activo);
+            b.setAttribute("aria-pressed", String(activo));
+
+        });
+
+    });
+
+});
+
+
+// LINTERNA
+
+if (capacidades.torch === true && btnLinterna) {
+
+    btnLinterna.hidden = false;
+
+    btnLinterna.addEventListener("click", async function() {
+
+        if (cerrado || this.disabled) return;
+
+        this.disabled = true;
+
+        try {
+
+            const nueva = !linternaActiva;
+            const ajustes = {torch: nueva};
+
+            if (enfoque) {
+                ajustes.focusMode = "continuous";
+            }
+
+            await track.applyConstraints({
+                advanced: [ajustes]
+            });
+
+            if (cerrado) return;
+
+            linternaActiva = nueva;
+
+            this.classList.toggle("active", linternaActiva);
+            this.setAttribute("aria-pressed", String(linternaActiva));
+
+            const etiqueta = linternaActiva
+                ? "Apagar linterna"
+                : "Encender linterna";
+
+            this.title = etiqueta;
+            this.setAttribute("aria-label", etiqueta);
+
+        } catch (error) {
+
+            if (!cerrado) {
+                estado.textContent = "No fue posible activar la linterna.";
+            }
+
+        } finally {
+            this.disabled = false;
+        }
+
+    });
+
+}
+
+
+// INICIAR LECTURA
+
+estado.textContent = "Buscando código de barras...";
+
+controles = iniciarLecturaZonaCSM(
+
+    video,
+
+    visor,
+
+    function() {
+        return zoom;
+    },
+
+    function(codigo) {
+
+        if (cerrado || codigoLeido !== null) return;
+
+        codigoLeido = codigo;
+
+        sonidoEscanerCSM("success");
+
+        if (navigator.vibrate) {
+
+            try {
+                navigator.vibrate(100);
+            } catch (error) {}
+
+        }
+
+        visor.classList.add("csm-escaner-detectado");
+
+        estado.textContent = "Código detectado: " + codigo;
+
+        liberarCamara();
+
+        if (popup && Swal.getPopup() === popup) {
+            Swal.close();
+        }
+
+    },
+
+    function(tiempo) {
+
+        if (tiempo > 20000) {
+
+            estado.textContent =
+                "Prueba otro nivel de zoom, mejora la iluminación " +
+                "o aleja ligeramente el producto.";
+
+        } else if (tiempo > 8000) {
+
+            estado.textContent =
+                "Mantén el código completo dentro del visor " +
+                "y espera a que la cámara enfoque.";
+
+        }
+
+    }
+
+);
 
                 } catch (error) {
 
-                    liberarCamara();
+    liberarCamara();
 
-                    if (cerrado) return;
+    if (cerrado) return;
 
-                    const mensajes = {
+    console.error(
+        "CSM - No fue posible iniciar el escáner:",
+        error
+    );
+
+    sonidoEscanerCSM("error");
+
+    const mensajes = {
 
                         NotAllowedError:
                             "Debes permitir el acceso a la cámara.",
@@ -369,7 +738,8 @@ async function escanearCodigoCSM(opciones = {}) {
 
                         mensajes[error.name] ||
 
-                        "No fue posible iniciar la cámara.";
+                        (error.message ||
+    "No fue posible iniciar el escáner.");
 
                 }
 

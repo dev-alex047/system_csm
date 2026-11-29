@@ -669,6 +669,7 @@ function iniciarSelectorNotaClientesLibre() {
         .on("input.notaClienteLibre", function() {
             state.ventaNota.cliente_id = null;
             state.ventaNota.cliente = this.value;
+            state.ventaNota.clienteDomicilio = "";
             $(this).removeClass("is-invalid");
         });
 
@@ -726,13 +727,28 @@ function iniciarSelectorNotaClientesLibre() {
             select: function(e, ui) {
                 const c = ui.item.cliente;
 
-                state.ventaNota.cliente_id = Number(c.id);
-                state.ventaNota.cliente = ui.item.value;
+                const venta = state.ventaNota;
 
-                $campo.val(ui.item.value);
-                $campo.removeClass("is-invalid");
+venta.cliente_id = Number(c.id);
+venta.cliente = ui.item.value;
 
-                return false;
+venta.clienteDomicilio = String(
+    c.domicilio || [
+        c.calle,c.numext,c.colonia,c.municipio,c.estado,c.cp
+    ].filter(Boolean).join(", ")
+);
+
+if (!venta.telefono) {
+    venta.telefono = String(c.movil || c.numero || "");
+    $("#notaTelefono").val(venta.telefono);
+}
+
+$campo.val(ui.item.value).removeClass("is-invalid");
+
+actualizarContextoVentaUI();
+actualizarPreciosVenta();
+
+return false;
             }
         });
 
