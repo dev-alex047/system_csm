@@ -455,19 +455,22 @@ const productosDetectados = new Set();
     </div>
 
     <button type="button"
-            class="csm-escaner-linterna"
-            title="Encender linterna"
-            aria-label="Encender linterna"
-            aria-pressed="false"
-            hidden>
+        class="csm-escaner-linterna"
+        title="Linterna"
+        aria-label="Linterna"
+        aria-pressed="false"
+        disabled>
 
-        <i class="bi bi-lightning-charge-fill"></i>
+    <i class="bi bi-lightning-charge"></i>
 
-    </button>
+</button>
 
 </div>
 
-                    <p class="csm-escaner-instruccion"></p>
+                    <small class="csm-escaner-linterna-estado"
+       role="status"
+       aria-live="polite">
+</small>
 
                     <div class="csm-escaner-estado"
                          role="status"
@@ -544,7 +547,6 @@ cancelButtonColor: configuracion.continuo
 
     : "#64748b",
 
-            cancelButtonColor: "#64748b",
 
             allowOutsideClick: false,
 
@@ -674,54 +676,216 @@ elemento.querySelectorAll("[data-zoom]").forEach(function(boton) {
 
 // LINTERNA
 
-if (capacidades.torch === true && btnLinterna) {
+/* ==========================================
+   CONTROL DE LINTERNA
+========================================== */
+
+const estadoLinterna = elemento.querySelector(
+    ".csm-escaner-linterna-estado"
+);
+
+// VOLVER A CONSULTAR CAPACIDADES
+// DESPUÉS DE INICIAR EL VIDEO
+
+try {
+
+    capacidades = track.getCapabilities?.() || {};
+
+} catch (error) {
+
+    console.warn("CSM - Capacidades de cámara:", error);
+
+}
+
+const torch = capacidades.torch;
+
+const soportaLinterna = torch === true ||
+
+    (
+        Array.isArray(torch) &&
+        torch.includes(true) &&
+        torch.includes(false)
+    );
+
+const ajustesCamara = track.getSettings?.() || {};
+
+
+// DIAGNÓSTICO DE COMPATIBILIDAD
+
+console.info("CSM - Diagnóstico de linterna:", {
+
+    orientacion: ajustesCamara.facingMode,
+
+    torch: torch,
+
+    soportada: soportaLinterna,
+
+    ancho: ajustesCamara.width,
+
+    alto: ajustesCamara.height
+
+});
+
+
+if (btnLinterna) {
 
     btnLinterna.hidden = false;
 
-    btnLinterna.addEventListener("click", async function() {
+    btnLinterna.disabled = !soportaLinterna;
 
-        if (cerrado || this.disabled) return;
+    btnLinterna.title = soportaLinterna
 
-        this.disabled = true;
+        ? "Encender linterna"
 
-        try {
+        : "Linterna no disponible";
 
-            const nueva = !linternaActiva;
-            const ajustes = {torch: nueva};
 
-            if (enfoque) {
-                ajustes.focusMode = "continuous";
-            }
+    if (!soportaLinterna) {
 
-            await track.applyConstraints({
-                advanced: [ajustes]
-            });
+        if (estadoLinterna) {
 
-            if (cerrado) return;
+            estadoLinterna.textContent =
 
-            linternaActiva = nueva;
+                "La cámara o el navegador no permite controlar la linterna.";
 
-            this.classList.toggle("active", linternaActiva);
-            this.setAttribute("aria-pressed", String(linternaActiva));
-
-            const etiqueta = linternaActiva
-                ? "Apagar linterna"
-                : "Encender linterna";
-
-            this.title = etiqueta;
-            this.setAttribute("aria-label", etiqueta);
-
-        } catch (error) {
-
-            if (!cerrado) {
-                estado.textContent = "No fue posible activar la linterna.";
-            }
-
-        } finally {
-            this.disabled = false;
         }
 
-    });
+    } else {
+
+        btnLinterna.addEventListener("click", async function() {
+
+            if (cerrado || this.disabled) return;
+
+            this.disabled = true;
+
+            const nueva = !linternaActiva;
+
+            try {
+
+                const ajustes = {
+                    torch: nueva
+                };
+
+                if (enfoque) {
+
+                    ajustes.focusMode = "continuous";
+
+                }
+
+                // CONSERVAR LA CONFIGURACIÓN DE LA CÁMARA
+
+                const actuales = track.getConstraints?.() || {};
+
+                const avanzados = (actuales.advanced || [])
+                    .map(function(config) {
+
+                        const copia = {...config};
+
+                        delete copia.torch;
+
+                        return copia;
+
+                    })
+                    .filter(function(config) {
+
+                        return Object.keys(config).length > 0;
+
+                    });
+
+                delete actuales.torch;
+
+                await track.applyConstraints({
+
+                    ...actuales,
+
+                    advanced: [
+                        ...avanzados,
+                        ajustes
+                    ]
+
+                });
+
+                if (cerrado) return;
+
+                linternaActiva = nueva;
+
+                this.classList.toggle(
+                    "active",
+                    linternaActiva
+                );
+
+                this.setAttribute(
+                    "aria-pressed",
+                    String(linternaActiva)
+                );
+
+                const etiqueta = linternaActiva
+
+                    ? "Apagar linterna"
+
+                    : "Encender linterna";
+
+                this.title = etiqueta;
+
+                this.setAttribute("aria-label", etiqueta);
+
+                const icono = this.querySelector("i");
+
+                if (icono) {
+
+                    icono.className = linternaActiva
+
+                        ? "bi bi-lightning-charge-fill"
+
+                        : "bi bi-lightning-charge";
+
+                }
+
+                const confirmado = track.getSettings?.().torch;
+
+                if (estadoLinterna) {
+
+                    estadoLinterna.textContent =
+
+                        confirmado === nueva
+
+                            ? (
+                                nueva
+                                    ? "Linterna encendida"
+                                    : ""
+                            )
+
+                            : "Cambio solicitado. Verifica la iluminación.";
+
+                }
+
+            } catch (error) {
+
+                console.warn(
+                    "CSM - Error de linterna:",
+                    error
+                );
+
+                if (!cerrado && estadoLinterna) {
+
+                    estadoLinterna.textContent =
+                        "No fue posible controlar la linterna.";
+
+                }
+
+            } finally {
+
+                if (!cerrado) {
+
+                    this.disabled = false;
+
+                }
+
+            }
+
+        });
+
+    }
 
 }
 
@@ -1001,7 +1165,7 @@ controles = iniciarLecturaZonaCSM(
         }
 
     },
-    
+
     configuracion.continuo
 
 );

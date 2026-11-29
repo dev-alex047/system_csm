@@ -1307,3 +1307,39 @@
     background: rgba(128, 160, 140, .08);
     overflow-wrap: anywhere;
 }
+
+/* CONTROL DE LINTERNA DEL ESCÁNER */
+
+.csm-escaner-linterna {
+    flex-shrink: 0;
+    width: 46px;
+    height: 46px;
+    font-size: 22px;
+    border: 1px solid rgba(128, 160, 140, .25);
+    transition: all .2s ease;
+}
+
+.csm-escaner-linterna.active {
+    background: #facc15;
+    color: #422006;
+    border-color: #facc15;
+    box-shadow: 0 0 15px rgba(250, 204, 21, .25);
+}
+
+.csm-escaner-linterna:disabled {
+    opacity: .35;
+    cursor: not-allowed;
+    box-shadow: none;
+}
+
+.csm-escaner-linterna-estado {
+    display: block;
+    margin: 5px 0 10px;
+    font-size: 11px;
+    line-height: 1.4;
+    opacity: .75;
+}
+
+.csm-escaner-linterna-estado:empty {
+    display: none;
+}
