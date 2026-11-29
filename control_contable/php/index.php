@@ -64,6 +64,10 @@ switch ($action) {
     case "getProducto":
         $response = $consultas->getProducto($_POST);
         break;
+    
+    case "buscarProductoPorBarcode":
+        $response = $consultas->buscarProductoPorBarcode($_POST);
+        break;
         
     case "guardarProducto":
         $response = $consultas->guardarProducto($_POST);
