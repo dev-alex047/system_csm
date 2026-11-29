@@ -1447,3 +1447,16 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     }
 
 }
+
+.marca-icono img {
+    width: 28px;
+    height: 28px;
+    object-fit: contain;
+    display: block;
+}
+
+.marca-icono {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}

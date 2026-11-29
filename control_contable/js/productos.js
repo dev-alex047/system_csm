@@ -5078,11 +5078,25 @@ function rutaImagenProducto(valor) {
 
     const ruta = String(valor ?? "").trim();
 
-    return /^uploads\/productos\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(ruta)
+    if (!ruta) return "";
 
-        ? ruta
+    // IMÁGENES DEL CATÁLOGO COMPARTIDO
 
-        : "";
+    if (/^uploads\/products\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(ruta)) {
+
+        return "../backend/" + ruta;
+
+    }
+
+    // COMPATIBILIDAD CON IMÁGENES DEL SISTEMA CONTABLE
+
+    if (/^uploads\/productos\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(ruta)) {
+
+        return ruta;
+
+    }
+
+    return "";
 
 }
 
@@ -5180,7 +5194,7 @@ function actualizarImagenProducto() {
 
         nueva && origen === "UPCitemdb"
 
-            ? "Fuente: UPCitemdb. Verifica que corresponda al producto."
+            ? "Verifica que corresponda al producto."
 
             : nueva
 
