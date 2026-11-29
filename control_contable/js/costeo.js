@@ -834,6 +834,20 @@ function guardarFormularioCosteo(e) {
         ).trim();
     });
 
+    if (tipo === "presentacion") {
+
+    if (!parametros.factor_comercial) {
+
+        parametros.factor_comercial = String(
+
+            original?.factor_comercial ?? "1.000000"
+
+        );
+
+    }
+
+}
+
     if (tipo === "vehiculo") {
         parametros.vin = parametros.vin.toUpperCase();
 
@@ -1283,6 +1297,24 @@ esquemas.presentacion = {
     columnas:[["material_nombre","Material"],["codigo","Código"],["nombre","Presentación"],["factor_numerador","Numerador"],["factor_denominador","Denominador"]],
     campos:[select("material_id","Material",[]),campo("codigo","Código","text",true,{max:25}),campo("nombre","Nombre","text",true,{max:100}),
         numero("factor_numerador","Numerador","1",true,{min:"1"}),numero("factor_denominador","Denominador","1",true,{min:"1"}),
+
+        numero(
+
+    "factor_comercial",
+
+    "Factor comercial (1 = sin incremento)",
+
+    "0.000001",
+
+    false,
+
+    {
+
+        min: "0.000001"
+
+    }
+
+),
         ...[["permite_entrada","Permite entrada"],["permite_venta","Permite venta"],["permite_mezcla","Permite mezcla"],["cantidad_entera","Cantidad entera"]].map(([k,v])=>select(k,v,[["1","Sí"],["0","No"]]))]
 };
 datos.presentaciones = [];

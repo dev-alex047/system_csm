@@ -1,0 +1,822 @@
+/* ==========================================
+   CATÁLOGO DE PRODUCTOS Y SERVICIOS
+========================================== */
+
+#modalProductos {
+    --prod-verde: #086b47;
+    --prod-verde-hover: #07583c;
+    --prod-verde-suave: #e7f2eb;
+    --prod-fondo: #f4f7f5;
+    --prod-borde: #dce6df;
+    --prod-texto: #23352b;
+    --prod-muted: #6d7e74;
+}
+
+
+/* MODAL */
+
+#modalProductos .modal-dialog {
+    max-width: min(1400px, 96vw);
+}
+
+#modalProductos .modal-content {
+    border: 1px solid var(--prod-borde);
+    border-radius: 22px;
+    overflow: hidden;
+    box-shadow: 0 24px 70px rgba(28, 54, 38, .16);
+}
+
+#modalProductos .modal-header {
+    padding: 22px 26px;
+    border-bottom: 1px solid var(--prod-borde);
+    background: #fff;
+    align-items: center;
+}
+
+#modalProductos .modal-body {
+    padding: 20px;
+    background: var(--prod-fondo);
+    overscroll-behavior: contain;
+}
+
+#modalProductos .modal-title {
+    font-size: 1.35rem;
+    font-weight: 750;
+    letter-spacing: -.035em;
+    color: var(--prod-texto);
+    margin: 2px 0 4px;
+}
+
+#modalProductos .prod-encabezado {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+#modalProductos .prod-encabezado p {
+    margin: 0;
+    color: var(--prod-muted);
+    font-size: .85rem;
+}
+
+#modalProductos .prod-etiqueta {
+    color: var(--prod-verde);
+    font-size: .65rem;
+    font-weight: 800;
+    letter-spacing: .13em;
+}
+
+#modalProductos .prod-icono-principal {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 56px;
+    height: 56px;
+    background: var(--prod-verde-suave);
+    color: var(--prod-verde);
+    border-radius: 15px;
+    font-size: 1.5rem;
+    flex-shrink: 0;
+}
+
+
+/* PANELES */
+
+#modalProductos .prod-panel {
+    padding: 22px;
+    background: #fff;
+    border: 1px solid var(--prod-borde);
+    border-radius: 16px;
+    min-width: 0;
+}
+
+#modalProductos .prod-cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+}
+
+#modalProductos .prod-titulo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+#modalProductos .prod-titulo h3,
+#modalProductos .prod-subtitulo {
+    color: var(--prod-texto);
+    font-size: 1rem;
+    font-weight: 750;
+    margin: 0;
+}
+
+#modalProductos .prod-titulo p {
+    color: var(--prod-muted);
+    font-size: .8rem;
+    margin: 4px 0 0;
+}
+
+#modalProductos .prod-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 43px;
+    height: 43px;
+    flex-shrink: 0;
+    background: var(--prod-verde-suave);
+    color: var(--prod-verde);
+    border-radius: 12px;
+    font-size: 1.15rem;
+}
+
+
+/* BOTONES */
+
+#modalProductos .prod-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 10px 17px;
+    font-size: .85rem;
+    font-weight: 650;
+    border-radius: 9px;
+}
+
+#modalProductos .btn-success {
+    --bs-btn-bg: var(--prod-verde);
+    --bs-btn-border-color: var(--prod-verde);
+    --bs-btn-hover-bg: var(--prod-verde-hover);
+    --bs-btn-hover-border-color: var(--prod-verde-hover);
+    --bs-btn-active-bg: var(--prod-verde-hover);
+    --bs-btn-active-border-color: var(--prod-verde-hover);
+}
+
+#modalProductos .prod-btn-texto {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    border: 0;
+    border-radius: 8px;
+    color: var(--prod-muted);
+    font-size: .85rem;
+    font-weight: 650;
+}
+
+#modalProductos .prod-btn-texto:hover {
+    background: var(--prod-verde-suave);
+    color: var(--prod-verde);
+}
+
+#modalProductos .prod-btn-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 35px;
+    height: 35px;
+    padding: 0;
+    background: #fff;
+    border: 1px solid var(--prod-borde);
+    border-radius: 8px;
+    color: #5b7163;
+}
+
+#modalProductos .prod-btn-icono:hover {
+    background: var(--prod-verde-suave);
+    border-color: #9ec9b1;
+    color: var(--prod-verde);
+}
+
+#modalProductos .prod-btn-eliminar:hover {
+    color: #b42318;
+    background: #fff1f0;
+    border-color: #eac4c0;
+}
+
+
+/* CAMPOS */
+
+#modalProductos .form-label {
+    font-size: .82rem;
+    font-weight: 650;
+    color: #40564a;
+    margin-bottom: 7px;
+}
+
+#modalProductos .form-control,
+#modalProductos .form-select {
+    border: 1px solid var(--prod-borde);
+    border-radius: 9px;
+    min-height: 43px;
+    color: var(--prod-texto);
+    font-size: .86rem;
+    padding: 10px 12px;
+    box-shadow: none;
+    min-width: 0;
+}
+
+#modalProductos .form-select {
+    padding-right: 35px;
+}
+
+#modalProductos .form-control:focus,
+#modalProductos .form-select:focus {
+    border-color: #80b79d;
+    box-shadow: 0 0 0 3px rgba(8, 107, 71, .08);
+}
+
+#modalProductos .form-control::placeholder {
+    color: #8b988f;
+}
+
+#modalProductos .form-control[readonly] {
+    background: #f3f6f4;
+    color: #65786b;
+}
+
+#modalProductos textarea {
+    resize: vertical;
+}
+
+#modalProductos .form-check-input:checked {
+    background-color: var(--prod-verde);
+    border-color: var(--prod-verde);
+}
+
+
+/* BUSCADOR */
+
+#modalProductos .prod-buscador {
+    position: relative;
+}
+
+#modalProductos .prod-buscador > i {
+    position: absolute;
+    top: 50%;
+    left: 13px;
+    transform: translateY(-50%);
+    pointer-events: none;
+    color: var(--prod-muted);
+}
+
+#modalProductos .prod-buscador > input {
+    padding-left: 38px;
+}
+
+
+/* FILTROS NAV PILLS */
+
+#modalProductos .prod-pills {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    background: #edf3ef;
+    border-radius: 11px;
+}
+
+#modalProductos .prod-pills .nav-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 36px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 8px;
+    color: #52665a;
+    font-size: .8rem;
+    font-weight: 650;
+}
+
+#modalProductos .prod-pills .nav-link:hover {
+    background: #dfece4;
+    color: var(--prod-verde);
+}
+
+#modalProductos .prod-pills .nav-link.active {
+    color: #fff;
+    background: var(--prod-verde);
+}
+
+
+/* TABLA */
+
+#modalProductos .prod-tabla-wrap {
+    border: 1px solid var(--prod-borde);
+    border-radius: 11px;
+}
+
+#modalProductos .prod-tabla {
+    min-width: 750px;
+    font-size: .84rem;
+}
+
+#modalProductos .prod-tabla thead th {
+    background: #f0f5f1;
+    color: #5d7064;
+    font-weight: 750;
+    font-size: .73rem;
+    padding: 14px 12px;
+    white-space: nowrap;
+    border-bottom-color: var(--prod-borde);
+}
+
+#modalProductos .prod-tabla tbody td {
+    padding: 15px 12px;
+    border-color: #e7eee9;
+    color: var(--prod-texto);
+}
+
+#modalProductos .prod-tabla tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+#modalProductos .prod-tabla tbody tr:hover td {
+    background: #f8faf8;
+}
+
+#modalProductos .prod-identidad {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 220px;
+}
+
+#modalProductos .prod-icono-tabla {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 41px;
+    height: 41px;
+    flex-shrink: 0;
+    border-radius: 10px;
+    background: #edf4ef;
+    color: var(--prod-verde);
+    font-size: 1.1rem;
+}
+
+#modalProductos .prod-info-articulo {
+    min-width: 0;
+}
+
+#modalProductos .prod-nombre {
+    background: transparent;
+    padding: 0;
+    border: 0;
+    color: var(--prod-texto);
+    font-size: .85rem;
+    font-weight: 700;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+
+#modalProductos .prod-nombre:hover {
+    color: var(--prod-verde);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+#modalProductos .prod-meta {
+    display: block;
+    margin-top: 4px;
+    font-size: .72rem;
+    color: var(--prod-muted);
+}
+
+#modalProductos .prod-unidad {
+    display: inline-block;
+    padding: 5px 8px;
+    background: #edf3ef;
+    color: #536c5d;
+    font-weight: 650;
+    font-size: .74rem;
+    border-radius: 6px;
+}
+
+#modalProductos .prod-tabla .prod-precio {
+    color: var(--prod-verde);
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+#modalProductos .prod-acciones {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+#modalProductos .prod-estado {
+    text-align: center;
+    color: var(--prod-muted);
+    padding: 45px 15px !important;
+}
+
+
+/* PAGINACIÓN */
+
+#modalProductos .pagination {
+    gap: 4px;
+}
+
+#modalProductos .page-link {
+    color: var(--prod-verde);
+    border: 1px solid var(--prod-borde);
+    border-radius: 7px !important;
+    min-width: 34px;
+    text-align: center;
+}
+
+#modalProductos .page-item.active .page-link {
+    background: var(--prod-verde);
+    border-color: var(--prod-verde);
+    color: #fff;
+}
+
+
+/* CONFIGURACIÓN COMERCIAL */
+
+#modalProductos .prod-opciones {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+
+#modalProductos .prod-opcion {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 14px;
+    background: #fff;
+    border: 1px solid var(--prod-borde);
+    border-radius: 11px;
+    cursor: pointer;
+}
+
+#modalProductos .prod-opcion input {
+    width: 16px;
+    height: 16px;
+    margin-top: 4px;
+    accent-color: var(--prod-verde);
+    flex-shrink: 0;
+}
+
+#modalProductos .prod-opcion > i {
+    font-size: 1.15rem;
+    color: var(--prod-verde);
+}
+
+#modalProductos .prod-opcion strong {
+    display: block;
+    color: var(--prod-texto);
+    font-size: .83rem;
+}
+
+#modalProductos .prod-opcion small {
+    display: block;
+    color: var(--prod-muted);
+    margin-top: 5px;
+    font-size: .74rem;
+    line-height: 1.5;
+}
+
+#modalProductos .prod-opcion:has(input:checked) {
+    border-color: #84b89a;
+    background: #f2f8f4;
+}
+
+#modalProductos .prod-opcion:hover {
+    border-color: #9ac6ad;
+}
+
+
+/* SWITCH PRECIO VARIABLE */
+
+#modalProductos .prod-switch {
+    padding: 14px;
+    border: 1px solid #e4ebe5;
+    background: #f6f8f6;
+    border-radius: 10px;
+}
+
+#modalProductos .prod-switch label {
+    font-size: .84rem;
+}
+
+#modalProductos .prod-switch small {
+    display: block;
+    color: var(--prod-muted);
+    font-size: .75rem;
+    margin-top: 5px;
+}
+
+
+/* SECCIONES DESPLEGABLES */
+
+#modalProductos .prod-detalle {
+    padding: 0;
+    background: #fff;
+    border: 1px solid var(--prod-borde);
+    border-radius: 12px;
+}
+
+#modalProductos .prod-detalle > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 17px 18px;
+    cursor: pointer;
+    list-style: none;
+    color: var(--prod-texto);
+    font-size: .85rem;
+    font-weight: 700;
+}
+
+#modalProductos .prod-detalle > summary::-webkit-details-marker {
+    display: none;
+}
+
+#modalProductos .prod-detalle > summary > span {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: 1;
+}
+
+#modalProductos .prod-detalle > summary i {
+    color: var(--prod-verde);
+    font-size: 1.1rem;
+}
+
+#modalProductos .prod-detalle > summary small {
+    color: var(--prod-muted);
+    font-size: .72rem;
+    font-weight: 500;
+}
+
+#modalProductos .prod-detalle > summary::after {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-right: 1.5px solid var(--prod-muted);
+    border-bottom: 1.5px solid var(--prod-muted);
+    transform: rotate(45deg);
+    margin: 0 3px 4px 5px;
+}
+
+#modalProductos .prod-detalle[open] > summary {
+    background: #f5f8f5;
+    border-bottom: 1px solid var(--prod-borde);
+    border-radius: 11px 11px 0 0;
+}
+
+#modalProductos .prod-detalle[open] > summary::after {
+    transform: rotate(225deg);
+    margin-bottom: 0;
+}
+
+#modalProductos .prod-detalle-body {
+    padding: 18px;
+}
+
+
+/* LISTAS DE PRECIOS */
+
+#modalProductos .prod-tabla-precios {
+    min-width: 340px;
+    font-size: .82rem;
+}
+
+#modalProductos .prod-tabla-precios th {
+    color: #536c5d;
+    background: #f0f5f1;
+    font-size: .75rem;
+    font-weight: 700;
+    padding: 10px;
+}
+
+#modalProductos .prod-tabla-precios td {
+    padding: 9px 8px;
+    vertical-align: middle;
+    border-color: #edf2ee;
+}
+
+#modalProductos .prod-tabla-precios .form-control {
+    min-height: 36px;
+    padding: 7px 9px;
+    font-size: .83rem;
+}
+
+
+/* RESUMEN COMERCIAL */
+
+#modalProductos .prod-resumen {
+    position: sticky;
+    top: 0;
+}
+
+#modalProductos .prod-resumen-identidad {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 7px;
+    padding: 13px 0 22px;
+}
+
+#modalProductos .prod-resumen-icono {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 65px;
+    height: 65px;
+    border-radius: 17px;
+    background: var(--prod-verde-suave);
+    color: var(--prod-verde);
+    font-size: 1.9rem;
+    margin-bottom: 5px;
+}
+
+#modalProductos .prod-resumen-identidad strong {
+    color: var(--prod-texto);
+    font-size: .96rem;
+    overflow-wrap: anywhere;
+}
+
+#modalProductos .prod-resumen-identidad small {
+    color: var(--prod-muted);
+    font-size: .76rem;
+    overflow-wrap: anywhere;
+}
+
+#modalProductos .prod-resumen-precio {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 7px;
+    background: var(--prod-verde-suave);
+    border-radius: 13px;
+    padding: 23px 10px;
+    margin-bottom: 17px;
+}
+
+#modalProductos .prod-resumen-precio strong {
+    color: var(--prod-verde);
+    font-size: clamp(1.3rem, 2vw, 2.2rem);
+    font-weight: 800;
+    letter-spacing: -.035em;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+#modalProductos .prod-resumen-precio small {
+    color: #56705f;
+    font-size: .78rem;
+}
+
+#modalProductos .prod-resumen-fila {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 9px 0;
+    font-size: .82rem;
+}
+
+#modalProductos .prod-resumen-fila > span {
+    color: var(--prod-muted);
+}
+
+#modalProductos .prod-resumen-fila > strong {
+    color: var(--prod-texto);
+    text-align: right;
+    font-weight: 650;
+    max-width: 60%;
+    overflow-wrap: anywhere;
+}
+
+#modalProductos #btnGuardarProducto {
+    min-height: 46px;
+    font-size: .9rem;
+}
+
+
+/* MATERIALES */
+
+#modalProductos .prod-aviso {
+    color: #536c5d;
+    background: #f2f7f3;
+    border: 1px solid var(--prod-borde);
+    border-radius: 9px;
+    padding: 13px;
+    font-size: .82rem;
+}
+
+#modalProductos .prod-material-datos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 24px;
+}
+
+
+/* SWEETALERT DENTRO DEL MODAL */
+
+#modalProductos .swal2-container {
+    z-index: 1080;
+}
+
+#modalProductos .swal2-popup {
+    border-radius: 17px;
+}
+
+
+/* ACCESIBILIDAD */
+
+#modalProductos button:focus-visible,
+#modalProductos summary:focus-visible {
+    outline: 3px solid #8ec3a8;
+    outline-offset: 2px;
+}
+
+
+/* TABLETS */
+
+@media (max-width: 991.98px) {
+
+    #modalProductos .prod-resumen {
+        position: static;
+    }
+
+}
+
+
+/* CELULARES */
+
+@media (max-width: 575.98px) {
+
+    #modalProductos .modal-dialog {
+        max-width: 100%;
+    }
+
+    #modalProductos .modal-content {
+        border: 0;
+        border-radius: 0;
+    }
+
+    #modalProductos .modal-header {
+        padding: 16px;
+    }
+
+    #modalProductos .modal-body {
+        padding: 12px;
+    }
+
+    #modalProductos .modal-title {
+        font-size: 1.1rem;
+    }
+
+    #modalProductos .prod-icono-principal {
+        width: 44px;
+        height: 44px;
+        font-size: 1.15rem;
+    }
+
+    #modalProductos .prod-panel {
+        padding: 15px;
+        border-radius: 12px;
+    }
+
+    #modalProductos .prod-detalle {
+        padding: 0;
+    }
+
+    #modalProductos .prod-opciones,
+    #modalProductos .prod-material-datos {
+        grid-template-columns: 1fr;
+    }
+
+    #modalProductos .prod-pills {
+        width: 100%;
+    }
+
+    #modalProductos .prod-pills .nav-link {
+        font-size: .75rem;
+        padding: 8px 10px;
+    }
+
+    #modalProductos .prod-detalle-body {
+        padding: 14px;
+    }
+
+    #modalProductos #btnNuevoProducto {
+        width: 100%;
+    }
+
+}

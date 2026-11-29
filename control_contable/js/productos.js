@@ -1,0 +1,4818 @@
+/* ==========================================
+   ADMINISTRACIÓN DE PRODUCTOS
+========================================== */
+
+const estadoProductos = {
+
+    vista: "listado",
+
+    filtros: {
+        buscar: "",
+        tipo: "TODOS",
+        modo: "TODOS",
+        clasificacion: ""
+    },
+
+    pagina: 1,
+
+    paginas: 1,
+
+    catalogos: null,
+
+    producto: null,
+
+    material: null,
+
+    presentaciones: [],
+
+    inicial: null,
+
+    peticion: 0,
+
+    guardando: false,
+
+    modificado: false,
+
+    resultadoIncierto: false,
+
+    permitirCerrar: false,
+
+    abierto: false
+
+};
+
+
+function apiProductos(action, datos = {}) {
+
+    return $.ajax({
+
+        type: "POST",
+
+        url: "php/index.php",
+
+        dataType: "json",
+
+        cache: false,
+
+        data: {
+            ...datos,
+            action: action
+        }
+
+    });
+
+}
+
+
+function errorApiProductos(xhr) {
+
+    return xhr?.responseJSON?.answer ||
+
+           xhr?.message ||
+
+           "No fue posible completar la operación.";
+
+}
+
+
+function alertaProductos(opciones) {
+
+    return Swal.fire({
+
+        target: document.getElementById("modalProductos"),
+
+        confirmButtonColor: "#086b47",
+
+        ...opciones
+
+    });
+
+}
+
+
+function mensajeProductos(mensaje) {
+
+    return alertaProductos({
+
+        toast: true,
+
+        position: "top-end",
+
+        icon: "success",
+
+        title: mensaje,
+
+        showConfirmButton: false,
+
+        timer: 2500,
+
+        timerProgressBar: true
+
+    });
+
+}
+
+
+function vistaProductosValida(peticion, vista) {
+
+    return estadoProductos.abierto &&
+
+           estadoProductos.peticion === peticion &&
+
+           estadoProductos.vista === vista;
+
+}
+
+
+function precioProductos(valor) {
+    if (valor === null || valor === undefined || valor === "" || !Number.isFinite(Number(valor))) {
+
+        return "Sin configurar";
+
+    }
+
+    return monedaMXN(valor);
+}
+
+function renderAdminProductos() {
+
+    if (!window.CSM_ES_ADMIN) return;
+
+    if (!$("#modalProductos").length) {
+
+        $("body").append(`
+
+            <div class="modal fade"
+                 id="modalProductos"
+                 tabindex="-1"
+                 aria-labelledby="tituloModalProductos"
+                 aria-hidden="true"
+                 data-bs-backdrop="static">
+
+                <div class="modal-dialog modal-xl
+                            modal-dialog-centered
+                            modal-dialog-scrollable
+                            modal-fullscreen-sm-down">
+
+                    <div class="modal-content prod-modal">
+
+                        <div class="modal-header">
+
+                            <div class="prod-encabezado">
+
+                                <span class="prod-icono-principal">
+                                    <i class="bi bi-box-seam"></i>
+                                </span>
+
+                                <div>
+
+                                    <span class="prod-etiqueta">
+                                        ADMINISTRACIÓN
+                                    </span>
+
+                                    <h2 class="modal-title"
+                                        id="tituloModalProductos">
+
+                                        Productos y servicios
+
+                                    </h2>
+
+                                    <p id="descripcionModalProductos">
+                                        Administra tu catálogo y precios.
+                                    </p>
+
+                                </div>
+
+                            </div>
+
+                            <button type="button"
+                                    class="btn-close"
+                                    data-bs-dismiss="modal"
+                                    aria-label="Cerrar">
+                            </button>
+
+                        </div>
+
+                        <div class="modal-body"
+                             id="contenidoModalProductos">
+                        </div>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+        `);
+
+    }
+
+    const p = estadoProductos;
+
+    if (p.abierto || p.guardando) return;
+
+    p.abierto = true;
+
+    p.modificado = false;
+
+    p.resultadoIncierto = false;
+
+    p.permitirCerrar = false;
+
+    const modal = bootstrap.Modal.getOrCreateInstance(
+
+        document.getElementById("modalProductos")
+
+    );
+
+    modal.show();
+
+    renderListadoProductos();
+
+}
+
+async function renderListadoProductos() {
+
+    const p = estadoProductos;
+
+    p.vista = "listado";
+
+    p.producto = null;
+
+    p.material = null;
+
+    p.modificado = false;
+
+    p.resultadoIncierto = false;
+
+    const peticion = ++p.peticion;
+
+    $("#tituloModalProductos").text(
+        "Productos y servicios"
+    );
+
+    $("#descripcionModalProductos").text(
+        "Administra tu catálogo y precios."
+    );
+
+    $("#contenidoModalProductos").html(`
+
+        <section class="prod-panel mb-3">
+
+            <div class="prod-cabecera">
+
+                <div class="prod-titulo">
+
+                    <span class="prod-icono">
+                        <i class="bi bi-box-seam"></i>
+                    </span>
+
+                    <div>
+
+                        <h3>Catálogo comercial</h3>
+
+                        <p>
+                            Productos, servicios y materiales especiales.
+                        </p>
+
+                    </div>
+
+                </div>
+
+                <button type="button"
+                        class="btn btn-success prod-btn"
+                        id="btnNuevoProducto">
+
+                    <i class="bi bi-plus-lg"></i>
+                    Nuevo producto
+
+                </button>
+
+            </div>
+
+            <form id="formBuscarProductos" class="mt-4">
+
+                <div class="row g-2">
+
+                    <div class="col-lg-7">
+
+                        <label for="productosBuscar"
+                               class="form-label">
+
+                            Buscar productos
+
+                        </label>
+
+                        <div class="prod-buscador">
+
+                            <i class="bi bi-search"></i>
+
+                            <input type="search"
+                                   id="productosBuscar"
+                                   class="form-control"
+                                   maxlength="100"
+                                   autocomplete="off"
+                                   placeholder="Nombre, código o marca">
+
+                        </div>
+
+                    </div>
+
+                    <div class="col-lg-3 col-md-8">
+
+                        <label for="productosClasificacion"
+                               class="form-label">
+
+                            Clasificación
+
+                        </label>
+
+                        <select id="productosClasificacion"
+                                class="form-select">
+
+                            <option value="">
+                                Todas las clasificaciones
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                    <div class="col-lg-2 col-md-4 d-flex align-items-end">
+
+                        <button type="submit"
+                                class="btn btn-success prod-btn w-100">
+
+                            Buscar
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+                <div class="prod-cabecera mt-3">
+
+                    <div class="nav nav-pills prod-pills">
+
+                        <button type="button"
+                                class="nav-link js-prod-filtro"
+                                data-tipo="TODOS"
+                                data-modo="TODOS">
+
+                            Todos
+
+                        </button>
+
+                        <button type="button"
+                                class="nav-link js-prod-filtro"
+                                data-tipo="PRODUCTO"
+                                data-modo="NORMAL">
+
+                            Productos
+
+                        </button>
+
+                        <button type="button"
+                                class="nav-link js-prod-filtro"
+                                data-tipo="ESPECIAL"
+                                data-modo="ESPECIAL">
+
+                            Materiales especiales
+
+                        </button>
+
+                        <button type="button"
+                                class="nav-link js-prod-filtro"
+                                data-tipo="SERVICIO"
+                                data-modo="TODOS">
+
+                            Servicios
+
+                        </button>
+
+                    </div>
+
+                    <button type="button"
+                            id="btnLimpiarProductos"
+                            class="btn prod-btn-texto">
+
+                        <i class="bi bi-arrow-counterclockwise"></i>
+                        Limpiar filtros
+
+                    </button>
+
+                </div>
+
+            </form>
+
+        </section>
+
+
+        <section class="prod-panel">
+
+            <div class="prod-cabecera mb-3">
+
+                <div>
+
+                    <h3 class="prod-subtitulo">
+                        Productos registrados
+                    </h3>
+
+                    <small id="productosConteo"
+                           class="text-secondary"
+                           aria-live="polite">
+
+                        Consultando catálogo...
+
+                    </small>
+
+                </div>
+
+                <button type="button"
+                        class="btn prod-btn-icono"
+                        id="btnActualizarProductos"
+                        title="Actualizar"
+                        aria-label="Actualizar catálogo">
+
+                    <i class="bi bi-arrow-clockwise"></i>
+
+                </button>
+
+            </div>
+
+            <div class="table-responsive prod-tabla-wrap">
+
+                <table class="table prod-tabla align-middle mb-0">
+
+                    <thead>
+
+                        <tr>
+                            <th>Producto</th>
+                            <th>Código</th>
+                            <th>Unidad</th>
+                            <th>Precio público</th>
+                            <th>Existencias</th>
+                            <th class="text-end">Acciones</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody id="tablaProductos"></tbody>
+
+                </table>
+
+            </div>
+
+            <div class="prod-cabecera mt-3">
+
+                <small id="productosPaginaInfo"
+                       class="text-secondary">
+                </small>
+
+                <nav id="productosPaginacion"
+                     aria-label="Paginación de productos">
+                </nav>
+
+            </div>
+
+        </section>
+
+    `);
+
+    $("#productosBuscar").val(p.filtros.buscar);
+
+    actualizarFiltrosProductos();
+
+    $("#btnNuevoProducto, #formBuscarProductos :input")
+    .prop("disabled", true);
+
+    try {
+
+        const r = await apiProductos("getCatalogosProductos");
+
+        if (!vistaProductosValida(peticion, "listado")) return;
+
+        if (r.status !== "ok") {
+            throw new Error(r.answer);
+        }
+
+        p.catalogos = r.results;
+
+        const $select = $("#productosClasificacion");
+
+        (p.catalogos.clasificaciones || []).forEach(function(c) {
+
+            $select.append(
+
+                new Option(c.nombre, c.nombre)
+
+            );
+
+        });
+
+        $select.val(p.filtros.clasificacion);
+
+        if ($select.val() === null) {
+
+            $select.val("");
+
+            p.filtros.clasificacion = "";
+
+        }
+
+    } catch (error) {
+
+        if (!vistaProductosValida(peticion, "listado")) return;
+
+        p.catalogos = null;
+
+        alertaProductos({
+
+            icon: "error",
+
+            title: "No se pudieron cargar los catálogos",
+
+            text: errorApiProductos(error)
+
+        });
+
+    }
+
+    if (!vistaProductosValida(peticion, "listado")) return;
+
+   $("#formBuscarProductos :input")
+    .prop("disabled", false);
+
+$("#btnNuevoProducto, #productosClasificacion")
+    .prop("disabled", !p.catalogos);
+
+
+
+    consultarListadoProductos(p.pagina);
+
+}
+
+async function consultarListadoProductos(pagina = 1) {
+
+    const p = estadoProductos;
+
+    if (
+
+        !p.abierto ||
+
+        p.vista !== "listado" ||
+
+        p.guardando
+
+    ) return;
+
+    const peticion = ++p.peticion;
+
+    $("#tablaProductos").html(`
+
+        <tr>
+
+            <td colspan="6" class="prod-estado">
+
+                <span class="spinner-border spinner-border-sm me-2">
+                </span>
+
+                Consultando productos...
+
+            </td>
+
+        </tr>
+
+    `);
+
+    $("#productosConteo").text("Consultando...");
+
+    $("#productosPaginacion, #productosPaginaInfo").empty();
+
+    try {
+
+        const r = await apiProductos(
+
+            "getProductos",
+
+            {
+
+                ...p.filtros,
+
+                pagina: pagina
+
+            }
+
+        );
+
+        if (!vistaProductosValida(peticion, "listado")) return;
+
+        if (r.status !== "ok") {
+
+            throw new Error(r.answer);
+
+        }
+
+        const resultado = r.results;
+
+        if (!Array.isArray(resultado?.productos)) {
+
+            console.error("Respuesta de getProductos:", r);
+
+            throw new Error(
+                "La estructura del listado de productos no es válida."
+            );
+
+        }
+
+        p.pagina = Number(resultado.pagina) || pagina;
+
+        p.paginas = Number(resultado.paginas) ||
+
+                    Math.max(
+                        1,
+                        Math.ceil(
+                            Number(resultado.total || 0) /
+                            Number(resultado.limite || 25)
+                        )
+                    );
+
+        pintarListadoProductos(resultado.productos);
+
+        pintarPaginacionProductos(resultado);
+
+    } catch (error) {
+
+        if (!vistaProductosValida(peticion, "listado")) return;
+
+        $("#tablaProductos").empty().append(
+
+            $("<tr>").append(
+
+                $("<td>", {
+
+                    colspan: 6,
+
+                    class: "prod-estado",
+
+                    text: errorApiProductos(error)
+
+                })
+
+            )
+
+        );
+
+        $("#productosConteo").text(
+            "No fue posible consultar el catálogo."
+        );
+
+    }
+
+}
+
+function pintarListadoProductos(productos) {
+
+    const $tabla = $("#tablaProductos").empty();
+
+    if (!productos.length) {
+
+        $tabla.html(`
+
+            <tr>
+
+                <td colspan="6" class="prod-estado">
+
+                    <i class="bi bi-box-seam fs-1 d-block mb-3"></i>
+
+                    <strong>No se encontraron productos</strong>
+
+                    <p class="small mt-2 mb-0">
+
+                        Intenta con otra búsqueda o registra
+                        un nuevo producto.
+
+                    </p>
+
+                </td>
+
+            </tr>
+
+        `);
+
+        return;
+
+    }
+
+    productos.forEach(function(producto) {
+
+        const especial =
+            producto.modo_precio === "ESPECIAL";
+
+        const servicio =
+            producto.tipo_producto === "SERVICIO";
+
+        const icono = especial
+
+            ? "bi bi-layers"
+
+            : servicio
+
+                ? "bi bi-briefcase"
+
+                : "bi bi-box-seam";
+
+        const $identidad = $("<div>", {
+
+            class: "prod-identidad"
+
+        });
+
+        $identidad.append(
+
+            $("<span>", {
+
+                class: "prod-icono-tabla"
+
+            }).append(
+
+                $("<i>", {class: icono})
+
+            )
+
+        );
+
+        const $info = $("<div>", {
+
+            class: "prod-info-articulo"
+
+        });
+
+        $info.append(
+
+            $("<button>", {
+
+                type: "button",
+
+                class: "prod-nombre js-prod-editar",
+
+                text: producto.name
+
+            }).attr("data-id", producto.id),
+
+            $("<small>", {
+
+                class: "prod-meta",
+
+                text: [
+
+                    producto.classification,
+
+                    producto.brand
+
+                ].filter(Boolean).join(" · ") ||
+
+                "Sin clasificación"
+
+            }),
+
+            $("<small>", {
+
+                class: especial
+
+                    ? "prod-meta text-success"
+
+                    : "prod-meta",
+
+                text: especial
+
+                    ? "Material especial"
+
+                    : servicio
+
+                        ? "Servicio"
+
+                        : "Producto"
+
+            })
+
+        );
+
+        $identidad.append($info);
+
+
+        // PRECIO
+
+        const precio = especial
+
+            ? "Por presentación"
+
+            : Number(producto.precio_variable) === 1
+
+                ? "Variable"
+
+                : precioProductos(producto.precio1);
+
+
+        // ACCIONES
+
+        const $editar = $("<button>", {
+
+            type: "button",
+
+            class: "btn prod-btn-icono js-prod-editar",
+
+            title: "Editar",
+
+            "aria-label": "Editar " + producto.name
+
+        }).attr("data-id", producto.id);
+
+        $editar.append(
+
+            $("<i>", {class: "bi bi-pencil-square"})
+
+        );
+
+        const $eliminar = $("<button>", {
+
+            type: "button",
+
+            class: "btn prod-btn-icono prod-btn-eliminar js-prod-eliminar",
+
+            title: "Eliminar",
+
+            "aria-label": "Eliminar " + producto.name
+
+        }).data("producto", producto);
+
+        $eliminar.append(
+
+            $("<i>", {class: "bi bi-trash3"})
+
+        );
+
+
+        // RENGLÓN
+
+        $tabla.append(
+
+            $("<tr>").append(
+
+                $("<td>").append($identidad),
+
+                $("<td>", {
+
+                    text: producto.code || "—"
+
+                }),
+
+                $("<td>").append(
+
+                    $("<span>", {
+
+                        class: "prod-unidad",
+
+                        text: producto.unit || "—"
+
+                    })
+
+                ),
+
+                $("<td>", {
+
+                    class: "prod-precio",
+
+                    text: precio
+
+                }),
+
+                $("<td>", {
+
+                    text: servicio
+
+                        ? "—"
+
+                        : producto.stock ?? "—"
+
+                }),
+
+                $("<td>").append(
+
+                    $("<div>", {
+
+                        class: "prod-acciones"
+
+                    }).append($editar, $eliminar)
+
+                )
+
+            )
+
+        );
+
+    });
+
+}
+function pintarPaginacionProductos(datos) {
+
+    const p = estadoProductos;
+
+    const total = Number(datos.total) || 0;
+
+    const limite = Number(datos.limite) || 25;
+
+    const inicio = total
+
+        ? ((p.pagina - 1) * limite) + 1
+
+        : 0;
+
+    const fin = Math.min(
+
+        p.pagina * limite,
+
+        total
+
+    );
+
+    $("#productosConteo").text(
+
+        total.toLocaleString("es-MX") +
+
+        (total === 1
+
+            ? " producto encontrado"
+
+            : " productos encontrados")
+
+    );
+
+    $("#productosPaginaInfo").text(
+
+        "Mostrando " + inicio + "–" + fin +
+
+        " de " + total
+
+    );
+
+    const $nav = $("#productosPaginacion").empty();
+
+    const $ul = $("<ul>", {
+
+        class: "pagination pagination-sm mb-0"
+
+    });
+
+    function agregar(numero, texto, deshabilitado, activo) {
+
+        const $btn = $("<button>", {
+
+            type: "button",
+
+            class: "page-link js-prod-pagina",
+
+            text: texto,
+
+            disabled: deshabilitado || activo
+
+        }).attr("data-pagina", numero);
+
+        if (activo) {
+
+            $btn.attr("aria-current", "page");
+
+        }
+
+        $ul.append(
+
+            $("<li>", {
+
+                class: "page-item" +
+
+                    (activo ? " active" : "") +
+
+                    (deshabilitado ? " disabled" : "")
+
+            }).append($btn)
+
+        );
+
+    }
+
+    agregar(
+
+        p.pagina - 1,
+
+        "‹",
+
+        p.pagina <= 1,
+
+        false
+
+    );
+
+    for (
+
+        let i = Math.max(1, p.pagina - 2);
+
+        i <= Math.min(p.paginas, p.pagina + 2);
+
+        i++
+
+    ) {
+
+        agregar(i, String(i), false, i === p.pagina);
+
+    }
+
+    agregar(
+
+        p.pagina + 1,
+
+        "›",
+
+        p.pagina >= p.paginas,
+
+        false
+
+    );
+
+    $nav.append($ul);
+
+}
+
+
+function actualizarFiltrosProductos() {
+
+    const f = estadoProductos.filtros;
+
+    $("#modalProductos .js-prod-filtro").each(function() {
+
+        const tipo = $(this).attr("data-tipo");
+
+        const activo =
+
+            (tipo === "ESPECIAL" ? "PRODUCTO" : tipo) === f.tipo &&
+
+            $(this).attr("data-modo") === f.modo;
+
+        $(this)
+
+            .toggleClass("active", activo)
+
+            .attr("aria-pressed", activo ? "true" : "false");
+
+    });
+
+}
+
+
+function obtenerFiltrosProductos() {
+
+    const f = estadoProductos.filtros;
+
+    f.buscar = String(
+
+        $("#productosBuscar").val() || ""
+
+    ).trim();
+
+    f.clasificacion = String(
+
+        $("#productosClasificacion").val() || ""
+
+    );
+
+}
+
+function campoProducto(
+    nombre,
+    etiqueta,
+    tipo = "text",
+    columna = "col-md-6",
+    atributos = ""
+) {
+
+    return `
+
+        <div class="${columna}">
+
+            <label class="form-label"
+                   for="prod_${nombre}">
+
+                ${etiqueta}
+
+            </label>
+
+            <input type="${tipo}"
+                   class="form-control"
+                   id="prod_${nombre}"
+                   name="${nombre}"
+                   ${atributos}>
+
+        </div>
+
+    `;
+
+}
+
+
+function selectProducto(
+    nombre,
+    etiqueta,
+    columna = "col-md-6",
+    atributos = ""
+) {
+
+    return `
+
+        <div class="${columna}">
+
+            <label class="form-label"
+                   for="prod_${nombre}">
+
+                ${etiqueta}
+
+            </label>
+
+            <select class="form-select"
+                    name="${nombre}"
+                    id="prod_${nombre}"
+                    ${atributos}>
+            </select>
+
+        </div>
+
+    `;
+
+}
+
+
+function textareaProducto(nombre, etiqueta) {
+
+    return `
+
+        <div class="col-12">
+
+            <label class="form-label"
+                   for="prod_${nombre}">
+
+                ${etiqueta}
+
+            </label>
+
+            <textarea class="form-control"
+                      name="${nombre}"
+                      id="prod_${nombre}"
+                      maxlength="5000"
+                      rows="3">
+            </textarea>
+
+        </div>
+
+    `;
+
+}
+
+async function renderFormularioProducto(id = 0) {
+
+    const p = estadoProductos;
+
+    if (!p.abierto || p.guardando) return;
+
+    p.vista = "formulario";
+
+    p.modificado = false;
+
+    p.resultadoIncierto = false;
+
+    p.producto = null;
+
+    p.material = null;
+
+    p.presentaciones = [];
+
+    p.inicial = null;
+
+    const peticion = ++p.peticion;
+
+    $("#tituloModalProductos").text(
+
+        id > 0 ? "Editar producto" : "Nuevo producto"
+
+    );
+
+    $("#descripcionModalProductos").text(
+
+        "Configura la información comercial del artículo."
+
+    );
+
+    $("#contenidoModalProductos").html(`
+
+        <div class="prod-estado">
+
+            <span class="spinner-border text-success mb-3"></span>
+
+            <p>Preparando formulario...</p>
+
+        </div>
+
+    `);
+
+    try {
+
+        const peticiones = [
+
+            apiProductos("getCatalogosProductos")
+
+        ];
+
+        if (id > 0) {
+
+            peticiones.push(
+
+                apiProductos("getProducto", {id: id})
+
+            );
+
+        }
+
+        const respuestas = await Promise.all(peticiones);
+
+        if (!vistaProductosValida(peticion, "formulario")) return;
+
+        respuestas.forEach(function(r) {
+
+            if (r.status !== "ok") {
+
+                throw new Error(r.answer);
+
+            }
+
+        });
+
+        p.catalogos = respuestas[0].results;
+
+        if (id > 0) {
+
+            const datos = respuestas[1].results;
+
+            if (!datos?.producto) {
+
+                throw new Error(
+                    "No se recibió la información del producto."
+                );
+
+            }
+
+            p.producto = datos.producto;
+
+            p.material = datos.material || null;
+
+            p.presentaciones = Array.isArray(datos.presentaciones)
+
+                ? datos.presentaciones
+
+                : [];
+
+        }
+
+        pintarFormularioProducto();
+
+        cargarCatalogosProductosFormulario();
+
+        cargarProductoFormulario();
+
+        actualizarInterfazProductos();
+
+        actualizarResumenProductos();
+
+        p.inicial = obtenerDatosFormularioProducto();
+
+        p.modificado = false;
+
+        pintarConfiguracionMaterial();
+
+        $("#contenidoModalProductos").scrollTop(0);
+
+    } catch (error) {
+
+        if (!vistaProductosValida(peticion, "formulario")) return;
+
+        const $contenido = $("#contenidoModalProductos").empty();
+
+        $contenido.append(
+
+            $("<div>", {
+
+                class: "prod-estado"
+
+            }).append(
+
+                $("<p>", {
+
+                    text: errorApiProductos(error)
+
+                }),
+
+                $("<button>", {
+
+                    type: "button",
+
+                    class: "btn btn-outline-success js-prod-volver",
+
+                    text: "Volver al catálogo"
+
+                })
+
+            )
+
+        );
+
+    }
+
+}
+
+function pintarFormularioProducto() {
+
+    $("#contenidoModalProductos").html(`
+
+        <div class="prod-cabecera mb-3">
+
+            <button type="button"
+                    class="btn prod-btn-texto js-prod-volver">
+
+                <i class="bi bi-arrow-left"></i>
+                Volver al catálogo
+
+            </button>
+
+            <div class="nav nav-pills prod-pills">
+
+                <button type="button"
+                        class="nav-link js-prod-tipo"
+                        data-tipo="PRODUCTO">
+
+                    <i class="bi bi-box-seam"></i>
+                    Producto
+
+                </button>
+
+                <button type="button"
+                        class="nav-link js-prod-tipo"
+                        data-tipo="SERVICIO">
+
+                    <i class="bi bi-briefcase"></i>
+                    Servicio
+
+                </button>
+
+            </div>
+
+        </div>
+
+
+        <form id="formProducto" novalidate>
+
+            <input type="hidden"
+                   name="tipo_producto"
+                   value="PRODUCTO">
+
+            <div class="row g-3">
+
+                <div class="col-lg-8">
+
+
+                    <!-- INFORMACIÓN GENERAL -->
+
+                    <section class="prod-panel mb-3">
+
+                        <div class="prod-titulo mb-4">
+
+                            <span class="prod-icono">
+                                <i class="bi bi-info-circle"></i>
+                            </span>
+
+                            <div>
+
+                                <h3>Información general</h3>
+
+                                <p>
+                                    Identifica el artículo dentro del catálogo.
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="row g-3">
+
+                            ${campoProducto(
+                                "name",
+                                "Nombre del artículo *",
+                                "text",
+                                "col-12",
+                                'required maxlength="100" autocomplete="off" placeholder="Ej. Cemento gris Cruz Azul 50 kg"'
+                            )}
+
+                            ${campoProducto(
+                                "code",
+                                "Código interno",
+                                "text",
+                                "col-md-6",
+                                'maxlength="100" autocomplete="off"'
+                            )}
+
+                            ${campoProducto(
+                                "barcode",
+                                "Código de barras",
+                                "text",
+                                "col-md-6",
+                                'maxlength="50" autocomplete="off"'
+                            )}
+
+                            ${campoProducto(
+                                "classification",
+                                "Clasificación",
+                                "text",
+                                "col-md-6",
+                                'list="prodClasificaciones" maxlength="255" autocomplete="off" placeholder="Selecciona o escribe"'
+                            )}
+
+                            <datalist id="prodClasificaciones">
+                            </datalist>
+
+                            ${campoProducto(
+                                "brand",
+                                "Marca",
+                                "text",
+                                "col-md-6",
+                                'maxlength="50"'
+                            )}
+
+                            ${selectProducto(
+                                "unit",
+                                "Unidad de medida *",
+                                "col-md-6",
+                                "required"
+                            )}
+
+                            ${campoProducto(
+                                "presentation",
+                                "Presentación comercial",
+                                "text",
+                                "col-md-6 js-prod-fisico",
+                                'maxlength="100" placeholder="Ej. Bulto de 50 kg"'
+                            )}
+
+                        </div>
+
+
+                        <!-- CONFIGURACIÓN COMERCIAL -->
+
+                        <div id="prodModalidadBox" class="mt-4">
+
+                            <label class="form-label">
+                                Configuración comercial
+                            </label>
+
+                            <div class="prod-opciones">
+
+                                <label class="prod-opcion">
+
+                                    <input type="radio"
+                                           name="modo_precio"
+                                           value="NORMAL"
+                                           checked>
+
+                                    <i class="bi bi-tag"></i>
+
+                                    <span>
+
+                                        <strong>Precio normal</strong>
+
+                                        <small>
+                                            Precio por unidad y listas
+                                            comerciales.
+                                        </small>
+
+                                    </span>
+
+                                </label>
+
+                                <label class="prod-opcion">
+
+                                    <input type="radio"
+                                           name="modo_precio"
+                                           value="ESPECIAL">
+
+                                    <i class="bi bi-truck"></i>
+
+                                    <span>
+
+                                        <strong>Material especial</strong>
+
+                                        <small>
+                                            Presentaciones y precios
+                                            según lugar de entrega.
+                                        </small>
+
+                                    </span>
+
+                                </label>
+
+                            </div>
+
+                        </div>
+
+                    </section>
+
+
+                    <!-- PRECIOS -->
+
+                    <section class="prod-panel mb-3">
+
+                        <div class="prod-titulo mb-4">
+
+                            <span class="prod-icono">
+                                <i class="bi bi-tags"></i>
+                            </span>
+
+                            <div>
+
+                                <h3>Precios de venta</h3>
+
+                                <p id="prodAyudaPrecios">
+
+                                    Define los precios del producto.
+
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="row g-3">
+
+                            ${campoProducto(
+                                "precio1",
+                                "Precio público general ($)",
+                                "number",
+                                "col-md-6",
+                                'min="0" max="1000000" step="0.01" placeholder="0.00"'
+                            )}
+
+                            ${campoProducto(
+                                "purchase_price",
+                                "Costo de compra ($)",
+                                "number",
+                                "col-md-6",
+                                'min="0" max="99999999.99" step="0.01" placeholder="0.00"'
+                            )}
+
+                            ${campoProducto(
+                                "min_price",
+                                "Precio mínimo ($)",
+                                "number",
+                                "col-md-6",
+                                'min="0" max="99999999.99" step="0.01" placeholder="Opcional"'
+                            )}
+
+                            ${campoProducto(
+                                "competitor_price",
+                                "Precio de competencia ($)",
+                                "number",
+                                "col-md-6",
+                                'min="0" max="99999999.99" step="0.01" placeholder="Opcional"'
+                            )}
+
+                        </div>
+
+                        <div class="prod-switch mt-3"
+                             id="prodVariableBox">
+
+                            <div class="form-check form-switch">
+
+                                <input type="checkbox"
+                                       class="form-check-input"
+                                       id="prod_precio_variable"
+                                       name="precio_variable"
+                                       value="1">
+
+                                <label class="form-check-label fw-semibold"
+                                       for="prod_precio_variable">
+
+                                    Precio variable
+
+                                </label>
+
+                            </div>
+
+                            <small>
+                                Permite configurar un artículo sin
+                                precio público fijo.
+                            </small>
+
+                        </div>
+
+                        <details class="prod-detalle mt-3"
+                                 id="prodDetallePrecios">
+
+                            <summary>
+
+                                <span>
+
+                                    <i class="bi bi-list-ul"></i>
+                                    Listas adicionales de precios
+
+                                </span>
+
+                                <small id="prodConteoPrecios"></small>
+
+                            </summary>
+
+                            <div class="prod-detalle-body">
+
+                                <p class="small text-secondary">
+
+                                    Configura los precios para mayoristas
+                                    y otros tipos de clientes. La cantidad
+                                    mínima es opcional.
+
+                                </p>
+
+                                <div class="table-responsive">
+
+                                    <table class="table prod-tabla-precios mb-0">
+
+                                        <thead>
+
+                                            <tr>
+                                                <th>Lista</th>
+                                                <th>Precio ($)</th>
+                                                <th>Desde</th>
+                                            </tr>
+
+                                        </thead>
+
+                                        <tbody id="prodListasPrecios">
+                                        </tbody>
+
+                                    </table>
+
+                                </div>
+
+                            </div>
+
+                        </details>
+
+                    </section>
+
+
+                    <!-- INVENTARIO -->
+
+                    <details class="prod-panel prod-detalle mb-3"
+                             id="prodInventarioBox">
+
+                        <summary>
+
+                            <span>
+
+                                <i class="bi bi-boxes"></i>
+                                Control de inventario
+
+                            </span>
+
+                        </summary>
+
+                        <div class="prod-detalle-body">
+
+                            <div class="row g-3">
+
+                                <div class="col-12">
+
+                                    <label for="prodStock"
+                                           class="form-label">
+
+                                        Existencias actuales
+
+                                    </label>
+
+                                    <input type="text"
+                                           id="prodStock"
+                                           class="form-control"
+                                           readonly>
+
+                                    <small class="text-secondary">
+
+                                        Campo de consulta. No modifica
+                                        las existencias.
+
+                                    </small>
+
+                                </div>
+
+                                ${campoProducto(
+                                    "min_stock",
+                                    "Stock mínimo",
+                                    "number",
+                                    "col-md-6",
+                                    'min="0" max="2147483647" step="1"'
+                                )}
+
+                                ${campoProducto(
+                                    "max_stock",
+                                    "Stock máximo",
+                                    "number",
+                                    "col-md-6",
+                                    'min="0" max="2147483647" step="1"'
+                                )}
+
+                            </div>
+
+                        </div>
+
+                    </details>
+
+
+                    <!-- INFORMACIÓN ADICIONAL -->
+
+                    <details class="prod-panel prod-detalle mb-3">
+
+                        <summary>
+
+                            <span>
+
+                                <i class="bi bi-card-text"></i>
+                                Información adicional
+
+                            </span>
+
+                        </summary>
+
+                        <div class="prod-detalle-body">
+
+                            <div class="row g-3">
+
+                                ${campoProducto(
+                                    "content",
+                                    "Contenido",
+                                    "text",
+                                    "col-12",
+                                    'maxlength="100"'
+                                )}
+
+                                ${textareaProducto(
+                                    "description",
+                                    "Descripción"
+                                )}
+
+                                ${textareaProducto(
+                                    "ficha_tecnica",
+                                    "Ficha técnica"
+                                )}
+
+                            </div>
+
+                        </div>
+
+                    </details>
+
+
+                    <!-- INFORMACIÓN FISCAL -->
+
+                    <details class="prod-panel prod-detalle mb-3">
+
+                        <summary>
+
+                            <span>
+
+                                <i class="bi bi-receipt"></i>
+                                Información fiscal
+
+                            </span>
+
+                        </summary>
+
+                        <div class="prod-detalle-body">
+
+                            <div class="row g-3">
+
+                                ${campoProducto(
+                                    "clave_prod_serv_sat",
+                                    "Clave producto/servicio SAT",
+                                    "text",
+                                    "col-md-6",
+                                    'maxlength="8" pattern="[0-9]{8}" inputmode="numeric"'
+                                )}
+
+                                ${campoProducto(
+                                    "clave_unidad_sat",
+                                    "Clave de unidad SAT",
+                                    "text",
+                                    "col-md-6",
+                                    'maxlength="3" placeholder="Ej. H87"'
+                                )}
+
+                                ${campoProducto(
+                                    "objeto_impuesto_sat",
+                                    "Objeto de impuesto SAT",
+                                    "text",
+                                    "col-md-6",
+                                    'maxlength="2" pattern="[0-9]{2}"'
+                                )}
+
+                                ${selectProducto(
+                                    "precios_incluyen_impuestos",
+                                    "Precios incluyen impuestos"
+                                )}
+
+                                ${selectProducto(
+                                    "tipo_iva",
+                                    "Tipo de IVA"
+                                )}
+
+                                ${campoProducto(
+                                    "tasa_iva",
+                                    "Tasa de IVA (%)",
+                                    "number",
+                                    "col-md-6 prod-iva-tasa",
+                                    'min="0" max="100" step="0.0001" placeholder="Ej. 16"'
+                                )}
+
+                                ${selectProducto(
+                                    "tipo_ieps",
+                                    "Tipo de IEPS"
+                                )}
+
+                                ${campoProducto(
+                                    "valor_ieps",
+                                    "Valor de IEPS",
+                                    "number",
+                                    "col-md-6 prod-ieps-valor",
+                                    'min="0" max="999999.999999" step="0.000001"'
+                                )}
+
+                            </div>
+
+                            <small class="text-secondary d-block mt-3">
+
+                                Información fiscal del catálogo.
+                                El cálculo fiscal en ventas se integrará
+                                posteriormente.
+
+                            </small>
+
+                        </div>
+
+                    </details>
+
+
+                    <!-- GARANTÍA -->
+
+                    <details class="prod-panel prod-detalle mb-3">
+
+                        <summary>
+
+                            <span>
+
+                                <i class="bi bi-shield-check"></i>
+                                Garantía
+
+                            </span>
+
+                        </summary>
+
+                        <div class="prod-detalle-body">
+
+                            <div class="row g-3">
+
+                                ${campoProducto(
+                                    "dias_garantia",
+                                    "Días de garantía",
+                                    "number",
+                                    "col-md-6",
+                                    'min="0" max="36500" step="1"'
+                                )}
+
+                                ${textareaProducto(
+                                    "terminos_garantia",
+                                    "Términos y condiciones"
+                                )}
+
+                            </div>
+
+                        </div>
+
+                    </details>
+
+                </div>
+
+
+                <!-- RESUMEN COMERCIAL -->
+
+                <div class="col-lg-4">
+
+                    <aside class="prod-panel prod-resumen">
+
+                        <div class="prod-titulo mb-3">
+
+                            <span class="prod-icono">
+                                <i class="bi bi-clipboard-check"></i>
+                            </span>
+
+                            <div>
+
+                                <h3>Resumen comercial</h3>
+
+                                <p>Vista previa del artículo.</p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="prod-resumen-identidad">
+
+                            <span class="prod-resumen-icono">
+
+                                <i id="prodResumenIcono"
+                                   class="bi bi-box-seam">
+                                </i>
+
+                            </span>
+
+                            <strong id="prodResumenNombre">
+                                Nuevo producto
+                            </strong>
+
+                            <small id="prodResumenClasificacion">
+                                Sin clasificación
+                            </small>
+
+                        </div>
+
+                        <div class="prod-resumen-precio">
+
+                            <small id="prodResumenEtiqueta">
+                                Precio público
+                            </small>
+
+                            <strong id="prodResumenPrecio">
+                                Sin configurar
+                            </strong>
+
+                            <small id="prodResumenUnidad"></small>
+
+                        </div>
+
+                        <div class="prod-resumen-fila">
+
+                            <span>Modalidad</span>
+
+                            <strong id="prodResumenModo">Normal</strong>
+
+                        </div>
+
+                        <div class="prod-resumen-fila">
+
+                            <span>Listas adicionales</span>
+
+                            <strong id="prodResumenListas">0</strong>
+
+                        </div>
+
+                        <div class="prod-resumen-fila">
+
+                            <span>Precio − costo</span>
+
+                            <strong id="prodResumenUtilidad">—</strong>
+
+                        </div>
+
+                        <small class="text-secondary">
+
+                            Diferencia orientativa antes de otros
+                            gastos e impuestos.
+
+                        </small>
+
+                        <button type="submit"
+                                id="btnGuardarProducto"
+                                class="btn btn-success prod-btn w-100 mt-4">
+
+                            <i class="bi bi-check-circle"></i>
+
+                            <span>Guardar producto</span>
+
+                        </button>
+
+                        <button type="button"
+                                class="btn prod-btn-texto w-100 mt-2 js-prod-volver">
+
+                            Cancelar
+
+                        </button>
+
+                        <div id="prodEstadoGuardado"
+                             class="small text-secondary text-center mt-3"
+                             aria-live="polite">
+
+                            Los cambios se guardarán al confirmar.
+
+                        </div>
+
+                    </aside>
+
+                </div>
+
+            </div>
+
+        </form>
+
+
+        <!-- CONFIGURACIÓN COMERCIAL INDEPENDIENTE -->
+
+        <section class="prod-panel mt-3 d-none"
+                 id="prodMaterialBox">
+
+            <div class="prod-titulo mb-3">
+
+                <span class="prod-icono">
+                    <i class="bi bi-layers"></i>
+                </span>
+
+                <div>
+
+                    <h3>Material y presentaciones</h3>
+
+                    <p>
+                        Equivalencias, precios y tarifas por entrega.
+                    </p>
+
+                </div>
+
+            </div>
+
+            <div id="prodConfiguracionMaterial"></div>
+
+        </section>
+
+    `);
+
+}
+
+function cargarCatalogosProductosFormulario() {
+
+    const c = estadoProductos.catalogos;
+
+
+    // UNIDADES DE MEDIDA
+
+    const $unidad = $("#prod_unit").empty();
+
+    $unidad.append(
+
+        new Option("Selecciona una unidad", "")
+
+    );
+
+    Object.entries(c.unidades || {}).forEach(
+
+        function([grupo, unidades]) {
+
+            const $grupo = $("<optgroup>", {
+
+                label: grupo
+
+            });
+
+            Object.entries(unidades).forEach(
+
+                function([codigo, nombre]) {
+
+                    $grupo.append(
+
+                        new Option(
+
+                            nombre + " (" + codigo + ")",
+
+                            codigo
+
+                        )
+
+                    );
+
+                }
+
+            );
+
+            $unidad.append($grupo);
+
+        }
+
+    );
+
+
+    // CLASIFICACIONES
+
+    const $clasificaciones = $("#prodClasificaciones").empty();
+
+    (c.clasificaciones || []).forEach(function(registro) {
+
+        $clasificaciones.append(
+
+            $("<option>", {
+
+                value: registro.nombre
+
+            })
+
+        );
+
+    });
+
+
+    // IMPUESTOS
+
+    function cargarSelect(selector, registros) {
+
+        const $select = $(selector).empty();
+
+        $select.append(
+
+            new Option("Sin configurar", "")
+
+        );
+
+        (registros || []).forEach(function(r) {
+
+            $select.append(
+
+                new Option(r.nombre, r.id)
+
+            );
+
+        });
+
+    }
+
+    cargarSelect("#prod_tipo_iva", c.tipos_iva);
+
+    cargarSelect("#prod_tipo_ieps", c.tipos_ieps);
+
+    $("#prod_precios_incluyen_impuestos")
+
+        .empty()
+
+        .append(
+
+            new Option("Sin configurar", ""),
+
+            new Option("Sí", "1"),
+
+            new Option("No", "0")
+
+        );
+
+
+    // LISTAS DE PRECIOS
+
+    const $tabla = $("#prodListasPrecios").empty();
+
+    (c.listas || []).forEach(function(lista) {
+
+        const i = Number(lista.id);
+
+        if (!Number.isInteger(i) || i < 2 || i > 10) return;
+
+        $tabla.append(
+
+            $("<tr>").append(
+
+                $("<td>").append(
+
+                    $("<strong>", {
+
+                        text: lista.nombre
+
+                    }),
+
+                    $("<small>", {
+
+                        class: "prod-meta",
+
+                        text: "Precio " + i
+
+                    })
+
+                ),
+
+                $("<td>").append(
+
+                    $("<input>", {
+
+                        class: "form-control",
+
+                        name: "precio" + i,
+
+                        type: "number",
+
+                        min: "0",
+
+                        max: "1000000",
+
+                        step: "0.01",
+
+                        placeholder: "0.00",
+
+                        "aria-label": lista.nombre
+
+                    })
+
+                ),
+
+                $("<td>").append(
+
+                    $("<input>", {
+
+                        class: "form-control",
+
+                        name: "desde" + i,
+
+                        type: "number",
+
+                        min: "0",
+
+                        max: "100000",
+
+                        step: "0.01",
+
+                        placeholder: "Opcional",
+
+                        "aria-label":
+
+                            "Cantidad mínima para " + lista.nombre
+
+                    })
+
+                )
+
+            )
+
+        );
+
+    });
+
+}
+
+function cargarProductoFormulario() {
+
+    const p = estadoProductos;
+
+    const datos = p.producto || {
+
+        tipo_producto: "PRODUCTO",
+
+        modo_precio: "NORMAL",
+
+        unit: "PZA",
+
+        precio_variable: 0,
+
+        stock: 0,
+
+        min_stock: 0,
+
+        max_stock: 0,
+
+        dias_garantia: 0
+
+    };
+
+    const $form = $("#formProducto");
+
+
+    // UNIDADES ANTIGUAS
+
+    if (datos.unit) {
+
+        const existe = $("#prod_unit option")
+
+            .filter(function() {
+
+                return this.value === String(datos.unit);
+
+            }).length > 0;
+
+        if (!existe) {
+
+            $("#prod_unit").append(
+
+                new Option(
+
+                    datos.unit + " (unidad existente)",
+
+                    datos.unit
+
+                )
+
+            );
+
+        }
+
+    }
+
+
+    // CARGAR CAMPOS
+
+    $form.find("[name]").each(function() {
+
+        const campo = this.name;
+
+        if (!Object.prototype.hasOwnProperty.call(datos, campo)) {
+
+            return;
+
+        }
+
+        const valor = datos[campo];
+
+        if (this.type === "checkbox") {
+
+            this.checked = Number(valor) === 1;
+
+        } else if (this.type === "radio") {
+
+            this.checked = String(valor) === this.value;
+
+        } else {
+
+            $(this).val(valor ?? "");
+
+        }
+
+    });
+
+    ["min_stock", "max_stock", "dias_garantia"]
+
+        .forEach(function(campo) {
+
+            const $input = $("#prod_" + campo);
+
+            if ($input.val() === "") {
+
+                $input.val("0");
+
+            }
+
+        });
+
+    $("#prodStock").val(datos.stock ?? 0);
+
+    let adicionales = 0;
+
+    for (let i = 2; i <= 10; i++) {
+
+        if (Number(datos["precio" + i]) > 0) {
+
+            adicionales++;
+
+        }
+
+    }
+
+    $("#prodDetallePrecios").prop(
+
+        "open",
+
+        adicionales > 0
+
+    );
+
+    $("#btnGuardarProducto span").text(
+
+        p.producto
+
+            ? "Guardar cambios"
+
+            : "Guardar producto"
+
+    );
+
+}
+
+function actualizarInterfazProductos() {
+
+    const $form = $("#formProducto");
+
+    if (!$form.length) return;
+
+    const tipo = $form.find(
+
+        '[name="tipo_producto"]'
+
+    ).val();
+
+    const servicio = tipo === "SERVICIO";
+
+    if (servicio) {
+
+        $form.find(
+
+            '[name="modo_precio"][value="NORMAL"]'
+
+        ).prop("checked", true);
+
+    }
+
+    const especial = $form.find(
+
+        '[name="modo_precio"]:checked'
+
+    ).val() === "ESPECIAL";
+
+
+    // SELECTOR PRODUCTO / SERVICIO
+
+    $(".js-prod-tipo").each(function() {
+
+        const activo = $(this).attr("data-tipo") === tipo;
+
+        $(this)
+
+            .toggleClass("active", activo)
+
+            .attr("aria-pressed", activo ? "true" : "false");
+
+    });
+
+    $('label[for="prod_name"]').text(
+
+        servicio
+
+            ? "Nombre del servicio *"
+
+            : "Nombre del producto *"
+
+    );
+
+    $("#prodModalidadBox").toggleClass(
+
+        "d-none",
+
+        servicio
+
+    );
+
+    $(".js-prod-fisico, #prodInventarioBox")
+
+        .toggleClass("d-none", servicio);
+
+    $("#prodMaterialBox").toggleClass(
+
+        "d-none",
+
+        !especial
+
+    );
+
+
+    // PRECIOS
+
+    $("#prodVariableBox").toggleClass(
+
+        "d-none",
+
+        especial
+
+    );
+
+    if (especial) {
+
+        $("#prod_precio_variable").prop("checked", false);
+
+    }
+
+    const variable = $("#prod_precio_variable").prop("checked");
+
+    $("#prod_precio1").prop(
+
+        "required",
+
+        !especial && !variable
+
+    );
+
+    $('label[for="prod_precio1"]').text(
+
+        especial
+
+            ? "Precio público de referencia ($)"
+
+            : variable
+
+                ? "Precio público opcional ($)"
+
+                : "Precio público general ($) *"
+
+    );
+
+    $("#prodAyudaPrecios").text(
+
+        especial
+
+            ? "Precio de referencia por unidad base. Las presentaciones tienen su propia configuración comercial."
+
+            : "Define los precios comerciales del artículo."
+
+    );
+
+
+    // IVA
+
+    const aplicaIva = $("#prod_tipo_iva").val() === "TASA";
+
+    $(".prod-iva-tasa").toggleClass("d-none", !aplicaIva);
+
+    $("#prod_tasa_iva")
+
+        .prop("disabled", !aplicaIva)
+
+        .prop("required", aplicaIva);
+
+
+    // IEPS
+
+    const ieps = $("#prod_tipo_ieps").val();
+
+    $(".prod-ieps-valor").toggleClass("d-none", !ieps);
+
+    $("#prod_valor_ieps")
+
+        .prop("disabled", !ieps)
+
+        .prop("required", Boolean(ieps));
+
+    $('label[for="prod_valor_ieps"]').text(
+
+        ieps === "CUOTA"
+
+            ? "Importe de la cuota ($)"
+
+            : "Tasa de IEPS (%)"
+
+    );
+
+    $("#btnGuardarProducto").prop(
+
+        "disabled",
+
+        estadoProductos.resultadoIncierto ||
+
+        estadoProductos.guardando
+
+    );
+
+}
+
+function actualizarResumenProductos() {
+
+    const $form = $("#formProducto");
+
+    if (!$form.length) return;
+
+    const servicio = $form.find(
+
+        '[name="tipo_producto"]'
+
+    ).val() === "SERVICIO";
+
+    const especial = $form.find(
+
+        '[name="modo_precio"]:checked'
+
+    ).val() === "ESPECIAL";
+
+    const variable = $("#prod_precio_variable").prop("checked");
+
+    $("#prodResumenNombre").text(
+
+        $("#prod_name").val().trim() ||
+
+        (servicio ? "Nuevo servicio" : "Nuevo producto")
+
+    );
+
+    $("#prodResumenClasificacion").text(
+
+        $("#prod_classification").val().trim() ||
+
+        "Sin clasificación"
+
+    );
+
+    $("#prodResumenIcono").attr(
+
+        "class",
+
+        servicio
+
+            ? "bi bi-briefcase"
+
+            : especial
+
+                ? "bi bi-layers"
+
+                : "bi bi-box-seam"
+
+    );
+
+    $("#prodResumenModo").text(
+
+        especial ? "Material especial" : "Normal"
+
+    );
+
+    $("#prodResumenEtiqueta").text(
+
+        especial ? "Precio de referencia" : "Precio público"
+
+    );
+
+    $("#prodResumenUnidad").text(
+
+        $("#prod_unit").val()
+
+            ? $("#prod_unit option:selected").text()
+
+            : "Sin unidad asignada"
+
+    );
+
+    const precio = $("#prod_precio1").val();
+
+    const costo = $("#prod_purchase_price").val();
+
+    $("#prodResumenPrecio").text(
+
+        precio === "" && variable
+
+            ? "Variable"
+
+            : precioProductos(precio)
+
+    );
+
+    let adicionales = 0;
+
+    for (let i = 2; i <= 10; i++) {
+
+        const valor = $form.find(
+
+            '[name="precio' + i + '"]'
+
+        ).val();
+
+        if (Number(valor) > 0) adicionales++;
+
+    }
+
+    $("#prodResumenListas").text(adicionales);
+
+    $("#prodConteoPrecios").text(
+
+        adicionales + " configuradas"
+
+    );
+
+    const disponible =
+
+        !especial &&
+
+        precio !== "" &&
+
+        costo !== "" &&
+
+        Number.isFinite(Number(precio)) &&
+
+        Number.isFinite(Number(costo));
+
+    if (disponible) {
+
+        const diferencia =
+
+            Math.round(Number(precio) * 100) -
+
+            Math.round(Number(costo) * 100);
+
+        $("#prodResumenUtilidad")
+
+            .text(monedaMXN(diferencia / 100))
+
+            .toggleClass("text-danger", diferencia < 0)
+
+            .toggleClass("text-success", diferencia >= 0);
+
+    } else {
+
+        $("#prodResumenUtilidad")
+
+            .text("—")
+
+            .removeClass("text-danger text-success");
+
+    }
+
+}
+
+function obtenerDatosFormularioProducto() {
+
+    const p = estadoProductos;
+
+    const form = document.getElementById("formProducto");
+
+    const datos = {};
+
+    new FormData(form).forEach(function(valor, campo) {
+
+        datos[campo] = String(valor).trim();
+
+    });
+
+    datos.id = Number(p.producto?.id || 0);
+
+    datos.version_catalogo = Number(
+
+        p.producto?.version_catalogo || 0
+
+    );
+
+    datos.precio_variable =
+
+        $("#prod_precio_variable").prop("checked") ? 1 : 0;
+
+    if (datos.tipo_producto === "SERVICIO") {
+
+        datos.modo_precio = "NORMAL";
+
+        datos.min_stock = "0";
+
+        datos.max_stock = "0";
+
+    }
+
+    if (datos.modo_precio === "ESPECIAL") {
+
+        datos.precio_variable = 0;
+
+    }
+
+    if (datos.tipo_iva !== "TASA") {
+
+        datos.tasa_iva = "";
+
+    }
+
+    if (!datos.tipo_ieps) {
+
+        datos.valor_ieps = "";
+
+    }
+
+    datos.clave_unidad_sat = String(
+
+        datos.clave_unidad_sat || ""
+
+    ).toUpperCase();
+
+    ["min_stock", "max_stock", "dias_garantia"]
+
+        .forEach(function(campo) {
+
+            datos[campo] = datos[campo] || "0";
+
+        });
+
+    return datos;
+
+}
+
+function detectarCambiosProducto() {
+
+    const p = estadoProductos;
+
+    if (!p.inicial || !$("#formProducto").length) return;
+
+    const actual = obtenerDatosFormularioProducto();
+
+    const anterior = p.modificado;
+
+    p.modificado = Object.keys(actual).some(function(campo) {
+
+        return String(actual[campo]) !==
+
+               String(p.inicial[campo] ?? "");
+
+    });
+
+    $("#prodEstadoGuardado").text(
+
+        p.modificado
+
+            ? "Tienes cambios sin guardar."
+
+            : "No hay cambios pendientes."
+
+    );
+
+    if (anterior !== p.modificado) {
+
+        pintarConfiguracionMaterial();
+
+    }
+
+}
+
+function validarFormularioProductos() {
+
+    const form = document.getElementById("formProducto");
+
+    const invalido = form.querySelector(":invalid");
+
+    if (invalido) {
+
+        $(invalido).parents("details").prop("open", true);
+
+        invalido.focus();
+
+        invalido.reportValidity();
+
+        return false;
+
+    }
+
+    const d = obtenerDatosFormularioProducto();
+
+    function error(mensaje, campo) {
+
+        alertaProductos({
+
+            icon: "warning",
+
+            title: "Revisa el producto",
+
+            text: mensaje
+
+        }).then(function() {
+
+            const $campo = $("#formProducto").find(
+
+                '[name="' + campo + '"]'
+
+            );
+
+            $campo.parents("details").prop("open", true);
+
+            $campo.trigger("focus");
+
+        });
+
+        return false;
+
+    }
+
+    if (!d.name) {
+
+        return error("Indica el nombre del artículo.", "name");
+
+    }
+
+    if (
+
+        d.modo_precio === "NORMAL" &&
+
+        !d.precio_variable &&
+
+        Number(d.precio1) <= 0
+
+    ) {
+
+        return error(
+
+            "Indica un precio público mayor que cero.",
+
+            "precio1"
+
+        );
+
+    }
+
+    if (
+
+        d.modo_precio === "ESPECIAL" &&
+
+        !["KG", "M3", "PZA"].includes(d.unit)
+
+    ) {
+
+        return error(
+
+            "Utiliza KG, M3 o PZA como unidad base del material.",
+
+            "unit"
+
+        );
+
+    }
+
+    if (
+
+        Number(d.max_stock) > 0 &&
+
+        Number(d.min_stock) > Number(d.max_stock)
+
+    ) {
+
+        return error(
+
+            "El stock mínimo no puede superar el máximo.",
+
+            "min_stock"
+
+        );
+
+    }
+
+    if (
+
+        d.modo_precio === "NORMAL" &&
+
+        Number(d.precio1) > 0 &&
+
+        Number(d.min_price) > Number(d.precio1)
+
+    ) {
+
+        return error(
+
+            "El precio mínimo no puede superar el precio público.",
+
+            "min_price"
+
+        );
+
+    }
+
+    let cantidadAnterior = 0;
+
+    for (let i = 2; i <= 10; i++) {
+
+        const precio = Number(d["precio" + i] || 0);
+
+        const desde = Number(d["desde" + i] || 0);
+
+        if (desde > 0 && precio <= 0) {
+
+            return error(
+
+                "Configura el precio " + i +
+
+                " antes de establecer su cantidad mínima.",
+
+                "precio" + i
+
+            );
+
+        }
+
+        if (desde > 0) {
+
+            if (desde <= cantidadAnterior) {
+
+                return error(
+
+                    "Las cantidades mínimas deben ser progresivas.",
+
+                    "desde" + i
+
+                );
+
+            }
+
+            cantidadAnterior = desde;
+
+        }
+
+    }
+
+    return true;
+
+}
+function bloquearProductos(bloquear) {
+
+    const p = estadoProductos;
+
+    p.guardando = bloquear;
+
+    const $modal = $("#modalProductos");
+
+    $modal.attr("aria-busy", bloquear ? "true" : "false");
+
+    $modal.find(":input").each(function() {
+
+        if (bloquear) {
+
+            $(this).data(
+
+                "prodDisabledAnterior",
+
+                this.disabled
+
+            );
+
+            this.disabled = true;
+
+        } else {
+
+            const anterior = $(this).data(
+
+                "prodDisabledAnterior"
+
+            );
+
+            if (anterior !== undefined) {
+
+                this.disabled = Boolean(anterior);
+
+                $(this).removeData("prodDisabledAnterior");
+
+            }
+
+        }
+
+    });
+
+    $("#btnGuardarProducto span").text(
+
+        bloquear
+
+            ? "Guardando..."
+
+            : p.producto
+
+                ? "Guardar cambios"
+
+                : "Guardar producto"
+
+    );
+
+    if (!bloquear && p.vista === "formulario") {
+
+        actualizarInterfazProductos();
+
+    }
+
+}
+
+async function guardarProductoFormulario() {
+
+    const p = estadoProductos;
+
+    if (p.guardando || p.resultadoIncierto) return;
+
+    if (!validarFormularioProductos()) return;
+
+    const actual = obtenerDatosFormularioProducto();
+
+    const peticion = p.peticion;
+
+    let datos = actual;
+
+
+    // EDICIÓN PARCIAL:
+    // Enviar únicamente los campos que realmente cambiaron.
+
+    if (actual.id > 0 && p.inicial) {
+
+        datos = {
+
+            id: actual.id,
+
+            version_catalogo: actual.version_catalogo
+
+        };
+
+        Object.keys(actual).forEach(function(campo) {
+
+            if (
+
+                String(actual[campo]) !==
+
+                String(p.inicial[campo] ?? "")
+
+            ) {
+
+                datos[campo] = actual[campo];
+
+            }
+
+        });
+
+        if (Object.keys(datos).length === 2) {
+
+            return mensajeProductos("No hay cambios pendientes.");
+
+        }
+
+    }
+
+    bloquearProductos(true);
+
+    let resultado = null;
+
+    let errorGuardado = null;
+
+    try {
+
+        const r = await apiProductos(
+
+            "guardarProducto",
+
+            {
+
+                datos: JSON.stringify(datos)
+
+            }
+
+        );
+
+        if (r.status !== "ok") {
+
+            throw new Error(r.answer);
+
+        }
+
+        if (
+
+            !Number.isInteger(Number(r.results?.id)) ||
+
+            Number(r.results.id) <= 0
+
+        ) {
+
+            throw new Error(
+                "El servidor no confirmó el ID del producto."
+            );
+
+        }
+
+        resultado = r;
+
+        p.modificado = false;
+
+        p.resultadoIncierto = false;
+
+    } catch (error) {
+
+        errorGuardado = error;
+
+        const status = Number(error.status || 0);
+
+        p.resultadoIncierto =
+
+            status === 0 || status >= 500;
+
+    } finally {
+
+        bloquearProductos(false);
+
+    }
+
+    if (!vistaProductosValida(peticion, "formulario")) return;
+
+    if (errorGuardado) {
+
+        $("#prodEstadoGuardado").text(
+
+            p.resultadoIncierto
+
+                ? "Guardado sin confirmar. Consulta el catálogo."
+
+                : "Revisa los datos capturados."
+
+        );
+
+        return alertaProductos({
+
+            icon: "warning",
+
+            title: p.resultadoIncierto
+
+                ? "Resultado sin confirmar"
+
+                : "No se pudo guardar",
+
+            text: errorApiProductos(errorGuardado) +
+
+                (p.resultadoIncierto
+
+                    ? " Regresa al listado y verifica el producto antes de intentar registrarlo nuevamente."
+
+                    : "")
+
+        });
+
+    }
+
+    mensajeProductos(resultado.answer);
+
+    if (actual.modo_precio === "ESPECIAL") {
+
+        // PERMANECER EN EL FORMULARIO PARA
+        // CONFIGURAR EL MATERIAL RELACIONADO
+
+        renderFormularioProducto(
+
+            Number(resultado.results.id)
+
+        );
+
+    } else {
+
+        // PRODUCTOS NORMALES Y SERVICIOS
+
+        renderListadoProductos();
+
+    }
+
+}
+
+function pintarConfiguracionMaterial() {
+
+    const p = estadoProductos;
+
+    const $contenedor = $("#prodConfiguracionMaterial").empty();
+
+    if (!$contenedor.length) return;
+
+    const especial = $("#formProducto").find(
+
+        '[name="modo_precio"]:checked'
+
+    ).val() === "ESPECIAL";
+
+    if (!especial) return;
+
+    function aviso(mensaje) {
+
+        $contenedor.append(
+
+            $("<div>", {
+
+                class: "prod-aviso mb-3",
+
+                text: mensaje
+
+            })
+
+        );
+
+    }
+
+    function boton(id, texto, icono, clase) {
+
+        return $("<button>", {
+
+            id: id,
+
+            type: "button",
+
+            class: "btn prod-btn " + clase
+
+        }).append(
+
+            $("<i>", {
+
+                class: icono
+
+            }),
+
+            document.createTextNode(" " + texto)
+
+        );
+
+    }
+
+    if (!p.producto) {
+
+        aviso(
+
+            "Guarda primero el producto para configurar sus presentaciones y tarifas."
+
+        );
+
+        return;
+
+    }
+
+    if (p.modificado || p.resultadoIncierto) {
+
+        aviso(
+
+            "Guarda los cambios del producto antes de modificar su configuración comercial."
+
+        );
+
+        return;
+
+    }
+
+    if (p.producto.modo_precio !== "ESPECIAL") {
+
+        aviso(
+
+            "Guarda el producto con la modalidad especial para continuar."
+
+        );
+
+        return;
+
+    }
+
+    const $acciones = $("<div>", {
+
+        class: "d-flex flex-wrap gap-2 mt-3"
+
+    });
+
+    if (!p.material) {
+
+        aviso(
+
+            "Este producto todavía no tiene una configuración de material disponible."
+
+        );
+
+        if (!p.producto.material_id) {
+
+            $acciones.append(
+
+                boton(
+
+                    "btnCrearMaterialProducto",
+
+                    "Configurar material",
+
+                    "bi bi-link-45deg",
+
+                    "btn-success"
+
+                )
+
+            );
+
+        }
+
+    } else {
+
+        const material = p.material;
+
+        const presentaciones = p.presentaciones;
+
+        const disponible = Number(material.activo) === 1;
+
+        aviso(
+
+            disponible
+
+                ? "Material relacionado. Revisa sus presentaciones, precios y tarifas."
+
+                : "El material relacionado está inactivo."
+
+        );
+
+        const $datos = $("<div>", {
+
+            class: "prod-material-datos"
+
+        });
+
+        [
+
+            ["Material", material.nombre],
+
+            ["Unidad base", material.unidad],
+
+            ["Grupo de flete", material.grupo_flete],
+
+            ["Costo base", material.costo_unitario]
+
+        ].forEach(function([nombre, valor]) {
+
+            $datos.append(
+
+                $("<div>", {
+
+                    class: "prod-resumen-fila"
+
+                }).append(
+
+                    $("<span>", {text: nombre}),
+
+                    $("<strong>", {
+
+                        text: valor ?? "—"
+
+                    })
+
+                )
+
+            );
+
+        });
+
+        $contenedor.append($datos);
+
+        if (presentaciones.length) {
+
+            const $table = $("<table>", {
+
+                class: "table prod-tabla-precios mt-3 mb-0"
+
+            });
+
+            $table.append(`
+
+                <thead>
+
+                    <tr>
+
+                        <th>Presentación</th>
+
+                        <th>Equivalencia</th>
+
+                        <th>Factor comercial</th>
+
+                    </tr>
+
+                </thead>
+
+            `);
+
+            const $tbody = $("<tbody>");
+
+            presentaciones.forEach(function(r) {
+
+                $tbody.append(
+
+                    $("<tr>").append(
+
+                        $("<td>", {
+
+                            text: r.nombre
+
+                        }),
+
+                        $("<td>", {
+
+                            text:
+
+                                r.factor_numerador + "/" +
+
+                                r.factor_denominador + " " +
+
+                                material.unidad
+
+                        }),
+
+                        $("<td>", {
+
+                            text: r.factor_comercial ?? "1"
+
+                        })
+
+                    )
+
+                );
+
+            });
+
+            $table.append($tbody);
+
+            $contenedor.append(
+
+                $("<div>", {
+
+                    class: "table-responsive"
+
+                }).append($table)
+
+            );
+
+        }
+
+        const gruposAutomaticos = [
+
+            "PETREO",
+
+            "CEMENTO",
+
+            "BLOCK",
+
+            "BLOCK_PESADO",
+
+            "TABIQUE_LIGERO",
+
+            "LADRILLO"
+
+        ];
+
+        if (
+
+            disponible &&
+
+            gruposAutomaticos.includes(material.grupo_flete)
+
+        ) {
+
+            $acciones.append(
+
+                boton(
+
+                    "btnGenerarPresentacionesProducto",
+
+                    "Generar presentaciones",
+
+                    "bi bi-layers",
+
+                    "btn-success"
+
+                )
+
+            );
+
+        }
+
+    }
+
+    $acciones.append(
+
+        boton(
+
+            "btnCosteoDesdeProductos",
+
+            "Administrar precios y tarifas",
+
+            "bi bi-sliders",
+
+            "btn-outline-secondary"
+
+        )
+
+    );
+
+    $contenedor.append($acciones);
+
+}
+
+async function crearMaterialDesdeProducto() {
+
+    const p = estadoProductos;
+
+    if (
+
+        !p.producto ||
+
+        p.material ||
+
+        p.producto.material_id ||
+
+        p.modificado ||
+
+        p.guardando ||
+
+        p.resultadoIncierto
+
+    ) return;
+
+    const producto = p.producto;
+
+    const peticion = p.peticion;
+
+    if (producto.modo_precio !== "ESPECIAL") return;
+
+    const r = await alertaProductos({
+
+        title: "Configurar material",
+
+        html: `
+
+            <div class="text-start">
+
+                <p class="small text-secondary"
+                   id="swProdMaterialNombre">
+                </p>
+
+                <label class="form-label"
+                       for="swProdMaterialCodigo">
+
+                    Código del material
+
+                </label>
+
+                <input id="swProdMaterialCodigo"
+                       class="form-control mb-3"
+                       maxlength="50">
+
+                <label class="form-label"
+                       for="swProdMaterialGrupo">
+
+                    Grupo de flete
+
+                </label>
+
+                <select id="swProdMaterialGrupo"
+                        class="form-select mb-3">
+                </select>
+
+                <label class="form-label"
+                       for="swProdMaterialCosto">
+
+                    Costo por unidad base ($)
+
+                </label>
+
+                <input type="number"
+                       id="swProdMaterialCosto"
+                       class="form-control mb-3"
+                       min="0"
+                       step="0.00000001">
+
+                <label class="form-label"
+                       for="swProdMaterialPeso">
+
+                    Peso en kg por unidad base (opcional)
+
+                </label>
+
+                <input type="number"
+                       id="swProdMaterialPeso"
+                       class="form-control"
+                       min="0.0001"
+                       step="0.0001">
+
+                <small class="text-secondary d-block mt-3">
+
+                    El costo debe corresponder a una unidad base,
+                    no al precio de una carga completa.
+
+                </small>
+
+            </div>
+
+        `,
+
+        showCancelButton: true,
+
+        confirmButtonText: "Guardar material",
+
+        cancelButtonText: "Cancelar",
+
+        focusConfirm: false,
+
+        reverseButtons: true,
+
+        didOpen: function() {
+
+            $("#swProdMaterialNombre").text(
+
+                producto.name + " · Unidad: " + producto.unit
+
+            );
+
+            $("#swProdMaterialCodigo").val(
+
+                "PROD-" + producto.id
+
+            );
+
+            const $grupo = $("#swProdMaterialGrupo").empty();
+
+            $grupo.append(
+
+                new Option("Selecciona un grupo", "")
+
+            );
+
+            (p.catalogos.grupos_flete || []).forEach(function(g) {
+
+                if (
+
+                    g.id === "PETREO" &&
+
+                    producto.unit !== "M3"
+
+                ) return;
+
+                if (
+
+                    g.id === "CEMENTO" &&
+
+                    producto.unit !== "KG"
+
+                ) return;
+
+                if (
+
+                    [
+                        "BLOCK",
+                        "BLOCK_PESADO",
+                        "TABIQUE_LIGERO",
+                        "LADRILLO"
+                    ].includes(g.id) &&
+
+                    producto.unit !== "PZA"
+
+                ) return;
+
+                $grupo.append(
+
+                    new Option(g.nombre, g.id)
+
+                );
+
+            });
+
+        },
+
+        preConfirm: function() {
+
+            const codigo = String(
+
+                $("#swProdMaterialCodigo").val() || ""
+
+            ).trim().toUpperCase();
+
+            const grupo = $("#swProdMaterialGrupo").val();
+
+            const costo = $("#swProdMaterialCosto").val();
+
+            const peso = $("#swProdMaterialPeso").val();
+
+            if (!/^[A-Z0-9_-]{2,50}$/.test(codigo)) {
+
+                Swal.showValidationMessage(
+
+                    "Indica un código válido."
+
+                );
+
+                return false;
+
+            }
+
+            if (!grupo) {
+
+                Swal.showValidationMessage(
+
+                    "Selecciona un grupo de flete."
+
+                );
+
+                return false;
+
+            }
+
+            if (!/^\d+(?:\.\d{1,8})?$/.test(costo)) {
+
+                Swal.showValidationMessage(
+
+                    "Indica un costo válido."
+
+                );
+
+                return false;
+
+            }
+
+            if (
+
+                peso &&
+
+                (
+                    !/^\d+(?:\.\d{1,4})?$/.test(peso) ||
+
+                    Number(peso) <= 0
+                )
+
+            ) {
+
+                Swal.showValidationMessage(
+
+                    "Revisa el peso indicado."
+
+                );
+
+                return false;
+
+            }
+
+            return {
+
+                codigo: codigo,
+
+                grupo_flete: grupo,
+
+                costo_unitario: costo,
+
+                peso_unitario_kg: peso
+
+            };
+
+        }
+
+    });
+
+    if (
+
+        !r.isConfirmed ||
+
+        !vistaProductosValida(peticion, "formulario") ||
+
+        p.modificado ||
+
+        p.guardando
+
+    ) return;
+
+    guardarOperacionMaterialProducto(
+
+        "guardarCatalogoCosteo",
+
+        {
+
+            tipo: "material",
+
+            id: 0,
+
+            producto_id: producto.id,
+
+            nombre: producto.name,
+
+            unidad: producto.unit,
+
+            ...r.value
+
+        }
+
+    );
+
+}
+
+async function generarPresentacionesProducto() {
+
+    const p = estadoProductos;
+
+    if (
+
+        !p.material ||
+
+        p.modificado ||
+
+        p.guardando ||
+
+        p.resultadoIncierto
+
+    ) return;
+
+    const peticion = p.peticion;
+
+    const datos = {
+
+        material_id: p.material.id
+
+    };
+
+    if (p.material.grupo_flete === "CEMENTO") {
+
+        const r = await alertaProductos({
+
+            title: "Peso del bulto",
+
+            text: "Indica cuántos kilogramos contiene.",
+
+            input: "number",
+
+            inputValue: 50,
+
+            inputAttributes: {
+
+                min: "1",
+
+                max: "1000",
+
+                step: "1"
+
+            },
+
+            showCancelButton: true,
+
+            confirmButtonText: "Generar",
+
+            cancelButtonText: "Cancelar",
+
+            inputValidator: function(v) {
+
+                const kg = Number(v);
+
+                if (
+
+                    !Number.isInteger(kg) ||
+
+                    kg < 1 ||
+
+                    kg > 1000
+
+                ) {
+
+                    return "Indica un peso válido.";
+
+                }
+
+            }
+
+        });
+
+        if (!r.isConfirmed) return;
+
+        datos.kg_bulto = Number(r.value);
+
+    } else {
+
+        const r = await alertaProductos({
+
+            icon: "question",
+
+            title: "¿Generar presentaciones?",
+
+            text: "Se agregarán las presentaciones estándar sin sobrescribir las existentes.",
+
+            showCancelButton: true,
+
+            confirmButtonText: "Generar",
+
+            cancelButtonText: "Cancelar"
+
+        });
+
+        if (!r.isConfirmed) return;
+
+    }
+
+    if (
+
+        !vistaProductosValida(peticion, "formulario") ||
+
+        p.modificado ||
+
+        p.guardando
+
+    ) return;
+
+    guardarOperacionMaterialProducto(
+
+        "operarCosteoComercial",
+
+        {
+
+            operacion: "generar_presentaciones",
+
+            datos: JSON.stringify(datos)
+
+        }
+
+    );
+
+}
+
+async function guardarOperacionMaterialProducto(action, datos) {
+
+    const p = estadoProductos;
+
+    if (
+
+        p.guardando ||
+
+        p.modificado ||
+
+        p.resultadoIncierto ||
+
+        !p.producto
+
+    ) return;
+
+    const id = p.producto.id;
+
+    const peticion = p.peticion;
+
+    bloquearProductos(true);
+
+    let resultado = null;
+
+    let errorOperacion = null;
+
+    try {
+
+        const r = await apiProductos(action, datos);
+
+        if (r.status !== "ok") {
+
+            throw new Error(r.answer);
+
+        }
+
+        resultado = r;
+
+    } catch (error) {
+
+        errorOperacion = error;
+
+        const status = Number(error.status || 0);
+
+        p.resultadoIncierto = status === 0 || status >= 500;
+
+    } finally {
+
+        bloquearProductos(false);
+
+    }
+
+    if (!vistaProductosValida(peticion, "formulario")) return;
+
+    if (errorOperacion) {
+
+        pintarConfiguracionMaterial();
+
+        return alertaProductos({
+
+            icon: "warning",
+
+            title: "No se confirmó la operación",
+
+            text: errorApiProductos(errorOperacion)
+
+        });
+
+    }
+
+    mensajeProductos(resultado.answer);
+
+    renderFormularioProducto(id);
+
+}
+
+async function eliminarProductoListado(producto) {
+
+    const p = estadoProductos;
+
+    if (!producto || p.guardando) return;
+
+    if (Number(producto.stock) !== 0) {
+
+        return alertaProductos({
+
+            icon: "warning",
+
+            title: "Producto con existencias",
+
+            text: "Resuelve las existencias antes de eliminar el producto."
+
+        });
+
+    }
+
+    const peticion = p.peticion;
+
+    const r = await alertaProductos({
+
+        icon: "warning",
+
+        title: "¿Eliminar producto?",
+
+        text: producto.name +
+
+              " dejará de aparecer en el catálogo activo.",
+
+        showCancelButton: true,
+
+        confirmButtonText: "Eliminar",
+
+        cancelButtonText: "Cancelar",
+
+        confirmButtonColor: "#b42318",
+
+        reverseButtons: true
+
+    });
+
+    if (
+
+        !r.isConfirmed ||
+
+        !vistaProductosValida(peticion, "listado") ||
+
+        p.guardando
+
+    ) return;
+
+    bloquearProductos(true);
+
+    let resultado = null;
+
+    let errorEliminar = null;
+
+    try {
+
+        const respuesta = await apiProductos(
+
+            "eliminarProducto",
+
+            {
+
+                id: producto.id,
+
+                version_catalogo: producto.version_catalogo
+
+            }
+
+        );
+
+        if (respuesta.status !== "ok") {
+
+            throw new Error(respuesta.answer);
+
+        }
+
+        resultado = respuesta;
+
+    } catch (error) {
+
+        errorEliminar = error;
+
+    } finally {
+
+        bloquearProductos(false);
+
+    }
+
+    if (!vistaProductosValida(peticion, "listado")) return;
+
+    consultarListadoProductos(
+
+        $("#tablaProductos tr").length === 1
+
+            ? Math.max(1, p.pagina - 1)
+
+            : p.pagina
+
+    );
+
+    if (errorEliminar) {
+
+        alertaProductos({
+
+            icon: "warning",
+
+            title: "No se pudo confirmar la eliminación",
+
+            text: errorApiProductos(errorEliminar)
+
+        });
+
+    } else {
+
+        mensajeProductos(resultado.answer);
+
+    }
+
+}
+
+async function confirmarSalidaProductos() {
+
+    const p = estadoProductos;
+
+    if (p.guardando || p.confirmandoSalida) return false;
+
+    if (!p.modificado && !p.resultadoIncierto) return true;
+
+    p.confirmandoSalida = true;
+
+    try {
+
+        const r = await alertaProductos({
+
+            icon: "warning",
+
+            title: p.resultadoIncierto
+
+                ? "Verifica el producto"
+
+                : "¿Salir sin guardar?",
+
+            text: p.resultadoIncierto
+
+                ? "La última operación no fue confirmada. Consulta el catálogo antes de intentar registrarla nuevamente."
+
+                : "Los cambios que realizaste todavía no se han guardado.",
+
+            showCancelButton: true,
+
+            confirmButtonText: "Salir",
+
+            cancelButtonText: "Continuar editando",
+
+            reverseButtons: true
+
+        });
+
+        return r.isConfirmed;
+
+    } finally {
+
+        p.confirmandoSalida = false;
+
+    }
+
+}
+
+function bindProductos() {
+
+    const $doc = $(document);
+
+    const p = estadoProductos;
+
+
+    // ABRIR MODAL DESDE CONFIGURACIÓN
+
+    $doc.on("click", "#btnProductos", function() {
+
+        if (!window.CSM_ES_ADMIN) return;
+
+        bootstrap.Dropdown.getInstance(
+
+            document.getElementById("btnConfiguracion")
+
+        )?.hide();
+
+        renderAdminProductos();
+
+    });
+
+
+    // NUEVO PRODUCTO
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos #btnNuevoProducto",
+
+        function() {
+
+            if (p.guardando) return;
+
+            renderFormularioProducto(0);
+
+        }
+
+    );
+
+
+    // EDITAR PRODUCTO
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos .js-prod-editar",
+
+        function() {
+
+            if (p.guardando) return;
+
+            const id = Number($(this).attr("data-id"));
+
+            if (Number.isInteger(id) && id > 0) {
+
+                renderFormularioProducto(id);
+
+            }
+
+        }
+
+    );
+
+
+    // REGRESAR AL CATÁLOGO
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos .js-prod-volver",
+
+        async function() {
+
+            if (!(await confirmarSalidaProductos())) return;
+
+            if (!p.abierto || p.guardando) return;
+
+            renderListadoProductos();
+
+        }
+
+    );
+
+
+    // BUSCAR PRODUCTOS
+
+    $doc.on(
+
+        "submit",
+
+        "#formBuscarProductos",
+
+        function(e) {
+
+            e.preventDefault();
+
+            if (p.guardando) return;
+
+            obtenerFiltrosProductos();
+
+            consultarListadoProductos(1);
+
+        }
+
+    );
+
+
+    // FILTROS
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos .js-prod-filtro",
+
+        function() {
+
+            if (p.guardando) return;
+
+            const tipo = $(this).attr("data-tipo");
+
+            p.filtros.tipo = tipo === "ESPECIAL"
+
+                ? "PRODUCTO"
+
+                : tipo;
+
+            p.filtros.modo = $(this).attr("data-modo");
+
+            obtenerFiltrosProductos();
+
+            actualizarFiltrosProductos();
+
+            consultarListadoProductos(1);
+
+        }
+
+    );
+
+
+    // CLASIFICACIÓN
+
+    $doc.on(
+
+        "change",
+
+        "#productosClasificacion",
+
+        function() {
+
+            if (p.guardando) return;
+
+            obtenerFiltrosProductos();
+
+            consultarListadoProductos(1);
+
+        }
+
+    );
+
+
+    // LIMPIAR FILTROS
+
+    $doc.on(
+
+        "click",
+
+        "#btnLimpiarProductos",
+
+        function() {
+
+            if (p.guardando) return;
+
+            p.filtros = {
+
+                buscar: "",
+
+                tipo: "TODOS",
+
+                modo: "TODOS",
+
+                clasificacion: ""
+
+            };
+
+            $("#productosBuscar, #productosClasificacion")
+
+                .val("");
+
+            actualizarFiltrosProductos();
+
+            consultarListadoProductos(1);
+
+        }
+
+    );
+
+
+    // PAGINACIÓN
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos .js-prod-pagina",
+
+        function() {
+
+            if (p.guardando) return;
+
+            const pagina = Number(
+
+                $(this).attr("data-pagina")
+
+            );
+
+            if (
+
+                Number.isInteger(pagina) &&
+
+                pagina >= 1 &&
+
+                pagina <= p.paginas
+
+            ) {
+
+                consultarListadoProductos(pagina);
+
+            }
+
+        }
+
+    );
+
+
+    // ACTUALIZAR LISTADO
+
+    $doc.on(
+
+        "click",
+
+        "#btnActualizarProductos",
+
+        function() {
+
+            if (!p.guardando) {
+
+                renderListadoProductos();
+
+            }
+
+        }
+
+    );
+
+
+    // TIPO DE PRODUCTO
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos .js-prod-tipo",
+
+        function() {
+
+            if (p.guardando) return;
+
+            const tipo = $(this).attr("data-tipo");
+
+            const $campo = $("#formProducto").find(
+
+                '[name="tipo_producto"]'
+
+            );
+
+            if ($campo.val() === tipo) return;
+
+            $campo.val(tipo);
+
+            if (!p.producto && tipo === "SERVICIO") {
+
+                $("#prod_unit").val("SERV");
+
+            } else if (
+
+                !p.producto &&
+
+                tipo === "PRODUCTO" &&
+
+                $("#prod_unit").val() === "SERV"
+
+            ) {
+
+                $("#prod_unit").val("PZA");
+
+            }
+
+            actualizarInterfazProductos();
+
+            actualizarResumenProductos();
+
+            detectarCambiosProducto();
+
+            pintarConfiguracionMaterial();
+
+        }
+
+    );
+
+
+    // CAMBIOS DEL FORMULARIO
+
+    $doc.on(
+
+        "input change",
+
+        "#formProducto [name]",
+
+        function() {
+
+            if (p.guardando) return;
+
+            actualizarInterfazProductos();
+
+            actualizarResumenProductos();
+
+            detectarCambiosProducto();
+
+        }
+
+    );
+
+
+    // GUARDAR PRODUCTO
+
+    $doc.on(
+
+        "submit",
+
+        "#formProducto",
+
+        function(e) {
+
+            e.preventDefault();
+
+            guardarProductoFormulario();
+
+        }
+
+    );
+
+
+    // ELIMINAR
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos .js-prod-eliminar",
+
+        function() {
+
+            eliminarProductoListado(
+
+                $(this).data("producto")
+
+            );
+
+        }
+
+    );
+
+
+    // MATERIAL RELACIONADO
+
+    $doc.on(
+
+        "click",
+
+        "#btnCrearMaterialProducto",
+
+        crearMaterialDesdeProducto
+
+    );
+
+
+    // PRESENTACIONES
+
+    $doc.on(
+
+        "click",
+
+        "#btnGenerarPresentacionesProducto",
+
+        generarPresentacionesProducto
+
+    );
+
+
+    // ADMINISTRACIÓN DE PRECIOS Y FLETES
+
+    $doc.on(
+
+        "click",
+
+        "#btnCosteoDesdeProductos",
+
+        function() {
+
+            if (
+
+                p.guardando ||
+
+                p.modificado ||
+
+                p.resultadoIncierto
+
+            ) return;
+
+            // CERRAR PRODUCTOS ANTES DE ABRIR COSTEO.
+            // EVITAR DOS MODALES BOOTSTRAP SIMULTÁNEOS.
+
+            $("#modalProductos").one(
+
+                "hidden.bs.modal",
+
+                function() {
+
+                    renderAdminCosteo();
+
+                }
+
+            );
+
+            bootstrap.Modal.getInstance(
+
+                document.getElementById("modalProductos")
+
+            ).hide();
+
+        }
+
+    );
+
+
+    // PROTEGER CIERRE DEL MODAL
+
+    $doc.on(
+
+        "hide.bs.modal",
+
+        "#modalProductos",
+
+        function(e) {
+
+            if (e.target !== this) return;
+
+            if (p.guardando) {
+
+                e.preventDefault();
+
+                return;
+
+            }
+
+            if (
+
+                !p.permitirCerrar &&
+
+                (p.modificado || p.resultadoIncierto)
+
+            ) {
+
+                e.preventDefault();
+
+                confirmarSalidaProductos().then(function(confirmado) {
+
+                    if (!confirmado || p.guardando) return;
+
+                    p.permitirCerrar = true;
+
+                    bootstrap.Modal.getInstance(
+
+                        document.getElementById("modalProductos")
+
+                    )?.hide();
+
+                });
+
+                return;
+
+            }
+
+            if (this.contains(document.activeElement)) {
+
+                document.activeElement.blur();
+
+            }
+
+        }
+
+    );
+
+
+    // LIMPIAR ESTADO CUANDO TERMINE DE CERRARSE
+
+    $doc.on(
+
+        "hidden.bs.modal",
+
+        "#modalProductos",
+
+        function(e) {
+
+            if (e.target !== this) return;
+
+            p.abierto = false;
+
+            p.peticion++;
+
+            p.modificado = false;
+
+            p.resultadoIncierto = false;
+
+            p.permitirCerrar = false;
+
+            p.inicial = null;
+
+            $("#contenidoModalProductos").empty();
+
+        }
+
+    );
+
+
+    // EVITAR PÉRDIDA DE CAMBIOS AL RECARGAR
+
+    $(window).on("beforeunload.productos", function(e) {
+
+        if (
+
+            p.abierto &&
+
+            (
+                p.modificado ||
+
+                p.guardando ||
+
+                p.resultadoIncierto
+            )
+
+        ) {
+
+            e.preventDefault();
+
+            e.originalEvent.returnValue = "";
+
+        }
+
+    });
+
+}

@@ -81,6 +81,10 @@ window.CSM_ES_ADMIN = Number(data.results.role_id) === 1;
 $("#btnCatalogosCosteo").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnClientes").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnColaboradores").toggleClass("d-none", !window.CSM_ES_ADMIN);
+$("#btnProductos").toggleClass(
+    "d-none",
+    !window.CSM_ES_ADMIN
+);
 
 $("#btnTasasFinanciamiento").toggleClass(
     "d-none",
@@ -127,6 +131,7 @@ $("#menuUsuarioActual").text(nombreUsuario + " · " + nombreRol);
         bindCosteo();
         bindColaboradores();
         bindValesMaterial();
+        bindProductos();
         mostrarInicio();
 
         $("body").removeClass("csm-verificando");
