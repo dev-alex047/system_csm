@@ -1340,8 +1340,15 @@ function renderCotizadorCosteo(vista=ccVistaComercial) {
     const version = ++ccVersionComercial;
     clearTimeout(ccTimerComercial);
     if (ccPeticionComercial) {ccPeticionComercial.abort(); ccPeticionComercial=null;}
-    const pestanas = [["precios","tags","Precios"],["fletes","geo-alt","Fletes por comunidad"],["cotizar","calculator","Cotizar entrega"],["traslado","truck","Costeo de traslado"]];
-    const barra = `<div class="csc-nav mb-3">${pestanas.map(([id,icono,nombre])=>`<button type="button" data-vista="${id}" class="btn btn-sm ${id===vista?"btn-success":"btn-outline-secondary"} csc-tab" aria-pressed="${id===vista}"><i class="bi bi-${icono} me-1"></i>${nombre}</button>`).join("")}</div>`;
+
+const pestanas = [
+    ["precios","tags","Precios por presentación"],
+    ["fletes","geo-alt","Fletes por comunidad"],
+    ["cotizar","calculator","Simular venta"],
+    ["traslado","truck","Costeo de traslado"]
+];
+
+const barra = `<div class="csc-nav mb-3">${pestanas.map(([id,icono,nombre])=>`<button type="button" data-vista="${id}" class="btn btn-sm ${id===vista?"btn-success":"btn-outline-secondary"} csc-tab" aria-pressed="${id===vista}"><i class="bi bi-${icono} me-1"></i>${nombre}</button>`).join("")}</div>`;
     if (vista === "traslado") {
         renderCotizadorCosteoAnterior();
         $("#contenidoModulo").prepend(barra);

@@ -19,11 +19,11 @@ ventas: {
             descripcion: "Agrega artículos y registra una nueva operación."
         },
         {
-            id: "cotizador",
-            nombre: "Cotizador",
-            icono: "calculator",
-            descripcion: "Materiales especiales, precios y fletes."
-        }
+    id: "cotizador",
+    nombre: "Costos y precios",
+    icono: "calculator",
+    descripcion: "Administra los precios de materiales y las tarifas de entrega."
+}
     ]
 },
 
@@ -78,6 +78,7 @@ $(document).ready(function() {
         window.CSM_CSRF = data.results.csrf;
 
 window.CSM_ES_ADMIN = Number(data.results.role_id) === 1;
+$("#btnCategorias").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnCatalogosCosteo").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnClientes").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnColaboradores").toggleClass("d-none", !window.CSM_ES_ADMIN);
@@ -168,6 +169,10 @@ $(document).on("submit", "#formFiltroResumen", function(e) {
     const fin = $("#resumenFechaFin").val();
     if (!inicio || !fin) return;
     getResumenInicial(inicio, fin);
+});
+
+$(document).on("click", "#btnCategorias", function() {
+    if (window.CSM_ES_ADMIN) renderAdminCategorias();
 });
 
 $(document).on("submit", "#formBuscarVentas", function(e) {

@@ -112,6 +112,8 @@ function iniciarLecturaZonaCSM(video, visor, obtenerZoom, alDetectar, alEsperar,
 
         if (!activo) return;
 
+        let codigoIncompatible = false;
+
         if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
 
             const anchoVideo = video.videoWidth;
@@ -196,33 +198,43 @@ function iniciarLecturaZonaCSM(video, visor, obtenerZoom, alDetectar, alEsperar,
 
                 if (resultado) {
 
-                    const codigo = normalizarCodigoEscaneado(
-                        resultado.getText()
-                    );
+    const codigo = normalizarCodigoEscaneado(
+        resultado.getText()
+    );
 
-                    if (codigo) {
+    if (!codigo) {
 
-    if (!continuo) {
+        codigoIncompatible = true;
 
-        detener();
+    } else {
+
+        if (!continuo) {
+
+            detener();
+
+            alDetectar(codigo);
+
+            return;
+
+        }
 
         alDetectar(codigo);
 
-        return;
-
     }
 
-    alDetectar(codigo);
-
 }
-                }
 
             }
         }
 
-        if (typeof alEsperar === "function") {
-            alEsperar(Date.now() - inicio);
-        }
+       if (typeof alEsperar === "function") {
+
+    alEsperar(
+        Date.now() - inicio,
+        codigoIncompatible
+    );
+
+}
 
         if (activo) {
             temporizador = setTimeout(leer, 150);
@@ -1149,12 +1161,25 @@ controles = iniciarLecturaZonaCSM(
 
     },
 
-   function(tiempo) {
+   function(tiempo, codigoIncompatible = false) {
 
-    if (
-        configuracion.continuo &&
-        (procesandoCodigo || ultimoCodigo)
-    ) return;
+    if (cerrado || procesandoCodigo) return;
+
+    if (codigoIncompatible) {
+
+        estado.dataset.estado = "error";
+
+        estado.textContent =
+            "Código detectado, pero no contiene un " +
+            "identificador de producto compatible.";
+
+        return;
+
+    }
+
+    if (configuracion.continuo && ultimoCodigo) return;
+
+    delete estado.dataset.estado;
 
     if (tiempo > 20000) {
 

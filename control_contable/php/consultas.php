@@ -5199,6 +5199,521 @@ private function precioVigenteCosteo(string $corp, int $material, int $presentac
         ORDER BY h.fecha_vigencia DESC,h.id DESC LIMIT 1',[$corp,$material,$presentacion,$lista,$destino]);
 }
 
+private function perfilMaterialCosteo(string $corp, int $material): string {
+    $r = $this->filaCosteo(
+        "SELECT m.grupo_flete,c.perfil_presentacion
+         FROM materiales_costeo m
+         LEFT JOIN products p
+             ON p.corp_id=m.corp_id AND p.id=m.producto_id
+             AND p.eliminado=0
+         LEFT JOIN categorias c
+             ON c.corp_id=p.corp_id AND c.id=p.categoria_id
+             AND c.tipo=1 AND c.eliminado=0
+         WHERE m.corp_id=? AND m.id=? AND m.eliminado=0
+         LIMIT 1",
+        [$corp,$material]
+    );
+
+    if (!$r) throw new InvalidArgumentException("Material no disponible.");
+
+    if (!empty($r["perfil_presentacion"])) return $r["perfil_presentacion"];
+
+    // COMPATIBILIDAD CON MATERIALES ANTERIORES
+    return match ($r["grupo_flete"]) {
+        "PETREO" => "PETREO",
+        "BLOCK","BLOCK_PESADO","TABIQUE_LIGERO","LADRILLO" => "MAMPOSTERIA",
+        "CEMENTO" => "CEMENTO",
+        default => "NORMAL"
+    };
+}
+
+private function presentacionPermitida(string $perfil, string $codigo): bool {
+    return match ($perfil) {
+        "PETREO" => (bool)preg_match(
+            '/^(BOTE|M3|VOLTEO_[2-7]|TORTON_14|GONDOLA_30)$/D', $codigo
+        ),
+        "MAMPOSTERIA" => in_array($codigo, ["PZA","MILLAR"],true),
+        "CEMENTO" => (bool)preg_match('/^(KG|TON|BULTO_[1-9][0-9]{0,3})$/D',$codigo),
+        "VARILLA" => in_array($codigo,["PZA","TON"],true),
+        "ALAMBRE" => in_array($codigo,["KG","BOBINA"],true),
+        "NORMAL" => true,
+        default => false
+    };
+}
+
+private function calcularAdquisicionMaterial(array $d): array {
+    $v = [];
+
+    foreach ([
+        "precio_compra", "cantidad_compra",
+        "precio_combustible", "litros",
+        "casetas", "gastos_operador", "sueldo",
+        "flete_base", "utilidad_publico", "utilidad_mayorista"
+    ] as $campo) {
+        $v[$campo] = $this->enteroCosteo($d[$campo] ?? "0",2);
+
+        if ($v[$campo] > 100000000) {
+            throw new InvalidArgumentException("Importe fuera de rango: ".$campo);
+        }
+    }
+
+    if ($v["cantidad_compra"] <= 0 || $v["precio_compra"] <= 0) {
+        throw new InvalidArgumentException(
+            "Indica el precio y la cantidad comprada."
+        );
+    }
+
+    if ($v["utilidad_publico"] > 20000 || $v["utilidad_mayorista"] > 20000) {
+        throw new InvalidArgumentException("El incremento máximo permitido es 200%.");
+    }
+
+    $factor = $this->enteroCosteo($d["factor_compra"] ?? "1",4) / 10000;
+
+    if ($factor <= 0) {
+        throw new InvalidArgumentException("La equivalencia de compra no es válida.");
+    }
+
+    $cantidadBase = ($v["cantidad_compra"]/100) * $factor;
+
+    $material = intdiv($v["precio_compra"]*$v["cantidad_compra"]+50,100);
+    $combustible = intdiv($v["precio_combustible"]*$v["litros"]+50,100);
+
+    $agregados = $combustible+$v["casetas"]+$v["gastos_operador"]+$v["sueldo"];
+    $flete = $v["flete_base"]+$agregados;
+    $total = $material+$flete;
+
+    $costo = ($total/100)/$cantidadBase;
+
+    $utilidadPublico = $costo*($v["utilidad_publico"]/10000);
+    $utilidadMayorista = $costo*($v["utilidad_mayorista"]/10000);
+
+    $publico = round($costo+$utilidadPublico,2,PHP_ROUND_HALF_UP);
+    $mayorista = round($costo+$utilidadMayorista,2,PHP_ROUND_HALF_UP);
+
+    if ($publico <= 0 || $mayorista <= 0 || max($publico,$mayorista)>1000000) {
+        throw new InvalidArgumentException("Los precios calculados están fuera de rango.");
+    }
+
+    $mxn = static fn($n) => number_format($n,2,".","");
+
+    return [
+        "cantidad_base"=>number_format($cantidadBase,8,".",""),
+        "total_material"=>$mxn($material/100),
+        "total_combustible"=>$mxn($combustible/100),
+        "total_agregados"=>$mxn($agregados/100),
+        "total_flete"=>$mxn($flete/100),
+        "total_inversion"=>$mxn($total/100),
+        "costo_unitario"=>number_format($costo,8,".",""),
+        "utilidad_publico"=>$mxn($utilidadPublico),
+        "utilidad_mayorista"=>$mxn($utilidadMayorista),
+        "precio_publico"=>$mxn($publico),
+        "precio_mayorista"=>$mxn($mayorista)
+    ];
+}
+
+private function generarPresentacionesCosteo(string $corp, array $d): void {
+    $material = $this->idCosteo($d,'material_id');
+                $m = $this->filaCosteo('SELECT unidad,grupo_flete FROM materiales_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$material]);
+                if (!$m) throw new InvalidArgumentException('Material no disponible.');
+
+                $perfil = $this->perfilMaterialCosteo($corp,$material);
+
+                if ($perfil === 'PETREO' && $m['unidad'] === 'M3') {
+                    $pres = [['BOTE','Bote',1,45,0,0,1],['M3','Metro cúbico',1,1,0,0,0]];
+                    for ($i=2;$i<=7;$i++) $pres[] = ['VOLTEO_'.$i,'Volteo de '.$i.' m³',$i,1,(int)($i===7),1,1];
+                    $pres[] = ['TORTON_14','Torton de 14 m³',14,1,1,1,1];
+                    $pres[] = ['GONDOLA_30','Góndola de 30 m³',30,1,1,1,1];
+                } elseif ($perfil === 'MAMPOSTERIA' && $m['unidad'] === 'PZA') {
+                    $pres = [['PZA','Pieza',1,1,1,0,1],['MILLAR','Millar',1000,1,1,0,0]];
+                } elseif ($perfil === 'CEMENTO' && $m['unidad'] === 'KG') {
+                    $kg = $this->enteroProducto(
+    $d['kg_bulto'] ?? 0,
+    'kg_bulto',
+    1,
+    1000
+);
+                    
+                    
+                    $pres = [['KG','Kilogramo',1,1,0,0,0],['BULTO_'.$kg,'Bulto de '.$kg.' kg',$kg,1,1,0,1],['TON','Tonelada',1000,1,1,0,0]];
+                } elseif ($perfil === "VARILLA" && $m["unidad"] === "PZA") {
+
+    $peso = $this->filaCosteo(
+        "SELECT peso_unitario_kg FROM materiales_costeo
+         WHERE corp_id=? AND id=?",
+        [$corp,$material]
+    );
+
+    $peso10000 = $this->enteroCosteo(
+        $peso["peso_unitario_kg"] ?? "0", 4
+    );
+
+    if ($peso10000 <= 0) {
+        throw new InvalidArgumentException("Configura el peso real de cada varilla.");
+    }
+
+    $pres = [
+        ["PZA","Pieza",1,1,1,0,1],
+        ["TON","Tonelada",10000000,$peso10000,1,0,0]
+    ];
+
+} elseif ($perfil === "ALAMBRE" && $m["unidad"] === "KG") {
+
+    $peso = $this->enteroCosteo($d["kg_bobina"] ?? "0",4);
+
+    if ($peso <= 0 || $peso > 100000000) {
+        throw new InvalidArgumentException("Indica el peso real de la bobina.");
+    }
+
+    $pres = [
+        ["KG","Kilogramo",1,1,0,0,0],
+        ["BOBINA","Bobina",$peso,10000,1,0,1]
+    ];
+                } else throw new InvalidArgumentException('Configura manualmente las presentaciones de este grupo.');
+                
+                $valores = []; $partes = [];
+                foreach ($pres as $p) {
+    if (!$this->presentacionPermitida($perfil,$p[0])) {
+        throw new InvalidArgumentException("Presentación no permitida para esta categoría.");
+    }
+
+    $existente = $this->filaCosteo(
+        "SELECT factor_numerador,factor_denominador
+         FROM materiales_presentaciones
+         WHERE corp_id=? AND material_id=? AND codigo=? LIMIT 1",
+        [$corp,$material,$p[0]]
+    );
+
+    if ($existente &&
+        ((float)$existente["factor_numerador"] / $existente["factor_denominador"]) !==
+        ((float)$p[2] / $p[3])) {
+        throw new UnexpectedValueException(
+            "La presentación ".$p[1]." ya existe con otra equivalencia."
+        );
+    }
+}
+                foreach ($pres as $p) {
+                    $partes[] = '(?,?,?,?,?,?,?,?,?,?)';
+                    array_push($valores,$corp,$material,$p[0],$p[1],$p[2],$p[3],$p[4],1,$p[5],$p[6]);
+                }
+                $stmt = $this->ejecutarSqlVenta('INSERT INTO materiales_presentaciones (corp_id,material_id,codigo,nombre,factor_numerador,factor_denominador,permite_entrada,permite_venta,permite_mezcla,cantidad_entera) VALUES '.implode(',',$partes).' ON DUPLICATE KEY UPDATE id=materiales_presentaciones.id',str_repeat('s',count($valores)),$valores);
+                $stmt->close();
+
+}
+
+private function publicarAdquisicionProducto(string $corp, array $d): array {
+    $productoId = $this->idCosteo($d, "producto_id");
+    $version = $this->idCosteo($d, "version_catalogo");
+    $calculo = $this->calcularAdquisicionMaterial($d);
+
+    if (!$this->conn->begin_transaction()) {
+        throw new RuntimeException("No fue posible iniciar la transacción.");
+    }
+
+    try {
+        // CONSULTAR Y BLOQUEAR PRODUCTO
+        $producto = $this->filaCosteo(
+            "SELECT * FROM products WHERE corp_id=? AND id=?
+             AND eliminado=0 LIMIT 1 FOR UPDATE",
+            [$corp, $productoId]
+        );
+
+        if (!$producto || $producto["tipo_producto"] !== "PRODUCTO" ||
+            $producto["modo_precio"] !== "ESPECIAL") {
+            throw new InvalidArgumentException("Selecciona un material especial válido.");
+        }
+
+        if ((int)$producto["version_catalogo"] !== $version) {
+            throw new UnexpectedValueException(
+                "El producto fue modificado. Consulta nuevamente su información."
+            );
+        }
+
+        // CATEGORÍA Y PERFIL
+        $categoria = $this->filaCosteo(
+            "SELECT * FROM categorias WHERE corp_id=? AND id=?
+             AND tipo=1 AND activo=1 AND eliminado=0 LIMIT 1 FOR UPDATE",
+            [$corp, $producto["categoria_id"]]
+        );
+
+        if (!$categoria || $categoria["perfil_presentacion"] === "NORMAL") {
+            throw new InvalidArgumentException(
+                "Asigna primero una categoría de material especial."
+            );
+        }
+
+        $perfil = $categoria["perfil_presentacion"];
+        $configuracion = $this->perfilesCategorias()[$perfil] ?? null;
+
+        if (!$configuracion || $configuracion["unidad"] !== $producto["unit"]) {
+            throw new InvalidArgumentException(
+                "La unidad base no corresponde a la categoría."
+            );
+        }
+
+        // LISTAS COMERCIALES EXISTENTES
+        $listas = $this->filasCosteo(
+            "SELECT id,tipo_precio_id FROM listas_precios_costeo
+             WHERE corp_id=? AND activo=1 AND eliminado=0
+             AND tipo_precio_id IN (1,2) FOR UPDATE",
+            [$corp]
+        );
+
+        $mapa = [];
+
+        foreach ($listas as $l) {
+            $tipo = (int)$l["tipo_precio_id"];
+
+            if (isset($mapa[$tipo])) {
+                throw new UnexpectedValueException("Existe una lista comercial duplicada.");
+            }
+
+            $mapa[$tipo] = (int)$l["id"];
+        }
+
+        if (!isset($mapa[1], $mapa[2])) {
+            throw new InvalidArgumentException(
+                "Configura las listas Público general y Mayorista."
+            );
+        }
+
+        // BUSCAR MATERIAL RELACIONADO
+        $material = $this->filaCosteo(
+            "SELECT * FROM materiales_costeo
+             WHERE corp_id=? AND producto_id=? LIMIT 1 FOR UPDATE",
+            [$corp, $productoId]
+        );
+
+        $costo = $calculo["costo_unitario"];
+
+        if (!$material) {
+            // CREAR EL MATERIAL AUTOMÁTICAMENTE
+            $grupos = [
+                "PETREO"=>"PETREO",
+                "CEMENTO"=>"CEMENTO",
+                "VARILLA"=>"OTRO",
+                "ALAMBRE"=>"OTRO"
+            ];
+
+            $grupo = $grupos[$perfil] ?? ($d["grupo_flete"] ?? "");
+
+            if ($perfil === "MAMPOSTERIA" &&
+                !in_array($grupo, ["BLOCK","BLOCK_PESADO","TABIQUE_LIGERO","LADRILLO"], true)) {
+                throw new InvalidArgumentException(
+                    "Selecciona el tipo de mampostería para calcular sus fletes."
+                );
+            }
+
+            $peso = null;
+
+            if ($perfil === "VARILLA") {
+                $peso = $this->enteroCosteo($d["peso_unitario_kg"] ?? "0", 4);
+
+                if ($peso <= 0) {
+                    throw new InvalidArgumentException("Indica el peso real por varilla.");
+                }
+
+                $peso = number_format($peso / 10000, 4, ".", "");
+            }
+
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO materiales_costeo
+                 (corp_id,producto_id,codigo,nombre,unidad,
+                  costo_unitario,grupo_flete,peso_unitario_kg)
+                 VALUES (?,?,?,?,?,?,?,?)",
+                "ssssssss",
+                [$corp,$productoId,"PROD-".$productoId,$producto["name"],
+                 $producto["unit"],$costo,$grupo,$peso]
+            );
+
+            $materialId = (int)$this->conn->insert_id;
+            $stmt->close();
+
+        } else {
+            $materialId = (int)$material["id"];
+
+            if ((int)$material["eliminado"] || !(int)$material["activo"] ||
+                $material["unidad"] !== $producto["unit"]) {
+                throw new UnexpectedValueException(
+                    "Revisa la configuración del material relacionado."
+                );
+            }
+
+            $this->ejecutarSqlVenta(
+                "UPDATE materiales_costeo SET costo_unitario=?
+                 WHERE corp_id=? AND id=?",
+                "ssi", [$costo,$corp,$materialId]
+            )->close();
+        }
+
+        // CONSULTAR PRESENTACIONES ACTIVAS
+        // CONSULTAR PRESENTACIONES PERMITIDAS PARA LA CATEGORÍA
+$sqlPresentaciones = "SELECT * FROM materiales_presentaciones
+    WHERE corp_id=? AND material_id=? AND activo=1
+    AND eliminado=0 AND permite_venta=1 FOR UPDATE";
+
+$filtrar = fn($p) => $this->presentacionPermitida($perfil, $p["codigo"]);
+
+$presentaciones = array_values(array_filter(
+    $this->filasCosteo($sqlPresentaciones, [$corp,$materialId]), $filtrar
+));
+
+$existeBase = array_filter($presentaciones, function($p) use ($producto) {
+    return $p["codigo"] === $producto["unit"] &&
+           (int)$p["factor_numerador"] === 1 &&
+           (int)$p["factor_denominador"] === 1 &&
+           (float)$p["factor_comercial"] === 1.0;
+});
+
+if (!$existeBase) {
+    // COMPLETAR EL PESO DE UNA VARILLA EXISTENTE SI NO ESTÁ CONFIGURADO
+    if ($perfil === "VARILLA" && $material &&
+        (float)$material["peso_unitario_kg"] <= 0) {
+
+        $peso = $this->enteroCosteo($d["peso_unitario_kg"] ?? "0", 4);
+
+        if ($peso <= 0 || $peso > 100000000) {
+            throw new InvalidArgumentException("Indica el peso real de cada varilla.");
+        }
+
+        $this->ejecutarSqlVenta(
+            "UPDATE materiales_costeo SET peso_unitario_kg=?
+             WHERE corp_id=? AND id=?",
+            "ssi", [number_format($peso/10000,4,".",""),$corp,$materialId]
+        )->close();
+    }
+
+    $d["material_id"] = $materialId;
+    $this->generarPresentacionesCosteo($corp,$d);
+
+    $presentaciones = array_values(array_filter(
+        $this->filasCosteo($sqlPresentaciones, [$corp,$materialId]), $filtrar
+    ));
+}
+
+        if (!$presentaciones) {
+            throw new InvalidArgumentException("No existen presentaciones de venta disponibles.");
+        }
+
+        // VERIFICAR PRESENTACIÓN BASE
+        $base = array_filter($presentaciones, function($p) use ($producto) {
+            return $p["codigo"] === $producto["unit"] &&
+                   (int)$p["factor_numerador"] === 1 &&
+                   (int)$p["factor_denominador"] === 1 &&
+                   (float)$p["factor_comercial"] === 1.0;
+        });
+
+        if (!$base) {
+            throw new UnexpectedValueException(
+                "Configura la presentación correspondiente a la unidad base."
+            );
+        }
+
+        // GUARDAR COSTEO DE ADQUISICIÓN
+        $stmt = $this->ejecutarSqlVenta(
+            "INSERT INTO materiales_adquisiciones_costeo
+             (corp_id,producto_id,material_id,datos,resultados,
+              costo_unitario,precio_publico,precio_mayorista,usuario_id)
+             VALUES (?,?,?,?,?,?,?,?,?)",
+            str_repeat("s",9),
+            [$corp,$productoId,$materialId,
+             json_encode($d,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),
+             json_encode($calculo,JSON_THROW_ON_ERROR|JSON_UNESCAPED_UNICODE),
+             $costo,$calculo["precio_publico"],$calculo["precio_mayorista"],
+             $this->usuarioOperador]
+        );
+
+        $adquisicionId = (int)$this->conn->insert_id;
+        $stmt->close();
+
+        // PUBLICAR PRECIOS DE PATIO
+        $publicados = 0;
+
+        foreach ($presentaciones as $p) {
+            $num = (int)$p["factor_numerador"];
+            $den = (int)$p["factor_denominador"];
+            $comercial = (float)$p["factor_comercial"];
+
+            if ($num <= 0 || $den <= 0 || $comercial <= 0) {
+                throw new InvalidArgumentException("Equivalencia de presentación inválida.");
+            }
+
+            foreach ([1,2] as $tipo) {
+                $recargo = $tipo === 1
+                    ? $d["utilidad_publico"] : $d["utilidad_mayorista"];
+
+                $recargo = $this->enteroCosteo($recargo,2)/100;
+
+                $precioBase = $tipo === 1
+                    ? $calculo["precio_publico"] : $calculo["precio_mayorista"];
+
+                $precioCalculado = (float)$precioBase * $num / $den * $comercial;
+                $precio = round($precioCalculado,2,PHP_ROUND_HALF_UP);
+
+                if ($precio <= 0 || $precio > 1000000) {
+                    throw new InvalidArgumentException(
+                        "Precio fuera de rango para ".$p["nombre"]
+                    );
+                }
+
+                $observaciones = "Costeo de adquisición #".$adquisicionId.
+                    "; factor comercial ".$p["factor_comercial"];
+
+                $stmt = $this->ejecutarSqlVenta(
+                    "INSERT INTO materiales_precios_historial
+                     (corp_id,material_id,presentacion_id,lista_id,destino_id,
+                      costo_unitario,factor_numerador,factor_denominador,
+                      recargo_pct,adicional,precio_calculado,precio,
+                      precio_manual,usuario_id,observaciones)
+                     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    str_repeat("s",15),
+                    [$corp,$materialId,$p["id"],$mapa[$tipo],0,
+                     $costo,$num,$den,number_format($recargo,4,".",""),"0.00",
+                     number_format($precioCalculado,8,".",""),
+                     number_format($precio,2,".",""),0,
+                     $this->usuarioOperador,$observaciones]
+                );
+
+                $stmt->close();
+                $publicados++;
+            }
+        }
+
+        // ACTUALIZAR PRECIOS DEL CATÁLOGO GENERAL
+        $stmt = $this->ejecutarSqlVenta(
+            "UPDATE products
+             SET purchase_price=?,public_price=?,precio2=?,
+                 version_catalogo=version_catalogo+1
+             WHERE corp_id=? AND id=? AND version_catalogo=? AND eliminado=0",
+            "ssssii",
+            [number_format((float)$costo,2,".",""),
+             $calculo["precio_publico"],$calculo["precio_mayorista"],
+             $corp,$productoId,$version]
+        );
+
+        $afectados = $stmt->affected_rows;
+        $stmt->close();
+
+        if ($afectados !== 1) {
+            throw new UnexpectedValueException("No se pudo actualizar el producto.");
+        }
+
+        if (!$this->conn->commit()) {
+            throw new RuntimeException("No se pudo confirmar la publicación.");
+        }
+
+        return array_merge($calculo, [
+            "producto_id"=>$productoId,
+            "material_id"=>$materialId,
+            "adquisicion_id"=>$adquisicionId,
+            "version_catalogo"=>$version+1,
+            "precios_publicados"=>$publicados
+        ]);
+
+    } catch (Throwable $e) {
+        $this->conn->rollback();
+        throw $e;
+    }
+}
 public function operarCosteoComercial(array $data): array {
     try {
         if (!$this->conn) throw new RuntimeException('Conexión no disponible.');
@@ -5212,6 +5727,14 @@ public function operarCosteoComercial(array $data): array {
         $results = [];
 
         switch ($op) {
+            case "calcular_adquisicion":
+                $results = $this->calcularAdquisicionMaterial($d);
+                $answer = "Costo de adquisición calculado correctamente.";
+                break;
+            case "publicar_adquisicion":
+                $results = $this->publicarAdquisicionProducto($corp,$d);
+                $answer = "Costo y precios publicados correctamente.";
+                break;
             case 'consultar':
                 $results['precios'] = $this->filasCosteo("SELECT h.*,m.nombre AS material,p.nombre AS presentacion,l.nombre AS lista,COALESCE(z.nombre,'Patio') AS destino
                     FROM materiales_precios_historial h
@@ -5252,11 +5775,19 @@ public function operarCosteoComercial(array $data): array {
                 $presentacion = $this->idCosteo($d,'presentacion_id');
                 $lista = $this->idCosteo($d,'lista_id');
                 $destino = $this->idCosteo($d,'destino_id',true);
-                $r = $this->filaCosteo('SELECT m.costo_unitario,p.factor_numerador,p.factor_denominador FROM materiales_costeo m
+                $r = $this->filaCosteo('SELECT m.costo_unitario,p.codigo,p.factor_numerador,p.factor_denominador FROM materiales_costeo m
                     JOIN materiales_presentaciones p ON p.corp_id=m.corp_id AND p.material_id=m.id AND p.id=?
                     JOIN listas_precios_costeo l ON l.corp_id=m.corp_id AND l.id=? AND l.activo=1 AND l.eliminado=0
                     WHERE m.corp_id=? AND m.id=? AND m.activo=1 AND m.eliminado=0 AND p.activo=1 AND p.eliminado=0 AND p.permite_venta=1',[$presentacion,$lista,$corp,$material]);
                 if (!$r || (float)$r['costo_unitario'] <= 0 || (int)$r['factor_denominador'] <= 0 || (int)$r['factor_numerador'] <= 0) throw new InvalidArgumentException('Configura el costo y una presentación válida.');
+
+                $perfil = $this->perfilMaterialCosteo($corp, $material);
+
+if (!$this->presentacionPermitida($perfil, $r["codigo"])) {
+    throw new InvalidArgumentException(
+        "La presentación no pertenece a la categoría del material."
+    );
+}
                 if ($destino && !$this->filaCosteo('SELECT id FROM destinos_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$destino])) throw new InvalidArgumentException('Destino no disponible.');
                 $recargo = $this->enteroCosteo($d['recargo_pct'] ?? '0',4) / 10000;
                 $adicional = $this->enteroCosteo($d['adicional'] ?? '0',2) / 100;
@@ -5305,34 +5836,7 @@ public function operarCosteoComercial(array $data): array {
                 break;
 
             case 'generar_presentaciones':
-                $material = $this->idCosteo($d,'material_id');
-                $m = $this->filaCosteo('SELECT unidad,grupo_flete FROM materiales_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$material]);
-                if (!$m) throw new InvalidArgumentException('Material no disponible.');
-                if ($m['grupo_flete'] === 'PETREO' && $m['unidad'] === 'M3') {
-                    $pres = [['BOTE','Bote',1,45,0,0,1],['M3','Metro cúbico',1,1,0,0,0]];
-                    for ($i=2;$i<=7;$i++) $pres[] = ['VOLTEO_'.$i,'Volteo de '.$i.' m³',$i,1,(int)($i===7),1,1];
-                    $pres[] = ['TORTON_14','Torton de 14 m³',14,1,1,1,1];
-                    $pres[] = ['GONDOLA_30','Góndola de 30 m³',30,1,1,1,1];
-                } elseif (in_array($m['grupo_flete'],['BLOCK','BLOCK_PESADO','TABIQUE_LIGERO','LADRILLO'],true) && $m['unidad'] === 'PZA') {
-                    $pres = [['PZA','Pieza',1,1,1,0,1],['MILLAR','Millar',1000,1,1,0,0]];
-                } elseif ($m['grupo_flete'] === 'CEMENTO' && $m['unidad'] === 'KG') {
-                    $kg = $this->enteroProducto(
-    $d['kg_bulto'] ?? 0,
-    'kg_bulto',
-    1,
-    1000
-);
-                    
-                    
-                    $pres = [['KG','Kilogramo',1,1,0,0,0],['BULTO_'.$kg,'Bulto de '.$kg.' kg',$kg,1,1,0,1],['TON','Tonelada',1000,1,1,0,0]];
-                } else throw new InvalidArgumentException('Configura manualmente las presentaciones de este grupo.');
-                $valores = []; $partes = [];
-                foreach ($pres as $p) {
-                    $partes[] = '(?,?,?,?,?,?,?,?,?,?)';
-                    array_push($valores,$corp,$material,$p[0],$p[1],$p[2],$p[3],$p[4],1,$p[5],$p[6]);
-                }
-                $stmt = $this->ejecutarSqlVenta('INSERT INTO materiales_presentaciones (corp_id,material_id,codigo,nombre,factor_numerador,factor_denominador,permite_entrada,permite_venta,permite_mezcla,cantidad_entera) VALUES '.implode(',',$partes).' ON DUPLICATE KEY UPDATE id=materiales_presentaciones.id',str_repeat('s',count($valores)),$valores);
-                $stmt->close();
+                $this->generarPresentacionesCosteo($corp, $d);
                 $answer = 'Presentaciones generadas sin sobrescribir las existentes.';
                 break;
 
@@ -5349,6 +5853,8 @@ public function operarCosteoComercial(array $data): array {
         return ['status'=>'warning','answer'=>$e->getMessage(),'code'=>403];
     } catch (InvalidArgumentException | JsonException $e) {
         return ['status'=>'warning','answer'=>$e instanceof JsonException ? 'JSON inválido.' : $e->getMessage(),'code'=>400];
+    } catch (UnexpectedValueException $e) {
+        return ["status"=>"warning","answer"=>$e->getMessage(),"code"=>409];
     } catch (Throwable $e) {
         error_log('Costeo comercial: '.$e->getMessage());
         return ['status'=>'error','answer'=>'No fue posible procesar la operación comercial.','code'=>500];
@@ -5367,6 +5873,16 @@ private function calcularComercialCosteo(string $corp, array $d, ?array $product
     $p = $this->filaCosteo('SELECT p.*,m.nombre AS material,m.unidad,m.grupo_flete,m.peso_unitario_kg FROM materiales_presentaciones p JOIN materiales_costeo m ON m.corp_id=p.corp_id AND m.id=p.material_id WHERE p.corp_id=? AND p.id=? AND p.material_id=? AND p.activo=1 AND p.eliminado=0 AND p.permite_venta=1 AND m.activo=1 AND m.eliminado=0',[$corp,$presentacion,$material]);
     if (!$p || (int)$p['factor_denominador'] <= 0 || (int)$p['factor_numerador'] <= 0) throw new InvalidArgumentException('Presentación no disponible.');
     if (!$this->filaCosteo('SELECT id FROM listas_precios_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$lista])) throw new InvalidArgumentException('Lista no disponible.');
+    
+    $perfil = $this->perfilMaterialCosteo($corp,$material);
+
+if (!$this->presentacionPermitida($perfil,$p["codigo"])) {
+    throw new InvalidArgumentException(
+        "La presentación no corresponde a la categoría del material."
+    );
+}
+
+
     if ($destino && !$this->filaCosteo('SELECT id FROM destinos_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$destino])) throw new InvalidArgumentException('Comunidad no disponible.');
     $factor = (int)$p['factor_numerador'] / (int)$p['factor_denominador'];
     $base = $cantidad*$factor;
@@ -5606,6 +6122,13 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
                  ORDER BY factor_numerador/factor_denominador,id",
                 [$corp,$m["id"]]
             );
+
+            $perfil = $this->perfilMaterialCosteo($corp,(int)$m["id"]);
+            
+            $opciones = array_values(array_filter(
+                $opciones,
+                fn($p) => $this->presentacionPermitida($perfil,$p["codigo"])
+            ));
 
             $r["presentaciones"] = $opciones;
             $r["unidad_base"] = $m["unidad"];
@@ -6138,6 +6661,20 @@ $sqls = [
             $resultados[$clave] = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
         }
+
+        $perfiles = [];
+
+foreach ($resultados["materiales"] as $m) {
+    $perfiles[(int)$m["id"]] = $this->perfilMaterialCosteo($corp,(int)$m["id"]);
+}
+
+$resultados["presentaciones"] = array_values(array_filter(
+    $resultados["presentaciones"],
+    fn($p) => $this->presentacionPermitida(
+        $perfiles[(int)$p["material_id"]] ?? "NORMAL",
+        $p["codigo"]
+    )
+));
 
         $json = [
             'status' => 'ok',
@@ -7161,6 +7698,13 @@ if ($pesoBruto !== null && $cargaUtil !== null &&
                 $m = $this->filaCosteo('SELECT unidad,grupo_flete FROM materiales_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$materialId]);
                 if (!$m) throw new InvalidArgumentException('Material no disponible.');
                 $codigo = strtoupper($leer('codigo',25));
+                $perfil = $this->perfilMaterialCosteo($corp,$materialId);
+
+if (!$this->presentacionPermitida($perfil,$codigo)) {
+    throw new InvalidArgumentException(
+        "Esta presentación no pertenece a la categoría seleccionada."
+    );
+}
                 $nombre = $leer('nombre',100);
                 if (!preg_match('/^[A-Z0-9_]{1,25}$/D',$codigo)) throw new InvalidArgumentException('Código de presentación inválido.');
                 $num = $this->idCosteo($data,'factor_numerador');
@@ -11111,6 +11655,118 @@ private function listasProducto(string $corp): array {
     return $listas;
 }
 
+private function perfilesCategorias(): array {
+    return [
+        "NORMAL" => ["nombre"=>"Unidad libre", "unidad"=>null, "presentaciones"=>[]],
+        "PETREO" => ["nombre"=>"Pétreos", "unidad"=>"M3", "presentaciones"=>[
+            "Bote", "Metro cúbico", "Volteo 2 m³", "Volteo 3 m³",
+            "Volteo 4 m³", "Volteo 5 m³", "Volteo 6 m³", "Volteo 7 m³",
+            "Torton 14 m³", "Góndola 30 m³"
+        ]],
+        "MAMPOSTERIA" => ["nombre"=>"Mampostería", "unidad"=>"PZA", "presentaciones"=>["Pieza","Millar"]],
+        "CEMENTO" => ["nombre"=>"Cemento y acabados", "unidad"=>"KG", "presentaciones"=>["Kilogramo","Bulto","Tonelada"]],
+        "VARILLA" => ["nombre"=>"Varillas", "unidad"=>"PZA", "presentaciones"=>["Pieza","Tonelada"]],
+        "ALAMBRE" => ["nombre"=>"Alambre y alambrón", "unidad"=>"KG", "presentaciones"=>["Kilogramo","Bobina"]]
+    ];
+}
+
+private function categoriasProducto(string $corp, bool $soloActivas = true): array {
+    $filtro = $soloActivas ? " AND activo = 1" : "";
+
+    return $this->filasCosteo(
+        "SELECT id, nombre, descripcion, perfil_presentacion, activo, fecha_alta
+         FROM categorias
+         WHERE corp_id = ? AND tipo = 1 AND eliminado = 0 $filtro
+         ORDER BY nombre",
+        [$corp]
+    );
+}
+
+public function getCategoriasProductos(): array {
+    $json = [];
+
+    $json = $this->operacionProducto(function(string $corp): array {
+        return [
+            "categorias"=>$this->categoriasProducto($corp, false),
+            "perfiles"=>$this->perfilesCategorias()
+        ];
+    }, "Categorías consultadas correctamente.");
+
+    return $json;
+}
+
+public function guardarCategoriaProducto(array $data = []): array {
+    $json = [];
+
+    $json = $this->operacionProducto(function(string $corp) use ($data): array {
+        $id = $this->enteroProducto($data["id"] ?? 0, "id");
+        $nombre = $this->textoProducto($data, "nombre", 120, true);
+        $descripcion = $this->textoProducto($data, "descripcion", 5000);
+        $perfil = $this->textoProducto($data, "perfil_presentacion", 25, true);
+        $activo = $this->enteroProducto($data["activo"] ?? 1, "activo", 0, 1);
+
+        if (!isset($this->perfilesCategorias()[$perfil])) {
+            throw new InvalidArgumentException("Selecciona un perfil válido.");
+        }
+
+        $duplicado = $this->filaCosteo(
+            "SELECT id FROM categorias
+             WHERE corp_id=? AND tipo=1 AND nombre=? AND eliminado=0 AND id<>?
+             LIMIT 1", [$corp,$nombre,$id]
+        );
+
+        if ($duplicado) {
+            throw new UnexpectedValueException("Ya existe una categoría con ese nombre.");
+        }
+
+        if ($id > 0) {
+            $anterior = $this->filaCosteo(
+                "SELECT * FROM categorias
+                 WHERE corp_id=? AND id=? AND tipo=1 AND eliminado=0 LIMIT 1",
+                [$corp,$id]
+            );
+
+            if (!$anterior) {
+                throw new OutOfBoundsException("La categoría no está disponible.");
+            }
+
+            $enUso = $this->filaCosteo(
+                "SELECT id FROM products
+                 WHERE corp_id=? AND categoria_id=? AND eliminado=0 LIMIT 1",
+                [$corp,$id]
+            );
+
+            if ($enUso && ($perfil !== $anterior["perfil_presentacion"] ||
+                $nombre !== $anterior["nombre"] || !$activo)) {
+                throw new UnexpectedValueException(
+                    "La categoría tiene productos relacionados. Reasígnalos antes de cambiar su nombre, perfil o estado."
+                );
+            }
+
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE categorias SET nombre=?, descripcion=?, perfil_presentacion=?, activo=?
+                 WHERE corp_id=? AND id=? AND tipo=1 AND eliminado=0",
+                "sssisi", [$nombre,$descripcion,$perfil,$activo,$corp,$id]
+            );
+        } else {
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO categorias
+                 (corp_id,tipo,nombre,descripcion,perfil_presentacion,activo,eliminado,fecha_alta)
+                 VALUES (?,1,?,?,?,?,0,NOW())",
+                "ssssi", [$corp,$nombre,$descripcion,$perfil,$activo]
+            );
+
+            $id = (int)$this->conn->insert_id;
+        }
+
+        $stmt->close();
+        return ["id"=>$id];
+
+    }, "Categoría guardada correctamente.");
+
+    return $json;
+}
+
 public function getCatalogosProductos(): array {
 
     $json = [];
@@ -11137,6 +11793,8 @@ public function getCatalogosProductos(): array {
                 "listas" => $this->listasProducto($corp),
 
                 "clasificaciones" => $clasificaciones,
+                "categorias" => $this->categoriasProducto($corp),
+                "perfiles_presentacion" => $this->perfilesCategorias(),
 
                 "tipos_producto" => [
 
@@ -12500,6 +13158,7 @@ public function getProducto(array $data = []): array {
             );
 
             $producto["id"] = (int)$producto["id"];
+            $producto["precio1"] = $producto["public_price"];
 
             $producto["version_catalogo"] =
                 (int)$producto["version_catalogo"];
@@ -12568,6 +13227,13 @@ public function getProducto(array $data = []): array {
                     ]
 
                 );
+
+                $perfil = $this->perfilMaterialCosteo($corp, (int)$material["id"]);
+
+$presentaciones = array_values(array_filter(
+    $presentaciones,
+    fn($p) => $this->presentacionPermitida($perfil, $p["codigo"])
+));
 
             }
 
@@ -13023,6 +13689,10 @@ $intentoCommit = false;
                     $datos
                 );
 
+                if (!array_key_exists("precio1", $datos) && $anterior) {
+                    $d["precio1"] = $anterior["public_price"];
+                }
+
 
                 // VALIDAR TIPO Y MODALIDAD
 
@@ -13135,6 +13805,58 @@ if ($campos["barcode"] !== null && (!$anterior || $campos["barcode"] !== $anteri
                         "classification",
                         255
                     );
+
+                $categoriaId = $this->enteroProducto(
+    $d["categoria_id"] ?? 0, "categoria_id"
+);
+
+if ($tipo === "PRODUCTO" && !$categoriaId &&
+    (!$anterior || array_key_exists("categoria_id", $datos))) {
+    throw new InvalidArgumentException("Selecciona la categoría del producto.");
+}
+
+if ($categoriaId > 0) {
+    $categoria = $this->filaCosteo(
+        "SELECT id,nombre,perfil_presentacion FROM categorias
+         WHERE corp_id=? AND id=? AND tipo=1 AND activo=1 AND eliminado=0
+         LIMIT 1",
+        [$corp,$categoriaId]
+    );
+
+    if (!$categoria) {
+        throw new InvalidArgumentException("La categoría seleccionada no está disponible.");
+    }
+
+    $perfil = $this->perfilesCategorias()[$categoria["perfil_presentacion"]];
+
+    if ($tipo === "PRODUCTO" && $perfil["unidad"] !== null) {
+        if ($modo !== "ESPECIAL" || $campos["unit"] !== $perfil["unidad"]) {
+            throw new InvalidArgumentException(
+                "Esta categoría requiere material especial con unidad base ".$perfil["unidad"]."."
+            );
+        }
+    }
+
+    if ($anterior && !empty($anterior["categoria_id"]) &&
+        (int)$anterior["categoria_id"] !== $categoriaId) {
+        $materialRelacionado = $this->filaCosteo(
+            "SELECT id FROM materiales_costeo
+             WHERE corp_id=? AND producto_id=? AND eliminado=0 LIMIT 1",
+            [$corp,$id]
+        );
+
+        if ($materialRelacionado) {
+            throw new UnexpectedValueException(
+                "Revisa las presentaciones del material antes de cambiar su categoría."
+            );
+        }
+    }
+
+    $campos["categoria_id"] = $categoriaId;
+    $campos["classification"] = $categoria["nombre"];
+} else {
+    $campos["categoria_id"] = null;
+}
 
                 $campos["presentation"] =
                     $this->textoProducto(

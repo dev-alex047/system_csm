@@ -57,6 +57,14 @@ switch ($action) {
     case "getCatalogosProductos":
         $response = $consultas->getCatalogosProductos();
         break;
+
+    case "getCategoriasProductos":
+        $response = $consultas->getCategoriasProductos();
+        break;
+
+    case "guardarCategoriaProducto":
+        $response = $consultas->guardarCategoriaProducto($_POST);
+        break;
         
     case "getProductos":
         $response = $consultas->getProductos($_POST);

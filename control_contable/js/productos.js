@@ -1334,6 +1334,7 @@ async function renderFormularioProducto(id = 0) {
         cargarCatalogosProductosFormulario();
 
         cargarProductoFormulario();
+        aplicarCategoriaProducto(false);
 
         actualizarInterfazProductos();
 
@@ -1670,16 +1671,18 @@ function pintarFormularioProducto() {
 
 </div>
 
-                            ${campoProducto(
-                                "classification",
-                                "Clasificación",
-                                "text",
-                                "col-md-6",
-                                'list="prodClasificaciones" maxlength="255" autocomplete="off" placeholder="Selecciona o escribe"'
-                            )}
+                            ${selectProducto("categoria_id", "Categoría del producto *", "col-md-6")}
 
-                            <datalist id="prodClasificaciones">
-                            </datalist>
+<input type="hidden" name="classification" id="prod_classification">
+
+<div class="col-12 d-none" id="prodPresentacionesCategoria">
+    <div class="border rounded-3 p-3 bg-light">
+        <strong class="small text-success">
+            <i class="bi bi-layers me-1"></i>Presentaciones disponibles
+        </strong>
+        <div id="prodPresentacionesPermitidas" class="d-flex flex-wrap gap-2 mt-2"></div>
+    </div>
+</div>
 
                             ${campoProducto(
                                 "brand",
@@ -2354,21 +2357,12 @@ function cargarCatalogosProductosFormulario() {
 
     // CLASIFICACIONES
 
-    const $clasificaciones = $("#prodClasificaciones").empty();
+    const $categorias = $("#prod_categoria_id").empty();
+$categorias.append(new Option("Selecciona una categoría", ""));
 
-    (c.clasificaciones || []).forEach(function(registro) {
-
-        $clasificaciones.append(
-
-            $("<option>", {
-
-                value: registro.nombre
-
-            })
-
-        );
-
-    });
+(c.categorias || []).forEach(registro => {
+    $categorias.append(new Option(registro.nombre, registro.id));
+});
 
 
     // IMPUESTOS
@@ -3050,6 +3044,14 @@ function obtenerDatosFormularioProducto() {
 
         });
 
+    if (!datos.categoria_id) {
+    if (datos.id > 0 && !p.producto?.categoria_id) {
+        delete datos.categoria_id;
+    } else {
+        datos.categoria_id = 0;
+    }
+}
+
     return datos;
 
 }
@@ -3622,11 +3624,20 @@ function pintarConfiguracionMaterial() {
 
     });
 
+    $acciones.append(
+    boton(
+        "btnCalcularAdquisicion",
+        "Calcular costo y precios",
+        "bi bi-calculator",
+        "btn-success"
+    )
+);
+
     if (!p.material) {
 
         aviso(
 
-            "Este producto todavía no tiene una configuración de material disponible."
+            "Calcula el costo de adquisición para configurar automáticamente el material, sus presentaciones y precios de venta."
 
         );
 
@@ -3788,29 +3799,17 @@ function pintarConfiguracionMaterial() {
 
         }
 
-        const gruposAutomaticos = [
+        const categoria = (p.catalogos?.categorias || []).find(c =>
+    Number(c.id) === Number(p.producto.categoria_id)
+);
 
-            "PETREO",
+const perfil = categoria?.perfil_presentacion;
 
-            "CEMENTO",
+const perfilesAutomaticos = [
+    "PETREO","MAMPOSTERIA","CEMENTO","VARILLA","ALAMBRE"
+];
 
-            "BLOCK",
-
-            "BLOCK_PESADO",
-
-            "TABIQUE_LIGERO",
-
-            "LADRILLO"
-
-        ];
-
-        if (
-
-            disponible &&
-
-            gruposAutomaticos.includes(material.grupo_flete)
-
-        ) {
+if (disponible && perfilesAutomaticos.includes(perfil)) {
 
             $acciones.append(
 
@@ -4170,7 +4169,14 @@ async function generarPresentacionesProducto() {
 
     };
 
-    if (p.material.grupo_flete === "CEMENTO") {
+   const categoria = (p.catalogos?.categorias || []).find(c =>
+    Number(c.id) === Number(p.producto.categoria_id)
+);
+
+const perfil = categoria?.perfil_presentacion ||
+    (p.material.grupo_flete === "CEMENTO" ? "CEMENTO" : "NORMAL");
+
+if (perfil === "CEMENTO") {
 
         const r = await alertaProductos({
 
@@ -4222,9 +4228,32 @@ async function generarPresentacionesProducto() {
 
         if (!r.isConfirmed) return;
 
-        datos.kg_bulto = Number(r.value);
+       datos.kg_bulto = Number(r.value);
 
-    } else {
+} else if (perfil === "ALAMBRE") {
+    const r = await alertaProductos({
+        title: "Peso de la bobina",
+        text: "Indica cuántos kilogramos contiene una bobina.",
+        input: "number",
+        inputAttributes: {min:"0.0001",max:"10000",step:"0.0001"},
+        showCancelButton: true,
+        confirmButtonText: "Generar presentaciones",
+        cancelButtonText: "Cancelar",
+        inputValidator: v => !Number.isFinite(Number(v)) || Number(v) <= 0
+            || Number(v) > 10000 ? "Indica un peso válido." : undefined
+    });
+
+    if (!r.isConfirmed) return;
+    datos.kg_bobina = String(r.value);
+
+} else if (perfil === "VARILLA" && !(Number(p.material.peso_unitario_kg) > 0)) {
+    return alertaProductos({
+        icon: "warning",
+        title: "Falta el peso de la varilla",
+        text: "Configura el peso en kilogramos de una pieza para calcular su equivalencia por tonelada."
+    });
+
+} else {
 
         const r = await alertaProductos({
 
@@ -4925,6 +4954,20 @@ async function consultarBarcodeProducto() {
 
 
         // NO ENCONTRADO, LÍMITE O CÓDIGO INTERNO
+        if (resultado.estado === "NO_ENCONTRADO") {
+
+    estadoBarcodeProducto(
+
+        "Código capturado correctamente. " +
+        "Completa manualmente la información del producto.",
+
+        "info"
+
+    );
+
+    return;
+
+}
 
         if ([
     "NO_ENCONTRADO",
@@ -5450,6 +5493,8 @@ function bindProductos() {
 
     // SELECCIONAR FOTOGRAFÍA DESDE LA GALERÍA
 
+    $doc.on("click", "#btnCalcularAdquisicion", calcularAdquisicionProducto);
+
 $doc.on(
     "click",
     "#btnSeleccionarImagenProducto",
@@ -5898,6 +5943,7 @@ $doc.on(
             if ($campo.val() === tipo) return;
 
             $campo.val(tipo);
+            aplicarCategoriaProducto(true);
 
             cancelarConsultaBarcodeProducto();
 
@@ -5942,9 +5988,15 @@ estadoBarcodeProducto("");
 
         "#formProducto [name]",
 
+        
+
         function() {
 
             if (p.guardando) return;
+            
+            if (this.name === "categoria_id" || this.name === "tipo_producto") {
+                aplicarCategoriaProducto(true);
+            }
 
             actualizarInterfazProductos();
 
@@ -6187,4 +6239,478 @@ estadoBarcodeProducto("");
 
     });
 
+}
+
+function renderAdminCategorias() {
+    if (!window.CSM_ES_ADMIN || $("#modalCategorias").length) return;
+
+    $("body").append(`
+        <div class="modal fade" id="modalCategorias" tabindex="-1" aria-labelledby="catTitulo">
+            <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h2 class="modal-title h5 fw-bold" id="catTitulo">
+                            <i class="bi bi-tags me-2 text-success"></i>Categorías de productos
+                        </h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                    </div>
+                    <div class="modal-body">
+                        <section class="nota-bloque">
+                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                                <input id="catBuscar" class="form-control" style="max-width:320px"
+                                       placeholder="Buscar categoría..." aria-label="Buscar categoría">
+                                <button type="button" id="catNueva" class="btn btn-success">
+                                    <i class="bi bi-plus-lg me-1"></i>Nueva categoría
+                                </button>
+                            </div>
+                            <form id="catFormulario" class="border rounded-3 p-3 mb-3 d-none">
+                                <input type="hidden" name="id" value="0">
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label">Nombre *</label>
+                                        <input name="nombre" class="form-control" maxlength="120" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Tipo de presentaciones *</label>
+                                        <select name="perfil_presentacion" class="form-select" required></select>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">Descripción</label>
+                                        <textarea name="descripcion" class="form-control" rows="2" maxlength="5000"></textarea>
+                                    </div>
+                                    <div class="col-12">
+                                        <div id="catPresentaciones" class="small text-success"></div>
+                                        <div class="form-check form-switch mt-3">
+                                            <input type="checkbox" class="form-check-input" id="catActivo" checked>
+                                            <label for="catActivo" class="form-check-label">Categoría activa</label>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="d-flex justify-content-end gap-2 mt-3">
+                                    <button type="button" id="catCancelar" class="btn btn-outline-secondary">Cancelar</button>
+                                    <button type="submit" class="btn btn-success">Guardar categoría</button>
+                                </div>
+                            </form>
+                            <div id="catEstado" class="small text-secondary mb-3" role="status"></div>
+                            <div id="catListado" class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3"></div>
+                        </section>
+                    </div>
+                </div>
+            </div>
+        </div>
+    `);
+
+    const $modal = $("#modalCategorias");
+    const $form = $("#catFormulario");
+    const modal = bootstrap.Modal.getOrCreateInstance($modal[0]);
+    let registros = [], perfiles = {}, guardando = false;
+
+    function dibujar() {
+        const buscar = $("#catBuscar").val().trim().toLocaleLowerCase("es-MX");
+        const $lista = $("#catListado").empty();
+
+        registros.filter(c =>
+            (c.nombre+" "+(c.descripcion || "")).toLocaleLowerCase("es-MX").includes(buscar)
+        ).forEach(c => {
+            const $card = $("<div>", {class:"border rounded-4 p-3 h-100 bg-white"});
+            const $cabecera = $("<div>", {class:"d-flex justify-content-between align-items-start gap-2"});
+
+            $cabecera.append(
+                $("<strong>").text(c.nombre),
+                $("<button>", {
+                    type:"button", class:"btn btn-sm btn-outline-success",
+                    "data-cat-id":c.id, "aria-label":"Editar "+c.nombre
+                }).append($("<i>", {class:"bi bi-pencil"}))
+            );
+
+            $card.append(
+                $cabecera,
+                $("<div>", {class:"small text-secondary mt-2"}).text(c.descripcion || "Sin descripción"),
+                $("<div>", {class:"small text-success mt-2"}).text(perfiles[c.perfil_presentacion]?.nombre || "Unidad libre"),
+                $("<div>", {class:"small mt-2"}).text(Number(c.activo) === 1 ? "Activa" : "Inactiva")
+            );
+
+            $lista.append($("<div>", {class:"col"}).append($card));
+        });
+
+        $("#catEstado").text($lista.children().length+" categorías");
+    }
+
+    function cargar() {
+        $("#catEstado").text("Consultando categorías...");
+
+        return apiProductos("getCategoriasProductos").done(r => {
+            if (r.status !== "ok") return $("#catEstado").text(r.answer);
+
+            registros = r.results.categorias || [];
+            perfiles = r.results.perfiles || {};
+
+            const $select = $form.find('[name="perfil_presentacion"]').empty();
+            Object.entries(perfiles).forEach(([id,p]) => $select.append(new Option(p.nombre,id)));
+
+            dibujar();
+        }).fail(xhr => $("#catEstado").text(errorApiProductos(xhr)));
+    }
+
+    function editar(c = {}) {
+        $form[0].reset();
+        $form.find('[name="id"]').val(c.id || 0);
+        $form.find('[name="nombre"]').val(c.nombre || "");
+        $form.find('[name="descripcion"]').val(c.descripcion || "");
+        $form.find('[name="perfil_presentacion"]').val(c.perfil_presentacion || "NORMAL").trigger("change");
+        $("#catActivo").prop("checked", c.id ? Number(c.activo) === 1 : true);
+        $form.removeClass("d-none");
+        $form.find('[name="nombre"]').trigger("focus");
+    }
+
+    $modal.on("input", "#catBuscar", dibujar);
+    $modal.on("click", "#catNueva", () => editar());
+    $modal.on("click", "#catCancelar", () => $form.addClass("d-none"));
+    $modal.on("click", "[data-cat-id]", function() {
+        const c = registros.find(r => Number(r.id) === Number(this.dataset.catId));
+        if (c) editar(c);
+    });
+
+    $modal.on("change", '[name="perfil_presentacion"]', function() {
+        const p = perfiles[this.value];
+        $("#catPresentaciones").text(
+            p?.presentaciones?.length
+                ? "Presentaciones disponibles: "+p.presentaciones.join(", ")
+                : "Unidad de medida configurable."
+        );
+    });
+
+    $form.on("submit", function(e) {
+        e.preventDefault();
+        if (guardando || !this.reportValidity()) return;
+
+        const datos = Object.fromEntries(new FormData(this));
+        datos.activo = $("#catActivo").is(":checked") ? 1 : 0;
+
+        guardando = true;
+        $modal.find("button, input, select, textarea").prop("disabled",true);
+
+        apiProductos("guardarCategoriaProducto", datos).done(r => {
+            if (r.status !== "ok") return $("#catEstado").text(r.answer);
+            $form.addClass("d-none");
+            cargar();
+        }).fail(xhr => {
+            $("#catEstado").text(errorApiProductos(xhr));
+        }).always(() => {
+            guardando = false;
+            $modal.find("button, input, select, textarea").prop("disabled",false);
+        });
+    });
+
+    $modal.on("hide.bs.modal", e => {
+        if (guardando) e.preventDefault();
+    });
+
+    $modal.one("hidden.bs.modal", function() {
+        modal.dispose();
+        $modal.remove();
+    });
+
+    modal.show();
+    cargar();
+}
+
+function aplicarCategoriaProducto(cambio = false) {
+    const p = estadoProductos;
+    const $form = $("#formProducto");
+    const $unidad = $("#prod_unit");
+
+    if (!$form.length) return;
+
+    const categoria = (p.catalogos?.categorias || []).find(c =>
+        String(c.id) === String($("#prod_categoria_id").val())
+    );
+
+    const perfil = p.catalogos?.perfiles_presentacion?.[categoria?.perfil_presentacion];
+    const servicio = $form.find('[name="tipo_producto"]').val() === "SERVICIO";
+    const especial = Boolean(perfil?.unidad) && !servicio;
+
+    const anterior = $unidad.val();
+    $unidad.empty().append(new Option("Selecciona una unidad", ""));
+
+    Object.entries(p.catalogos?.unidades || {}).forEach(([grupo, unidades]) => {
+        const $grupo = $("<optgroup>", {label:grupo});
+
+        Object.entries(unidades).forEach(([codigo,nombre]) => {
+            if (!especial || codigo === perfil.unidad) {
+                $grupo.append(new Option(nombre+" ("+codigo+")", codigo));
+            }
+        });
+
+        if ($grupo.children().length) $unidad.append($grupo);
+    });
+
+    if (especial && cambio) {
+    $unidad.val(perfil.unidad);
+    $form.find('[name="modo_precio"][value="ESPECIAL"]').prop("checked", true);
+} else {
+    if (cambio && categoria && !especial) {
+        $form.find('[name="modo_precio"][value="NORMAL"]').prop("checked", true);
+    }
+
+    const existe = $unidad.find("option").toArray().some(o => o.value === anterior);
+
+    if (anterior && !existe && !cambio) {
+        $unidad.append(new Option(anterior + " (revisar unidad)", anterior));
+    }
+
+    $unidad.val(especial && cambio ? perfil.unidad : (anterior || ""));
+}
+
+    $("#prod_categoria_id").prop("required", !servicio);
+
+    if (categoria) {
+        $("#prod_classification").val(categoria.nombre);
+    } else if (cambio) {
+        $("#prod_classification").val("");
+    }
+
+    $("#prodPresentacionesCategoria").toggleClass("d-none", !especial);
+
+    const $presentaciones = $("#prodPresentacionesPermitidas").empty();
+
+    if (especial) {
+        perfil.presentaciones.forEach(nombre => {
+            $presentaciones.append(
+                $("<span>", {class:"border rounded-pill px-3 py-1 small text-success"}).text(nombre)
+            );
+        });
+    }
+}
+
+async function calcularAdquisicionProducto() {
+    const p = estadoProductos;
+
+    if (!p.producto || p.guardando || p.modificado || p.resultadoIncierto) return;
+
+    const peticion = p.peticion;
+    const producto = p.producto;
+
+    const categoria = (p.catalogos?.categorias || []).find(c =>
+        Number(c.id) === Number(producto.categoria_id)
+    );
+
+    const perfil = categoria?.perfil_presentacion;
+
+    if (!perfil || perfil === "NORMAL" || producto.modo_precio !== "ESPECIAL") {
+        return alertaProductos({
+            icon: "warning",
+            title: "Configura la categoría",
+            text: "El producto debe pertenecer a una categoría de material especial."
+        });
+    }
+
+    if (p.material && Number(p.material.activo) !== 1) {
+        return alertaProductos({
+            icon: "warning",
+            title: "Material inactivo",
+            text: "Activa el material relacionado antes de actualizar sus precios."
+        });
+    }
+
+    const generar = !(p.presentaciones || []).some(r =>
+    Number(r.activo) === 1 &&
+    Number(r.permite_venta) === 1 &&
+    r.codigo === producto.unit &&
+    Number(r.factor_numerador) === 1 &&
+    Number(r.factor_denominador) === 1 &&
+    Number(r.factor_comercial) === 1
+);
+
+    const campos = [
+        ["precio_compra","Precio de compra por unidad ($)",""],
+        ["cantidad_compra","Cantidad comprada",""],
+        ["factor_compra","Unidades base por unidad comprada","1"],
+        ["precio_combustible","Precio del combustible por litro ($)","0"],
+        ["litros","Litros cargados","0"],
+        ["casetas","Total de casetas ($)","0"],
+        ["gastos_operador","Otros gastos del operador ($)","0"],
+        ["sueldo","Sueldo del operador ($)","0"],
+        ["flete_base","Precio del flete antes de gastos ($)","0"],
+        ["utilidad_publico","Incremento público (%)","5"],
+        ["utilidad_mayorista","Incremento mayorista (%)","2.5"]
+    ];
+
+    // CAMPOS ADICIONALES SEGÚN LA CATEGORÍA
+    if (generar && perfil === "CEMENTO") {
+        campos.push(["kg_bulto","Kilogramos por bulto",""]);
+    }
+
+    if (generar && perfil === "ALAMBRE") {
+        campos.push(["kg_bobina","Kilogramos por bobina",""]);
+    }
+
+    if (generar && perfil === "VARILLA" &&
+        !(Number(p.material?.peso_unitario_kg) > 0)) {
+        campos.push(["peso_unitario_kg","Kilogramos por varilla",""]);
+    }
+
+    const decimales4 = ["factor_compra","kg_bobina","peso_unitario_kg"];
+    const requiereGrupo = !p.material && perfil === "MAMPOSTERIA";
+
+    const r = await alertaProductos({
+        titleText: "Costeo de " + producto.name,
+        width: 820,
+        html: `
+            <form id="formAdquisicionProducto" class="text-start">
+
+                <div class="alert alert-light border small">
+                    Unidad base: <strong id="adqUnidadBase"></strong>.
+                    Si compras por esa misma unidad, utiliza equivalencia 1.
+                </div>
+
+                <div class="row g-3">
+
+                    ${requiereGrupo ? `
+                        <div class="col-12">
+                            <label class="form-label fw-semibold">Tipo de mampostería *</label>
+                            <select name="grupo_flete" class="form-select" required>
+                                <option value="">Selecciona una opción</option>
+                                <option value="BLOCK">Block ligero</option>
+                                <option value="BLOCK_PESADO">Block pesado</option>
+                                <option value="TABIQUE_LIGERO">Tabique ligero</option>
+                                <option value="LADRILLO">Ladrillo</option>
+                            </select>
+                        </div>
+                    ` : ""}
+
+                    ${campos.map(([id,nombre,valor]) => `
+                        <div class="col-sm-6">
+                            <label for="adq_${id}" class="form-label small fw-semibold">
+                                ${nombre}
+                            </label>
+                            <input type="number" id="adq_${id}" name="${id}"
+                                value="${valor}"
+                                min="${id === "kg_bulto" ? "1" : decimales4.includes(id) ? "0.0001" : "0"}"
+                                step="${id === "kg_bulto" ? "1" : decimales4.includes(id) ? "0.0001" : "0.01"}"
+                                max="${id.startsWith("utilidad_") ? "200" : id === "kg_bulto" ? "1000" : decimales4.includes(id) ? "10000" : "1000000"}"
+                                class="form-control" required>
+                        </div>
+                    `).join("")}
+
+                </div>
+
+                <div class="border rounded-4 p-3 mt-4 bg-light">
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Material</span>
+                        <strong id="adqMaterial">$0.00</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Transporte y gastos</span>
+                        <strong id="adqFlete">$0.00</strong>
+                    </div>
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Inversión total</span>
+                        <strong id="adqTotal">$0.00</strong>
+                    </div>
+
+                    <hr>
+
+                    <div class="row g-2 text-center">
+                        <div class="col-12 col-sm-4">
+                            <small>Costo por unidad base</small>
+                            <h5 id="adqCosto" class="fw-bold mt-2">—</h5>
+                        </div>
+                        <div class="col-6 col-sm-4">
+                            <small>Público general</small>
+                            <h5 id="adqPublico" class="text-success fw-bold mt-2">—</h5>
+                        </div>
+                        <div class="col-6 col-sm-4">
+                            <small>Mayorista</small>
+                            <h5 id="adqMayorista" class="text-success fw-bold mt-2">—</h5>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="alert alert-light border small mt-3 mb-0">
+                    <i class="bi bi-info-circle me-1"></i>
+                    Se actualizarán los costos y precios de patio para público
+                    general y mayoristas, incluyendo los precios manuales
+                    anteriores de esas listas. Se conservarán el historial,
+                    las tarifas de entrega y los precios específicos por destino.
+                </div>
+
+            </form>
+        `,
+        showCancelButton: true,
+        confirmButtonText: "Publicar costos y precios",
+        cancelButtonText: "Cancelar",
+        focusConfirm: false,
+        allowOutsideClick: false,
+
+        didOpen: function() {
+            $("#adqUnidadBase").text(producto.unit);
+
+            const $form = $("#formAdquisicionProducto");
+
+            $form.on("submit", e => e.preventDefault());
+
+            $form.on("input", function() {
+                const v = nombre => Number($("#adq_" + nombre).val()) || 0;
+                const redondear = valor => Math.round((valor + Number.EPSILON)*100)/100;
+
+                const material = redondear(v("precio_compra") * v("cantidad_compra"));
+
+                const combustible = redondear(v("precio_combustible") * v("litros"));
+
+                const flete = combustible + v("casetas") + v("gastos_operador") +
+                    v("sueldo") + v("flete_base");
+
+                const total = material + flete;
+                const cantidad = v("cantidad_compra") * v("factor_compra");
+                const costo = cantidad > 0 ? total/cantidad : 0;
+
+                $("#adqMaterial").text(precioProductos(material));
+                $("#adqFlete").text(precioProductos(flete));
+                $("#adqTotal").text(precioProductos(total));
+
+                $("#adqCosto").text(cantidad > 0
+                    ? precioProductos(costo) : "—");
+
+                $("#adqPublico").text(cantidad > 0
+                    ? precioProductos(redondear(costo*(1+v("utilidad_publico")/100))) : "—");
+
+                $("#adqMayorista").text(cantidad > 0
+                    ? precioProductos(redondear(costo*(1+v("utilidad_mayorista")/100))) : "—");
+            }).trigger("input");
+        },
+
+        preConfirm: function() {
+            const form = document.getElementById("formAdquisicionProducto");
+
+            if (!form.reportValidity()) return false;
+
+            const datos = Object.fromEntries(new FormData(form));
+
+            if (!(Number(datos.precio_compra) > 0) ||
+                !(Number(datos.cantidad_compra) > 0) ||
+                !(Number(datos.factor_compra) > 0)) {
+
+                Swal.showValidationMessage(
+                    "Indica un precio, cantidad comprada y equivalencia válidos."
+                );
+
+                return false;
+            }
+
+            return {
+                ...datos,
+                producto_id: producto.id,
+                version_catalogo: producto.version_catalogo
+            };
+        }
+    });
+
+    if (!r.isConfirmed || !vistaProductosValida(peticion,"formulario") ||
+        p.guardando || p.modificado || p.resultadoIncierto) return;
+
+    await guardarOperacionMaterialProducto("operarCosteoComercial", {
+        operacion: "publicar_adquisicion",
+        datos: JSON.stringify(r.value)
+    });
 }
