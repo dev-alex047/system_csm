@@ -31,21 +31,63 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
 .encabezado-icono{width:52px;height:52px;border-radius:15px;background:var(--verde-claro);color:var(--verde);font-size:23px;display:grid;place-items:center;flex-shrink:0}
 .estado-vacio{text-align:center;padding:65px 15px}
 .estado-vacio>i{font-size:40px;color:#9ab6a5}
+
 @media(max-width:767px){
 .sistema{padding:10px}
 .barra-superior{height:63px;padding:0 10px;grid-template-columns:42px minmax(0,1fr) 42px;gap:6px;border-radius:14px}
 .btn-icono{width:39px;height:39px;font-size:18px}
 .marca-sistema{font-size:14px}
 .vista-inicio{min-height:calc(100vh - 100px);padding:35px 0}
-.grid-modulos{gap:12px}
-.tarjeta-modulo{min-height:165px;padding:18px 10px;border-radius:16px;gap:8px}
+
+.grid-modulos{
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:12px;
+    align-items:stretch;
+}
+
+.tarjeta-modulo{
+    width:100%;
+    min-height:165px;
+    padding:18px 10px;
+    border-radius:16px;
+    gap:8px;
+}
+
 .modulo-icono{width:48px;height:48px;font-size:22px;border-radius:13px}
-.tarjeta-modulo strong{font-size:15px}
-.tarjeta-modulo small{font-size:11px}
+.tarjeta-modulo strong{font-size:15px;line-height:1.2}
+.tarjeta-modulo small{font-size:11px;line-height:1.35}
 .tab-modulo{padding:10px;font-size:11px}
 .encabezado-modulo,.contenido-modulo{padding:18px}
 }
-@media(max-width:390px){.grid-modulos{grid-template-columns:1fr}.tarjeta-modulo{min-height:145px}}
+
+@media(max-width:390px){
+    .grid-modulos{
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:10px;
+    }
+
+    .tarjeta-modulo{
+        min-height:145px;
+        padding:14px 8px;
+    }
+
+    .modulo-icono{
+        width:42px;
+        height:42px;
+        font-size:20px;
+        border-radius:12px;
+    }
+
+    .tarjeta-modulo strong{
+        font-size:14px;
+        line-height:1.15;
+    }
+
+    .tarjeta-modulo small{
+        font-size:10px;
+        line-height:1.25;
+    }
+}
 
 
 

@@ -472,13 +472,15 @@ const productosDetectados = new Set();
        aria-live="polite">
 </small>
 
-                    <div class="csm-escaner-estado"
-                         role="status"
-                         aria-live="polite">
+<p class="csm-escaner-instruccion"></p>
 
-                        Iniciando cámara...
+<div class="csm-escaner-estado"
+     role="status"
+     aria-live="polite">
 
-                    </div>
+    Iniciando cámara...
+
+</div>
 
                     ${configuracion.continuo ? `
 
@@ -568,9 +570,13 @@ cancelButtonColor: configuracion.continuo
                     ".csm-escaner-estado"
                 );
 
-                elemento.querySelector(
-                    ".csm-escaner-instruccion"
-                ).textContent = configuracion.descripcion;
+                const instruccion = elemento.querySelector(
+    ".csm-escaner-instruccion"
+);
+
+if (instruccion) {
+    instruccion.textContent = configuracion.descripcion;
+}
 
                 try {
 
