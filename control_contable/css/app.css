@@ -1460,3 +1460,43 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     align-items: center;
     justify-content: center;
 }
+
+/* CONFIGURACIÓN RÁPIDA DE FLETES */
+
+.venta-flete-modal .form-label {
+    font-size: .85rem;
+    font-weight: 600;
+    color: #344c3e;
+}
+
+.venta-flete-contexto {
+    padding: 14px 16px;
+    background: #edf5ef;
+    border: 1px solid #dce8df;
+    border-radius: 12px;
+    color: #086b47;
+}
+
+.venta-flete-contexto small {
+    color: #617a6b;
+    font-size: .78rem;
+}
+
+.venta-flete-modal .form-control,
+.venta-flete-modal .form-select {
+    min-height: 44px;
+    border-color: #dce6df;
+    border-radius: 9px;
+}
+
+.js-configurar-flete-venta {
+    font-size: .75rem;
+    font-weight: 600;
+    text-decoration: none;
+    white-space: normal;
+    text-align: left;
+}
+
+.js-configurar-flete-venta:hover {
+    text-decoration: underline;
+}

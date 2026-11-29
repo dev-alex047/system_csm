@@ -5372,7 +5372,12 @@ if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; 
     $flete = 0; $tarifa = null; $viajes = null; $avisos = [];
     if ($destino && !$directo) {
         $tarifa = $this->filaCosteo("SELECT * FROM destinos_tarifas_costeo WHERE corp_id=? AND destino_id=? AND grupo_flete=? AND presentacion IN (?, 'TODAS') AND activo=1 AND eliminado=0 AND fecha_vigencia<=NOW() ORDER BY (presentacion=?) DESC,fecha_vigencia DESC,id DESC LIMIT 1",[$corp,$destino,$p['grupo_flete'],$p['codigo'],$p['codigo']]);
-        if (!$tarifa) throw new InvalidArgumentException('No hay tarifa de entrega configurada para esta comunidad y material.');
+        if (!$tarifa) {
+    throw new InvalidArgumentException(
+        "No hay tarifa de entrega configurada para esta comunidad y material.",
+        4601
+    );
+}
 
         if ($tarifa["unidad_cobro"] === "VIAJE" && !$vehiculo) {
     $cargaCompleta =
@@ -5542,6 +5547,7 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
             $r["unidad"] = $p["codigo"];
             $r["cantidad_entera"] = (int)$p["cantidad_entera"];
             $r["material_id"] = (int)$m["id"];
+            $r["grupo_flete"] = $m["grupo_flete"];
 
             if (!$ctx["lista_costeo_id"]) {
                 throw new InvalidArgumentException(
@@ -5623,6 +5629,8 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
 
     } catch (InvalidArgumentException $e) {
         $r["error"] = $e->getMessage();
+        $r["error_clave"] = $e->getCode() === 4601
+        ? "FLETE_NO_CONFIGURADO" : "ARTICULO_INVALIDO";
     }
 
     return $r;
@@ -10667,6 +10675,8 @@ private function operacionProducto(
 
     $json = [];
 
+    $debugAutorizado = false;
+
     try {
 
         if (!$this->conn) {
@@ -10678,6 +10688,7 @@ private function operacionProducto(
         $corp = $this->corpClientes();
 
         $this->exigirAdminClientes();
+        $debugAutorizado = true;
 
         $json["results"] = $operacion($corp);
         $json["status"] = "ok";
@@ -10728,9 +10739,28 @@ private function operacionProducto(
         } else {
 
             $json["status"] = "error";
-            $json["answer"] =
-                "No fue posible completar la operación.";
-            $json["code"] = 500;
+$json["answer"] = "No fue posible completar la operación.";
+$json["code"] = 500;
+
+// DIAGNÓSTICO TEMPORAL PARA ADMINISTRADORES
+
+if (
+    $debugAutorizado &&
+    defined("DEBUG_PRODUCTOS") &&
+    DEBUG_PRODUCTOS === true
+) {
+
+    $json["answer"] = $e->getMessage();
+
+    $json["diagnostico"] = [
+        "error" => $e->getMessage(),
+        "tipo" => get_class($e),
+        "archivo" => basename($e->getFile()),
+        "linea" => $e->getLine(),
+        "codigo" => $e->getCode()
+    ];
+
+}
 
         }
 
@@ -11708,37 +11738,62 @@ private function guardarImagenProducto(string $imagen): string {
 
     $jpeg = $this->prepararImagenProducto($contenido);
 
-    $directorio = dirname(__DIR__) . "/uploads/productos";
+   // DIRECTORIO COMPARTIDO DE PRODUCTOS
 
-    if (!is_dir($directorio) || !is_writable($directorio)) {
+$directorio = dirname(__DIR__, 2) . "/backend/uploads/products";
 
-        throw new RuntimeException(
-            "La carpeta de imágenes no está disponible."
-        );
+clearstatcache(true, $directorio);
 
-    }
+
+// VALIDAR QUE EXISTA LA CARPETA
+
+if (!is_dir($directorio)) {
+
+    throw new RuntimeException(
+        "No existe el directorio de imágenes: " . $directorio
+    );
+
+}
+
+
+// VALIDAR PERMISOS DE ESCRITURA
+
+if (!is_writable($directorio)) {
+
+    throw new RuntimeException(
+        "PHP no tiene permisos de escritura en: " . $directorio
+    );
+
+}
 
     $nombre = bin2hex(random_bytes(16)) . ".jpg";
 
     $archivo = $directorio . "/" . $nombre;
 
-    $escritos = file_put_contents(
-        $archivo,
-        $jpeg,
-        LOCK_EX
-    );
+    error_clear_last();
 
-    if ($escritos !== strlen($jpeg)) {
+$escritos = @file_put_contents(
+    $archivo,
+    $jpeg,
+    LOCK_EX
+);
 
+if ($escritos !== strlen($jpeg)) {
+
+    $error = error_get_last();
+
+    if (is_file($archivo)) {
         @unlink($archivo);
-
-        throw new RuntimeException(
-            "No fue posible guardar la imagen."
-        );
-
     }
 
-    return "uploads/productos/" . $nombre;
+    throw new RuntimeException(
+        "No fue posible guardar la imagen. " .
+        ($error["message"] ?? "Escritura incompleta del archivo.")
+    );
+
+}
+
+    return "uploads/products/" . $nombre;
 }
 
 private function eliminarImagenProductoSinUso($ruta): void {
@@ -11746,7 +11801,7 @@ private function eliminarImagenProductoSinUso($ruta): void {
     if (
         !is_string($ruta) ||
         !preg_match(
-            '~^uploads/productos/[a-f0-9]{32}\.jpg$~D',
+            '~^uploads/(?:products|productos)/[a-f0-9]{32}\.jpg$~D',
             $ruta
         )
     ) return;
@@ -11766,7 +11821,11 @@ private function eliminarImagenProductoSinUso($ruta): void {
 
         if (!$referencia) {
 
-            $archivo = dirname(__DIR__) . "/" . $ruta;
+            $archivo = strpos($ruta, "uploads/products/") === 0
+
+    ? dirname(__DIR__, 2) . "/backend/" . $ruta
+
+    : dirname(__DIR__) . "/" . $ruta;
 
             if (is_file($archivo)) {
                 @unlink($archivo);

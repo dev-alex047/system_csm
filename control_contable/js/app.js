@@ -610,11 +610,11 @@ function actualizarModoVenta() {
             : "Registra una venta de mostrador sin datos de cliente."
     );
 
-    $("#ventaDatosDescripcion").text(
-        esNota
-            ? "Fecha, cliente y responsable de la operación."
-            : "Fecha en la que se realizó la operación."
-    );
+   $("#ventaDatosDescripcion").text(
+    esNota
+        ? "Fecha y responsable de la operación."
+        : "Fecha en la que se realizó la operación."
+);
 
     $("#ventaAyudaFecha").text(
     esNota
@@ -4816,6 +4816,7 @@ $fila.find('[data-item-campo="cantidad"]')
 
     $presentacion.toggleClass("d-none", !item.especial);
     $fila.find(".js-vehiculo-box").addClass("d-none");
+    $fila.find(".js-configurar-flete-venta").addClass("d-none");
 
     if (!item.product_id) {
         $unidad.prop("disabled", false);
@@ -4884,11 +4885,214 @@ $fila.find('[data-item-campo="cantidad"]')
         .text(mensaje)
         .toggleClass("text-danger", Boolean(r?.error));
 
+        $fila.find(".js-configurar-flete-venta").toggleClass(
+    "d-none",
+    !window.CSM_ES_ADMIN ||
+    venta.tipo !== "nota" ||
+    Number(venta.destino_id) <= 0 ||
+    r?.error_clave !== "FLETE_NO_CONFIGURADO"
+);
+
     $fila.find(".venta-flete-info").text(
         Number(r?.flete) > 0
             ? "Incluye " + monedaMXN(r.flete) + " de flete"
             : r?.precio_destino ? "Precio de entrega" : ""
     );
+}
+
+function configurarFleteDesdeVenta(item) {
+    const venta = state.ventaNota;
+    const r = item.cotizacion;
+
+    if (!window.CSM_ES_ADMIN || venta.tipo !== "nota" ||
+        venta.tipoBloqueado || venta.comercialPendiente ||
+        venta.errorContexto || !r ||
+        r.error_clave !== "FLETE_NO_CONFIGURADO" ||
+        Number(r.destino_id) !== Number(venta.destino_id) ||
+        Number(r.destino_id) <= 0) return;
+
+    const destino = Number(r.destino_id);
+    const grupo = r.grupo_flete;
+    const presentacion = r.unidad;
+    const version = venta.comercialVersion;
+
+    const unidades = {
+        M3: [["M3","Por metro cúbico"]],
+        PZA: [["PZA","Por pieza"],["MILLAR","Por millar"]],
+        KG: [["TON","Por tonelada"]],
+        TON: [["TON","Por tonelada"]]
+    };
+
+    const opciones = [
+        ...(unidades[r.unidad_base] || []),
+        ["ENTREGA","Por entrega del renglón"]
+    ];
+
+    if (grupo === "PETREO" &&
+        /^(VOLTEO_[2-7]|TORTON_14|GONDOLA_30)$/.test(presentacion)) {
+        opciones.push(["VIAJE","Por viaje completo"]);
+    }
+
+    Swal.fire({
+        title: "Configurar flete",
+        html: `
+            <div class="text-start venta-flete-modal">
+                <div class="venta-flete-contexto mb-3">
+                    <strong id="vfDestino"></strong>
+                    <small class="d-block mt-1" id="vfMaterial"></small>
+                </div>
+                <label for="vfAlcance" class="form-label">Aplicar tarifa a</label>
+                <select id="vfAlcance" class="form-select mb-3">
+                    <option value="ESPECIFICA">Esta presentación</option>
+                    <option value="TODAS">Todas las presentaciones del grupo</option>
+                </select>
+                <label for="vfUnidad" class="form-label">Forma de cobro</label>
+                <select id="vfUnidad" class="form-select mb-2"></select>
+                <small id="vfAyuda" class="text-secondary d-block mb-3"></small>
+                <label for="vfImporte" class="form-label">Importe de flete ($)</label>
+                <div class="input-group">
+                    <span class="input-group-text">$</span>
+                    <input id="vfImporte" type="number" class="form-control"
+                           min="0.01" max="1000000" step="0.01"
+                           placeholder="0.00">
+                </div>
+                <div class="form-text mt-3">
+                    La tarifa quedará disponible para futuras ventas
+                    de este destino y grupo de materiales.
+                </div>
+            </div>`,
+        confirmButtonText: "Guardar y recalcular",
+        cancelButtonText: "Cancelar",
+        confirmButtonColor: "#086b47",
+        showCancelButton: true,
+        showLoaderOnConfirm: true,
+        allowOutsideClick: () => !Swal.isLoading(),
+        allowEscapeKey: () => !Swal.isLoading(),
+        focusConfirm: false,
+
+        didOpen: function() {
+            const $modal = $(Swal.getPopup());
+
+            $modal.find("#vfDestino").text(r.destino_nombre);
+            $modal.find("#vfMaterial").text(
+                item.nombre + " · " + r.presentacion
+            );
+
+            const $unidad = $modal.find("#vfUnidad");
+            opciones.forEach(([id,nombre]) =>
+                $unidad.append(new Option(nombre,id))
+            );
+
+            $modal.find("#vfUnidad, #vfAlcance").on("change", function() {
+                const todas = $modal.find("#vfAlcance").val() === "TODAS";
+
+                $unidad.find('option[value="VIAJE"]').prop(
+                    "disabled", todas
+                );
+
+                if (todas && $unidad.val() === "VIAJE") {
+                    $unidad.val(opciones[0][0]);
+                }
+
+                const unidad = $unidad.val();
+                const ayuda = {
+                    M3: "Se multiplica por el volumen total en m³.",
+                    PZA: "Se multiplica por el número de piezas.",
+                    MILLAR: "Se multiplica por la cantidad de millares.",
+                    TON: "Se multiplica por el peso total en toneladas.",
+                    VIAJE: "Se cobra por cada carga completa.",
+                    ENTREGA: "Se cobra una vez por este renglón, independientemente de su cantidad."
+                };
+
+                $modal.find("#vfAyuda").text(ayuda[unidad] || "");
+            });
+
+            $unidad.trigger("change");
+            $modal.find("#vfImporte").trigger("focus");
+        },
+
+        preConfirm: async function() {
+            const $modal = $(Swal.getPopup());
+            const importe = String($modal.find("#vfImporte").val() || "");
+            const alcance = $modal.find("#vfAlcance").val();
+            const unidad = $modal.find("#vfUnidad").val();
+
+            if (state.ventaNota !== venta ||
+                venta.comercialVersion !== version ||
+                Number(venta.destino_id) !== destino ||
+                venta.tipoBloqueado) {
+                Swal.showValidationMessage("La venta cambió. Cierra y vuelve a configurar.");
+                return false;
+            }
+
+            if (!/^\d{1,7}(?:\.\d{1,2})?$/.test(importe) ||
+                Number(importe) <= 0 || Number(importe) > 1000000) {
+                Swal.showValidationMessage("Captura un importe de flete válido.");
+                return false;
+            }
+
+            if (!opciones.some(o => o[0] === unidad) ||
+                (alcance === "TODAS" && unidad === "VIAJE")) {
+                Swal.showValidationMessage("Selecciona una forma de cobro compatible.");
+                return false;
+            }
+
+            try {
+                const respuesta = await $.ajax({
+                    url: "php/index.php",
+                    type: "POST",
+                    dataType: "json",
+                    data: {
+                        action: "operarCosteoComercial",
+                        operacion: "publicar_flete",
+                        datos: JSON.stringify({
+                            destino_id: destino,
+                            grupo_flete: grupo,
+                            presentacion: alcance === "TODAS"
+                                ? "TODAS" : presentacion,
+                            unidad_cobro: unidad,
+                            observaciones: "Tarifa configurada desde ventas.",
+                            conceptos: [{
+                                concepto: "Flete",
+                                cantidad: "1",
+                                precio: importe
+                            }]
+                        })
+                    }
+                });
+
+                if (respuesta.status !== "ok") {
+                    Swal.showValidationMessage(respuesta.answer);
+                    return false;
+                }
+
+                return respuesta.results;
+
+            } catch (xhr) {
+                Swal.showValidationMessage(
+                    xhr.responseJSON?.answer ||
+                    "No se confirmó la publicación. Revisa las tarifas antes de reintentar."
+                );
+                return false;
+            }
+        }
+
+    }).then(function(resultado) {
+        if (!resultado.isConfirmed) return;
+
+        if (state.ventaNota === venta && $("#formVentaNota").length) {
+            actualizarPreciosVenta();
+        }
+
+        Swal.fire({
+            toast: true,
+            position: "top-end",
+            icon: "success",
+            title: "Tarifa guardada",
+            showConfirmButton: false,
+            timer: 2200
+        });
+    });
 }
 
 function bindUnidadesVenta() {
@@ -4996,6 +5200,11 @@ function bindUnidadesVenta() {
     });
 
     $doc.on("click","#btnReintentarContextoVenta",cargarContextoComercialVenta);
+
+    $doc.on("click", ".js-configurar-flete-venta", function() {
+        const item = obtenerItemUnidad($(this).closest("tr"));
+        if (item) configurarFleteDesdeVenta(item);
+    });
 
     $doc.on("click","#btnConfigurarDestinoVenta",function() {
         if (!window.CSM_ES_ADMIN) return;

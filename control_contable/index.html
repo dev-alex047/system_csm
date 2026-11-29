@@ -420,9 +420,9 @@
                     Puede ser diferente al domicilio del cliente.
                 </small>
                 <button type="button" id="btnConfigurarDestinoVenta"
-                        class="btn btn-link btn-sm text-success p-0 d-none">
-                    <i class="bi bi-plus-lg"></i> Configurar
-                </button>
+        class="btn btn-link btn-sm text-success p-0 d-none">
+    <i class="bi bi-geo-alt me-1"></i>Administrar destinos
+</button>
             </div>
         </div>
 
@@ -571,7 +571,7 @@
 
         <!-- DATOS EXCLUSIVOS DE LA VENTA CON NOTA -->
 
-        <div class="col-md-6 js-solo-nota">
+        <!-- <div class="col-md-6 js-solo-nota">
 
             <label class="form-label" for="notaCliente"
                    id="ventaEtiquetaCliente">
@@ -585,7 +585,7 @@
                    autocomplete="off"
                    placeholder="Buscar o escribir cliente...">
 
-        </div>
+        </div>-->
 
         <div class="col-md-6 js-solo-nota">
 
@@ -630,7 +630,7 @@
 
         </div>
 
-        <div class="col-12 js-solo-nota">
+        <!--<div class="col-12 js-solo-nota">
 
             <label class="form-label" for="notaDireccion">
                 Dirección de entrega (opcional)
@@ -642,7 +642,7 @@
                    maxlength="255"
                    placeholder="Calle, número, colonia y referencias">
 
-        </div>
+        </div>-->
 
     </div>
 
@@ -874,6 +874,10 @@
         <td data-label="Precio unitario">
             <input type="number" class="form-control form-control-sm" data-item-campo="precio" min="0" step="0.01" inputmode="decimal" placeholder="0.00" aria-label="Precio unitario">
             <small class="venta-precio-info d-block mt-1 text-secondary" aria-live="polite"></small>
+            <button type="button"
+        class="btn btn-link btn-sm js-configurar-flete-venta d-none p-0 mt-1 text-success">
+    <i class="bi bi-truck me-1"></i>Configurar flete
+</button>
         </td>
         <td data-label="Importe">
     <strong class="nota-importe-fila text-nowrap">—</strong>
