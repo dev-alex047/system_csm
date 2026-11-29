@@ -37,7 +37,10 @@ const estadoProductos = {
 
     permitirCerrar: false,
 
-    abierto: false
+    abierto: false,
+    escaneando: false,
+
+consultaBarcode: null
 
 };
 
@@ -234,6 +237,7 @@ function renderAdminProductos() {
 async function renderListadoProductos() {
 
     const p = estadoProductos;
+    cancelarConsultaBarcodeProducto();
 
     p.vista = "listado";
 
@@ -1182,6 +1186,8 @@ async function renderFormularioProducto(id = 0) {
 
     if (!p.abierto || p.guardando) return;
 
+    cancelarConsultaBarcodeProducto();
+
     p.vista = "formulario";
 
     p.modificado = false;
@@ -1374,12 +1380,49 @@ function pintarFormularioProducto() {
 
         </div>
 
-
         <form id="formProducto" novalidate>
 
             <input type="hidden"
                    name="tipo_producto"
                    value="PRODUCTO">
+
+                    <section id="prodRegistroInteligente"
+             class="prod-registro-inteligente mb-3">
+
+        <div class="prod-registro-info">
+
+            <span class="prod-registro-icono">
+
+                <i class="bi bi-upc-scan"></i>
+
+            </span>
+
+            <div>
+
+                <h3>Registro inteligente</h3>
+
+                <p>
+                    Escanea el código de barras y completa
+                    automáticamente la información disponible
+                    del producto.
+                </p>
+
+            </div>
+
+        </div>
+
+        <button type="button"
+                id="btnEscanearProductoCompleto"
+                class="btn btn-success prod-btn">
+
+            <i class="bi bi-upc-scan"></i>
+
+            Escanear producto
+
+        </button>
+
+    </section>
+
 
             <div class="row g-3">
 
@@ -1426,13 +1469,56 @@ function pintarFormularioProducto() {
                                 'maxlength="100" autocomplete="off"'
                             )}
 
-                            ${campoProducto(
-                                "barcode",
-                                "Código de barras",
-                                "text",
-                                "col-md-6",
-                                'maxlength="50" autocomplete="off"'
-                            )}
+                            <div class="col-md-6">
+
+    <label for="prod_barcode"
+           class="form-label">
+
+        Código de barras
+
+    </label>
+
+    <div class="input-group prod-barcode-group">
+
+        <input type="text"
+               class="form-control"
+               id="prod_barcode"
+               name="barcode"
+               maxlength="50"
+               autocomplete="off"
+               autocapitalize="off"
+               spellcheck="false"
+               placeholder="Escanea o escribe">
+
+        <button type="button"
+                id="btnEscanearBarcodeProducto"
+                class="btn prod-barcode-btn js-prod-lector"
+                title="Escanear código de barras"
+                aria-label="Escanear código de barras">
+
+            <i class="bi bi-upc-scan"></i>
+
+        </button>
+
+        <button type="button"
+                id="btnConsultarBarcodeProducto"
+                class="btn prod-barcode-btn js-prod-lector"
+                title="Buscar información del producto"
+                aria-label="Buscar información del producto">
+
+            <i class="bi bi-search"></i>
+
+        </button>
+
+    </div>
+
+    <div id="prodEstadoBarcode"
+         class="prod-barcode-estado d-none"
+         role="status"
+         aria-live="polite">
+    </div>
+
+</div>
 
                             ${campoProducto(
                                 "classification",
@@ -2418,6 +2504,24 @@ function actualizarInterfazProductos() {
 
     const servicio = tipo === "SERVICIO";
 
+    // REGISTRO INTELIGENTE
+
+$("#prodRegistroInteligente").toggleClass(
+
+    "d-none",
+
+    servicio || Boolean(estadoProductos.producto)
+
+);
+
+$(".js-prod-lector").toggleClass(
+
+    "d-none",
+
+    servicio
+
+);
+
     if (servicio) {
 
         $form.find(
@@ -3082,6 +3186,16 @@ async function guardarProductoFormulario() {
     const p = estadoProductos;
 
     if (p.guardando || p.resultadoIncierto) return;
+
+    if (p.escaneando) return;
+
+if (p.consultaBarcode) {
+
+    cancelarConsultaBarcodeProducto();
+
+    estadoBarcodeProducto("");
+
+}
 
     if (!validarFormularioProductos()) return;
 
@@ -4248,11 +4362,610 @@ async function confirmarSalidaProductos() {
 
 }
 
+function estadoBarcodeProducto(mensaje, tipo = "info") {
+
+    const $estado = $("#prodEstadoBarcode");
+
+    if (!$estado.length) return;
+
+    $estado
+
+        .empty()
+
+        .removeClass(
+            "text-success text-danger " +
+            "text-secondary text-warning"
+        )
+
+        .toggleClass("d-none", !mensaje);
+
+    if (!mensaje) return;
+
+    const estilos = {
+
+        info: {
+
+            clase: "text-secondary",
+
+            icono: "bi bi-info-circle"
+
+        },
+
+        success: {
+
+            clase: "text-success",
+
+            icono: "bi bi-check-circle-fill"
+
+        },
+
+        warning: {
+
+            clase: "text-warning",
+
+            icono: "bi bi-exclamation-circle"
+
+        },
+
+        error: {
+
+            clase: "text-danger",
+
+            icono: "bi bi-exclamation-circle"
+
+        },
+
+        loading: {
+
+            clase: "text-secondary",
+
+            icono: "spinner-border spinner-border-sm"
+
+        }
+
+    };
+
+    const estilo = estilos[tipo] || estilos.info;
+
+    $estado.addClass(estilo.clase);
+
+    $estado.append(
+
+        $("<span>", {
+
+            class: estilo.icono,
+
+            "aria-hidden": "true"
+
+        }),
+
+        $("<span>", {
+
+            text: mensaje
+
+        })
+
+    );
+
+}
+
+function cancelarConsultaBarcodeProducto() {
+
+    const p = estadoProductos;
+
+    const consulta = p.consultaBarcode;
+
+    p.consultaBarcode = null;
+
+    if (consulta?.xhr) {
+
+        consulta.xhr.abort();
+
+    }
+
+}
+
+function completarProductoDesdeBarcode(producto) {
+
+    const campos = [
+
+        "name",
+
+        "brand",
+
+        "classification",
+
+        "presentation",
+
+        "description"
+
+    ];
+
+    let completados = 0;
+
+    campos.forEach(function(campo) {
+
+        const valor = producto[campo];
+
+        if (
+            typeof valor !== "string" ||
+            !valor.trim()
+        ) return;
+
+        const $input = $("#prod_" + campo);
+
+        if (!$input.length) return;
+
+
+        // NO SOBRESCRIBIR INFORMACIÓN DEL USUARIO
+
+        if (String($input.val() ?? "").trim()) {
+
+            return;
+
+        }
+
+        $input.val(valor);
+
+        completados++;
+
+    });
+
+
+    // REUTILIZAR LA LÓGICA EXISTENTE DEL FORMULARIO
+
+    actualizarInterfazProductos();
+
+    actualizarResumenProductos();
+
+    detectarCambiosProducto();
+
+    return completados;
+
+}
+
+async function consultarBarcodeProducto() {
+
+    const p = estadoProductos;
+
+    if (
+        !p.abierto ||
+        p.vista !== "formulario" ||
+        p.guardando ||
+        p.resultadoIncierto
+    ) return;
+
+    const $form = $("#formProducto");
+
+    if (!$form.length) return;
+
+    if (
+        $form.find('[name="tipo_producto"]').val()
+        !== "PRODUCTO"
+    ) return;
+
+    const barcode = String(
+
+        $("#prod_barcode").val() ?? ""
+
+    ).trim();
+
+    if (!barcode) {
+
+        estadoBarcodeProducto(
+
+            "Escribe o escanea un código de barras.",
+
+            "warning"
+
+        );
+
+        $("#prod_barcode").trigger("focus");
+
+        return;
+
+    }
+
+    if (barcode.length > 50) {
+
+        estadoBarcodeProducto(
+
+            "El código admite hasta 50 caracteres.",
+
+            "warning"
+
+        );
+
+        return;
+
+    }
+
+
+    // EVITAR CONSULTAS SIMULTÁNEAS DEL MISMO CÓDIGO
+
+    if (
+        p.consultaBarcode &&
+        p.consultaBarcode.barcode === barcode &&
+        p.consultaBarcode.peticion === p.peticion
+    ) return;
+
+    cancelarConsultaBarcodeProducto();
+
+    const peticion = p.peticion;
+
+    const consulta = {
+
+        barcode: barcode,
+
+        peticion: peticion,
+
+        xhr: null
+
+    };
+
+    p.consultaBarcode = consulta;
+
+    estadoBarcodeProducto(
+
+        "Buscando información del producto...",
+
+        "loading"
+
+    );
+
+    try {
+
+        consulta.xhr = apiProductos(
+
+            "buscarProductoPorBarcode",
+
+            {
+
+                barcode: barcode,
+
+                id: Number(p.producto?.id || 0)
+
+            }
+
+        );
+
+        const respuesta = await consulta.xhr;
+
+
+        // COMPROBAR QUE EL FORMULARIO SIGUE VIGENTE
+
+        if (
+            p.consultaBarcode !== consulta ||
+            !vistaProductosValida(
+                peticion,
+                "formulario"
+            ) ||
+            p.guardando ||
+            p.resultadoIncierto ||
+            String($("#prod_barcode").val() ?? "").trim()
+                !== barcode ||
+            $("#formProducto [name='tipo_producto']").val()
+                !== "PRODUCTO"
+        ) return;
+
+        if (respuesta.status !== "ok") {
+
+            throw new Error(respuesta.answer);
+
+        }
+
+        const resultado = respuesta.results;
+
+        if (!resultado || !resultado.estado) {
+
+            throw new Error(
+                "Respuesta de búsqueda incompatible."
+            );
+
+        }
+
+
+        // PRODUCTO EXISTENTE
+
+        if (resultado.estado === "EXISTENTE") {
+
+            estadoBarcodeProducto(
+
+                "Este código ya pertenece a: " +
+                resultado.producto.name,
+
+                "warning"
+
+            );
+
+            return;
+
+        }
+
+
+        // PRODUCTO ENCONTRADO
+
+        if (resultado.estado === "ENCONTRADO") {
+
+            const cantidad =
+                completarProductoDesdeBarcode(
+
+                    resultado.producto || {}
+
+                );
+
+            if (cantidad > 0) {
+
+                estadoBarcodeProducto(
+
+                    "Información encontrada. Se completaron " +
+                    cantidad +
+                    (cantidad === 1 ? " campo." : " campos.") +
+                    " Revisa los datos antes de guardar.",
+
+                    "success"
+
+                );
+
+                mensajeProductos(
+
+                    "Información del producto recuperada."
+
+                );
+
+            } else {
+
+                estadoBarcodeProducto(
+
+                    "Producto encontrado. Se conservaron " +
+                    "los datos que ya habías capturado.",
+
+                    "success"
+
+                );
+
+            }
+
+            return;
+
+        }
+
+
+        // NO ENCONTRADO, LÍMITE O CÓDIGO INTERNO
+
+        estadoBarcodeProducto(
+
+            resultado.mensaje ||
+
+            "Código capturado correctamente.",
+
+            resultado.estado === "CODIGO_INTERNO"
+
+                ? "info"
+
+                : "warning"
+
+        );
+
+    } catch (error) {
+
+        if (
+            p.consultaBarcode !== consulta ||
+            !vistaProductosValida(
+                peticion,
+                "formulario"
+            ) ||
+            p.guardando
+        ) return;
+
+        estadoBarcodeProducto(
+
+            errorApiProductos(error),
+
+            "error"
+
+        );
+
+    } finally {
+
+        if (p.consultaBarcode === consulta) {
+
+            p.consultaBarcode = null;
+
+        }
+
+    }
+
+}
+
+async function escanearBarcodeProducto(
+    consultarInformacion = false
+) {
+
+    const p = estadoProductos;
+
+    if (
+        !p.abierto ||
+        p.vista !== "formulario" ||
+        p.guardando ||
+        p.escaneando ||
+        p.resultadoIncierto
+    ) return;
+
+    if (
+        $("#formProducto [name='tipo_producto']").val()
+        !== "PRODUCTO"
+    ) return;
+
+    p.escaneando = true;
+
+    const peticion = p.peticion;
+
+    cancelarConsultaBarcodeProducto();
+
+    estadoBarcodeProducto("");
+
+    try {
+
+        const codigo = await escanearCodigoCSM({
+
+            target: document.getElementById(
+                "modalProductos"
+            ),
+
+            titulo: consultarInformacion
+
+                ? "Escanear producto"
+
+                : "Escanear código de barras",
+
+            descripcion:
+
+                "Enfoca el código de barras del producto. " +
+                "La lectura se realizará automáticamente."
+
+        });
+
+        if (
+            !codigo ||
+            !vistaProductosValida(
+                peticion,
+                "formulario"
+            ) ||
+            p.guardando ||
+            p.resultadoIncierto ||
+            $("#formProducto [name='tipo_producto']").val()
+                !== "PRODUCTO"
+        ) return;
+
+        $("#prod_barcode")
+
+            .val(codigo)
+
+            .trigger("input");
+
+        if (consultarInformacion) {
+
+            await consultarBarcodeProducto();
+
+        } else {
+
+            estadoBarcodeProducto(
+
+                "Código escaneado correctamente.",
+
+                "success"
+
+            );
+
+        }
+
+    } finally {
+
+        p.escaneando = false;
+
+    }
+
+}
+
 function bindProductos() {
 
     const $doc = $(document);
 
     const p = estadoProductos;
+
+    // ESCANEAR Y AUTOCOMPLETAR PRODUCTO
+
+$doc.on(
+
+    "click",
+
+    "#btnEscanearProductoCompleto",
+
+    function() {
+
+        escanearBarcodeProducto(true);
+
+    }
+
+);
+
+
+// ESCANEAR ÚNICAMENTE EL CÓDIGO
+
+$doc.on(
+
+    "click",
+
+    "#btnEscanearBarcodeProducto",
+
+    function() {
+
+        escanearBarcodeProducto(false);
+
+    }
+
+);
+
+
+// CONSULTAR INFORMACIÓN COMERCIAL
+
+$doc.on(
+
+    "click",
+
+    "#btnConsultarBarcodeProducto",
+
+    function() {
+
+        consultarBarcodeProducto();
+
+    }
+
+);
+
+
+// COMPATIBILIDAD CON LECTORES FÍSICOS
+// QUE ENVÍAN ENTER AL TERMINAR LA LECTURA
+
+$doc.on(
+
+    "keydown",
+
+    "#prod_barcode",
+
+    function(e) {
+
+        if (e.key !== "Enter") return;
+
+        e.preventDefault();
+
+        if (e.repeat || e.isComposing) return;
+
+        consultarBarcodeProducto();
+
+    }
+
+);
+
+
+// CANCELAR BÚSQUEDA SI EL CÓDIGO CAMBIA
+
+$doc.on(
+
+    "input",
+
+    "#prod_barcode",
+
+    function() {
+
+        cancelarConsultaBarcodeProducto();
+
+        estadoBarcodeProducto("");
+
+    }
+
+);
 
 
     // ABRIR MODAL DESDE CONFIGURACIÓN
@@ -4533,6 +5246,10 @@ function bindProductos() {
 
             $campo.val(tipo);
 
+            cancelarConsultaBarcodeProducto();
+
+estadoBarcodeProducto("");
+
             if (!p.producto && tipo === "SERVICIO") {
 
                 $("#prod_unit").val("SERV");
@@ -4771,6 +5488,8 @@ function bindProductos() {
             if (e.target !== this) return;
 
             p.abierto = false;
+
+            cancelarConsultaBarcodeProducto();
 
             p.peticion++;
 

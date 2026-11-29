@@ -820,3 +820,244 @@
     }
 
 }
+
+/* ==========================================
+   REGISTRO INTELIGENTE
+========================================== */
+
+.prod-registro-inteligente {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 18px;
+    padding: 20px;
+    border: 1px solid #c3ded0;
+    border-radius: 16px;
+    background: linear-gradient(
+        135deg,
+        #edf7f1,
+        #f8fbf9
+    );
+}
+
+.prod-registro-info {
+    display: flex;
+    align-items: center;
+    gap: 15px;
+    flex: 1 1 300px;
+}
+
+.prod-registro-icono {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 54px;
+    height: 54px;
+    border-radius: 14px;
+    background: #dcefe4;
+    color: #086b47;
+    font-size: 28px;
+}
+
+.prod-registro-info h3 {
+    margin: 0 0 5px;
+    font-size: 17px;
+    font-weight: 700;
+    color: #174c36;
+}
+
+.prod-registro-info p {
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #597367;
+}
+
+.prod-registro-inteligente .prod-btn {
+    min-height: 46px;
+    white-space: nowrap;
+}
+
+
+/* CAMPO DE CÓDIGO DE BARRAS */
+
+.prod-barcode-group {
+    flex-wrap: nowrap;
+}
+
+.prod-barcode-group .form-control {
+    min-width: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+
+.prod-barcode-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 46px;
+    min-height: 46px;
+    padding: 8px;
+    border: 1px solid #d4e2da;
+    background: #f1f7f3;
+    color: #086b47;
+    font-size: 19px;
+    transition: background .15s ease;
+}
+
+.prod-barcode-btn:hover {
+    background: #dcefe4;
+    color: #06593c;
+    border-color: #a8cdb8;
+}
+
+.prod-barcode-btn:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: 2px;
+}
+
+.prod-barcode-estado {
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    margin-top: 9px;
+    font-size: 12px;
+    line-height: 1.5;
+}
+
+
+/* ==========================================
+   ESCÁNER UNIVERSAL
+========================================== */
+
+.csm-escaner-visor {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    overflow: hidden;
+    border-radius: 16px;
+    background: #101c16;
+}
+
+.csm-escaner-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
+
+.csm-escaner-marco {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 84%;
+    height: 58%;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 250px rgba(0, 0, 0, .35);
+    pointer-events: none;
+}
+
+.csm-escaner-marco > span {
+    position: absolute;
+    width: 25px;
+    height: 25px;
+    border: 3px solid #63e6a5;
+}
+
+.csm-escaner-marco > span:nth-child(1) {
+    top: 0;
+    left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-top-left-radius: 10px;
+}
+
+.csm-escaner-marco > span:nth-child(2) {
+    top: 0;
+    right: 0;
+    border-left: 0;
+    border-bottom: 0;
+    border-top-right-radius: 10px;
+}
+
+.csm-escaner-marco > span:nth-child(3) {
+    bottom: 0;
+    left: 0;
+    border-top: 0;
+    border-right: 0;
+    border-bottom-left-radius: 10px;
+}
+
+.csm-escaner-marco > span:nth-child(4) {
+    bottom: 0;
+    right: 0;
+    border-top: 0;
+    border-left: 0;
+    border-bottom-right-radius: 10px;
+}
+
+.csm-escaner-linea {
+    position: absolute;
+    top: 15%;
+    left: 7%;
+    right: 7%;
+    height: 2px;
+    background: #63e6a5;
+    box-shadow: 0 0 10px #63e6a5;
+    animation: csm-escaner-barrido 2s infinite alternate;
+}
+
+@keyframes csm-escaner-barrido {
+    from {
+        top: 15%;
+    }
+
+    to {
+        top: 85%;
+    }
+}
+
+.csm-escaner-instruccion {
+    margin: 14px 0 8px;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.csm-escaner-estado {
+    color: #086b47;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+@media (max-width: 576px) {
+
+    .prod-registro-inteligente {
+        padding: 15px;
+        gap: 14px;
+    }
+
+    .prod-registro-inteligente .prod-btn {
+        width: 100%;
+    }
+
+    .prod-registro-icono {
+        flex-basis: 44px;
+        height: 44px;
+        font-size: 23px;
+    }
+
+    .csm-escaner-visor {
+        aspect-ratio: 4 / 4;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .csm-escaner-linea {
+        animation: none;
+        top: 50%;
+    }
+
+}

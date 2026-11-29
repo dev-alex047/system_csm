@@ -10481,6 +10481,553 @@ public function getProductos(array $data = []): array {
     return $json;
 }
 
+//auxiliares busqueda
+private function esGTINProducto(string $codigo): bool {
+
+    if (!preg_match(
+        '/^(?:[0-9]{8}|[0-9]{12}|[0-9]{13}|[0-9]{14})$/D',
+        $codigo
+    )) {
+
+        return false;
+
+    }
+
+    $suma = 0;
+
+    $factor = 3;
+
+    for ($i = strlen($codigo) - 2; $i >= 0; $i--) {
+
+        $suma += (int)$codigo[$i] * $factor;
+
+        $factor = $factor === 3 ? 1 : 3;
+
+    }
+
+    $verificador = (10 - ($suma % 10)) % 10;
+
+    return $verificador ===
+        (int)$codigo[strlen($codigo) - 1];
+
+}
+
+private function textoExternoProducto(
+    $valor,
+    int $maximo
+): string {
+
+    if (!is_string($valor)) {
+
+        return "";
+
+    }
+
+    $valor = html_entity_decode(
+
+        strip_tags($valor),
+
+        ENT_QUOTES | ENT_HTML5,
+
+        "UTF-8"
+
+    );
+
+    $valor = str_replace("\0", "", $valor);
+
+    $valor = trim($valor);
+
+    if (!preg_match('//u', $valor)) {
+
+        return "";
+
+    }
+
+    if (strlen($valor) <= $maximo) {
+
+        return $valor;
+
+    }
+
+    $valor = substr($valor, 0, $maximo);
+
+    while (
+        $valor !== "" &&
+        !preg_match('//u', $valor)
+    ) {
+
+        $valor = substr($valor, 0, -1);
+
+    }
+
+    return trim($valor);
+
+}
+
+private function consultarUPCExterno(
+    string $barcode
+): array {
+
+    if (!function_exists("curl_init")) {
+
+        return [
+
+            "estado" => "NO_DISPONIBLE",
+
+            "mensaje" =>
+                "El servidor no tiene habilitado cURL."
+
+        ];
+
+    }
+
+    $url =
+        "https://api.upcitemdb.com/prod/trial/lookup?upc=" .
+        rawurlencode($barcode);
+
+    $headers = [
+
+        "Accept: application/json"
+
+    ];
+
+
+    // OPCIONAL:
+    // UTILIZAR EL PLAN COMERCIAL CUANDO SE CONFIGURE
+
+    $apiKey = getenv("CSM_UPCITEMDB_KEY");
+
+    if (is_string($apiKey) && trim($apiKey) !== "") {
+
+        $url =
+            "https://api.upcitemdb.com/prod/v1/lookup?upc=" .
+            rawurlencode($barcode);
+
+        $headers[] = "user_key: " . trim($apiKey);
+
+        $headers[] = "key_type: 3scale";
+
+    }
+
+    $curl = curl_init($url);
+
+    curl_setopt_array($curl, [
+
+        CURLOPT_RETURNTRANSFER => true,
+
+        CURLOPT_HTTPGET => true,
+
+        CURLOPT_HTTPHEADER => $headers,
+
+        CURLOPT_CONNECTTIMEOUT => 3,
+
+        CURLOPT_TIMEOUT => 7,
+
+        CURLOPT_FOLLOWLOCATION => false,
+
+        CURLOPT_SSL_VERIFYPEER => true,
+
+        CURLOPT_SSL_VERIFYHOST => 2,
+
+        CURLOPT_ENCODING => ""
+
+    ]);
+
+    $respuesta = curl_exec($curl);
+
+    $http = (int)curl_getinfo(
+
+        $curl,
+
+        CURLINFO_HTTP_CODE
+
+    );
+
+    $error = curl_errno($curl);
+
+    curl_close($curl);
+
+
+    // ERROR DE COMUNICACIÓN
+
+    if ($respuesta === false || $error !== 0) {
+
+        return [
+
+            "estado" => "NO_DISPONIBLE",
+
+            "mensaje" =>
+                "El buscador externo no está disponible. " .
+                "Puedes continuar el registro manualmente."
+
+        ];
+
+    }
+
+
+    // LÍMITE DE PETICIONES
+
+    if ($http === 429) {
+
+        return [
+
+            "estado" => "LIMITE",
+
+            "mensaje" =>
+                "El proveedor alcanzó su límite de consultas. " .
+                "Intenta más tarde o continúa manualmente."
+
+        ];
+
+    }
+
+
+    // PRODUCTO NO ENCONTRADO
+
+    if ($http === 404) {
+
+        return [
+
+            "estado" => "NO_ENCONTRADO",
+
+            "mensaje" =>
+                "No encontramos información comercial " .
+                "para este código."
+
+        ];
+
+    }
+
+
+    // VALIDAR RESPUESTA
+
+    if ($http !== 200) {
+
+        error_log(
+            "UPCitemdb: respuesta HTTP " . $http
+        );
+
+        return [
+
+            "estado" => "NO_DISPONIBLE",
+
+            "mensaje" =>
+                "No fue posible consultar la información externa."
+
+        ];
+
+    }
+
+    $datos = json_decode($respuesta, true);
+
+    if (
+        !is_array($datos) ||
+        !isset($datos["items"]) ||
+        !is_array($datos["items"])
+    ) {
+
+        return [
+
+            "estado" => "NO_DISPONIBLE",
+
+            "mensaje" =>
+                "El proveedor devolvió una respuesta incompatible."
+
+        ];
+
+    }
+
+
+    // VALIDAR COINCIDENCIA EXACTA DEL GTIN
+
+    $gtin = str_pad(
+
+        $barcode,
+
+        14,
+
+        "0",
+
+        STR_PAD_LEFT
+
+    );
+
+    $coincidencias = [];
+
+    foreach ($datos["items"] as $item) {
+
+        if (!is_array($item)) continue;
+
+        foreach (["ean", "upc", "gtin"] as $campo) {
+
+            $codigo = $item[$campo] ?? "";
+
+            if (
+                !is_string($codigo) ||
+                !$this->esGTINProducto($codigo)
+            ) {
+
+                continue;
+
+            }
+
+            $normalizado = str_pad(
+
+                $codigo,
+
+                14,
+
+                "0",
+
+                STR_PAD_LEFT
+
+            );
+
+            if ($normalizado === $gtin) {
+
+                $coincidencias[] = $item;
+
+                break;
+
+            }
+
+        }
+
+    }
+
+    if (count($coincidencias) !== 1) {
+
+        return [
+
+            "estado" => "NO_ENCONTRADO",
+
+            "mensaje" =>
+                "No se encontró una coincidencia inequívoca " .
+                "para este código."
+
+        ];
+
+    }
+
+    $item = $coincidencias[0];
+
+
+    // NORMALIZAR CLASIFICACIÓN EXTERNA
+
+    $categoria = is_string($item["category"] ?? null)
+
+        ? $item["category"]
+
+        : "";
+
+    $categorias = explode(">", $categoria);
+
+    $clasificacion = trim(
+        (string)end($categorias)
+    );
+
+
+    // PRESENTACIÓN COMERCIAL
+    // SOLO CUANDO EXISTE UNA MEDIDA EXPLÍCITA
+
+    $medida = $this->textoExternoProducto(
+
+        $item["size"] ?? "",
+
+        100
+
+    );
+
+    $presentacion = "";
+
+    if (preg_match(
+        '/\d\s*(?:kg|g|gr|ml|l|oz|lb|cm|mm|m|litros?|pzas?|pcs)\b/iu',
+        $medida
+    )) {
+
+        $presentacion = $medida;
+
+    }
+
+
+    // DEVOLVER FORMATO INTERNO DE SAN MARTÍN
+
+    $producto = [
+
+        "name" => $this->textoExternoProducto(
+
+            $item["title"] ?? "",
+
+            100
+
+        ),
+
+        "brand" => $this->textoExternoProducto(
+
+            $item["brand"] ?? "",
+
+            50
+
+        ),
+
+        "classification" => $this->textoExternoProducto(
+
+            $clasificacion,
+
+            255
+
+        ),
+
+        "presentation" => $presentacion,
+
+        "description" => $this->textoExternoProducto(
+
+            $item["description"] ?? "",
+
+            5000
+
+        )
+
+    ];
+
+    return [
+
+        "estado" => "ENCONTRADO",
+
+        "fuente" => "UPCitemdb",
+
+        "producto" => $producto
+
+    ];
+
+}
+
+public function buscarProductoPorBarcode(
+    array $data = []
+): array {
+
+    return $this->operacionProducto(
+
+        function(string $corp) use ($data): array {
+
+            $barcode = $this->textoProducto(
+
+                $data,
+
+                "barcode",
+
+                50,
+
+                true
+
+            );
+
+            $id = $this->enteroProducto(
+
+                $data["id"] ?? 0,
+
+                "id"
+
+            );
+
+
+            // BUSCAR PRIMERO EN EL CATÁLOGO LOCAL
+
+            $producto = $this->filaCosteo(
+
+                "SELECT
+                    id,
+                    name,
+                    barcode
+
+                 FROM products
+
+                 WHERE corp_id = ?
+                   AND barcode = ?
+                   AND eliminado = 0
+                   AND id <> ?
+
+                 ORDER BY id ASC
+
+                 LIMIT 1",
+
+                [
+
+                    $corp,
+
+                    $barcode,
+
+                    $id
+
+                ]
+
+            );
+
+            if ($producto) {
+
+                return [
+
+                    "estado" => "EXISTENTE",
+
+                    "fuente" => "CATALOGO_LOCAL",
+
+                    "barcode" => $barcode,
+
+                    "producto" => [
+
+                        "id" => (int)$producto["id"],
+
+                        "name" => $producto["name"]
+
+                    ],
+
+                    "mensaje" =>
+                        "Este código ya está registrado en el catálogo."
+
+                ];
+
+            }
+
+
+            // NO TODOS LOS CÓDIGOS SON GTIN COMERCIALES
+
+            if (!$this->esGTINProducto($barcode)) {
+
+                return [
+
+                    "estado" => "CODIGO_INTERNO",
+
+                    "barcode" => $barcode,
+
+                    "mensaje" =>
+                        "Código capturado. No corresponde a un " .
+                        "GTIN comercial válido para búsqueda externa."
+
+                ];
+
+            }
+
+
+            // CONSULTAR PROVEEDOR EXTERNO
+
+            $resultado = $this->consultarUPCExterno(
+
+                $barcode
+
+            );
+
+            $resultado["barcode"] = $barcode;
+
+            return $resultado;
+
+        },
+
+        "Consulta de código realizada."
+
+    );
+
+}
+
 public function getProducto(array $data = []): array {
 
     $json = [];
@@ -11133,6 +11680,20 @@ public function guardarProducto(array $data = []): array {
                 $campos["barcode"] = $this->textoProducto(
                     $d, "barcode", 50
                 );
+
+                // VALIDAR CÓDIGO DE BARRAS DUPLICADO
+if ($campos["barcode"] !== null && (!$anterior || $campos["barcode"] !== $anterior["barcode"])) {
+    $duplicado = $this->filaCosteo(
+        "SELECT id, name FROM products
+         WHERE corp_id = ? AND barcode = ? AND eliminado = 0 AND id <> ?
+         LIMIT 1",
+        [$corp, $campos["barcode"], $id]
+    );
+
+    if ($duplicado) {
+        throw new UnexpectedValueException("El código de barras ya pertenece al producto: " . $duplicado["name"]);
+    }
+}
 
                 $campos["classification"] =
                     $this->textoProducto(
