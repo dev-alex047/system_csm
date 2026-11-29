@@ -11422,6 +11422,368 @@ private function textoExternoProducto(
 
 }
 
+private function prepararImagenProducto(string $contenido): string {
+
+    if (!function_exists("imagecreatefromstring")) {
+        throw new RuntimeException(
+            "La extensión GD no está disponible."
+        );
+    }
+
+    if ($contenido === "" || strlen($contenido) > 4 * 1024 * 1024) {
+        throw new InvalidArgumentException(
+            "La imagen supera el tamaño permitido."
+        );
+    }
+
+    $info = @getimagesizefromstring($contenido);
+
+    if (!$info || !in_array($info["mime"], [
+        "image/jpeg",
+        "image/png",
+        "image/webp"
+    ], true)) {
+
+        throw new InvalidArgumentException(
+            "Selecciona una imagen JPG, PNG o WEBP válida."
+        );
+
+    }
+
+    $ancho = (int)$info[0];
+    $alto = (int)$info[1];
+
+    if (
+        $ancho < 1 ||
+        $alto < 1 ||
+        $ancho > 6000 ||
+        $alto > 6000 ||
+        $ancho * $alto > 12000000
+    ) {
+        throw new InvalidArgumentException(
+            "La resolución de la imagen es demasiado grande."
+        );
+    }
+
+    $original = @imagecreatefromstring($contenido);
+
+    if (!$original) {
+        throw new InvalidArgumentException(
+            "No fue posible procesar la imagen."
+        );
+    }
+
+    // CONSERVAR PROPORCIONES Y EVITAR AMPLIACIONES
+
+    $escala = min(1, 1200 / max($ancho, $alto));
+
+    $nuevoAncho = max(1, (int)round($ancho * $escala));
+    $nuevoAlto = max(1, (int)round($alto * $escala));
+
+    $imagen = imagecreatetruecolor(
+        $nuevoAncho,
+        $nuevoAlto
+    );
+
+    if (!$imagen) {
+        imagedestroy($original);
+        throw new RuntimeException("No se pudo preparar la imagen.");
+    }
+
+    // FONDO BLANCO PARA IMÁGENES TRANSPARENTES
+
+    $blanco = imagecolorallocate($imagen, 255, 255, 255);
+    imagefill($imagen, 0, 0, $blanco);
+
+    try {
+
+        if (!imagecopyresampled(
+            $imagen,
+            $original,
+            0, 0, 0, 0,
+            $nuevoAncho,
+            $nuevoAlto,
+            $ancho,
+            $alto
+        )) {
+            throw new RuntimeException("No se pudo redimensionar.");
+        }
+
+        ob_start();
+
+        try {
+
+            $correcto = imagejpeg($imagen, null, 85);
+            $jpeg = ob_get_contents();
+
+        } finally {
+            ob_end_clean();
+        }
+
+        if (!$correcto || !$jpeg || strlen($jpeg) > 2 * 1024 * 1024) {
+            throw new InvalidArgumentException(
+                "No fue posible optimizar la imagen."
+            );
+        }
+
+        return $jpeg;
+
+    } finally {
+
+        imagedestroy($original);
+        imagedestroy($imagen);
+
+    }
+}
+
+private function recuperarImagenExternaProducto(string $url): ?string {
+
+    if (
+        strlen($url) > 2048 ||
+        preg_match('/[\x00-\x20\x7f\\\\]/', $url)
+    ) return null;
+
+    $partes = parse_url($url);
+
+    if (
+        !$partes ||
+        strtolower($partes["scheme"] ?? "") !== "https" ||
+        empty($partes["host"]) ||
+        isset($partes["user"]) ||
+        isset($partes["pass"]) ||
+        (int)($partes["port"] ?? 443) !== 443
+    ) return null;
+
+    $host = strtolower($partes["host"]);
+
+    if (!preg_match(
+        '/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$/D',
+        $host
+    )) return null;
+
+    $direcciones = @gethostbynamel($host);
+
+    if (!$direcciones) return null;
+
+    $ip = null;
+
+    foreach ($direcciones as $direccion) {
+
+        // PHP 8.2+: ACEPTAR ÚNICAMENTE IP GLOBALMENTE ENRUTABLE
+
+        if (defined("FILTER_FLAG_GLOBAL_RANGE")) {
+
+            if (filter_var(
+                $direccion,
+                FILTER_VALIDATE_IP,
+                FILTER_FLAG_IPV4 | FILTER_FLAG_GLOBAL_RANGE
+            )) {
+                $ip = $direccion;
+                break;
+            }
+
+        }
+
+    }
+
+    // SI NO SE PUEDE VERIFICAR UNA IP PÚBLICA, NO DESCARGAR
+
+    if ($ip === null) return null;
+
+    $contenido = "";
+    $limite = 4 * 1024 * 1024;
+
+    $curl = curl_init($url);
+
+    if (!$curl) return null;
+
+    try {
+
+        $configurado = curl_setopt_array($curl, [
+
+            CURLOPT_HTTPGET => true,
+
+            CURLOPT_FOLLOWLOCATION => false,
+
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+
+            CURLOPT_PROXY => "",
+
+            CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4,
+
+            CURLOPT_RESOLVE => [
+                $host . ":443:" . $ip
+            ],
+
+            CURLOPT_SSL_VERIFYPEER => true,
+
+            CURLOPT_SSL_VERIFYHOST => 2,
+
+            CURLOPT_CONNECTTIMEOUT => 2,
+
+            CURLOPT_TIMEOUT => 4,
+
+            CURLOPT_HTTPHEADER => [
+                "Accept: image/jpeg, image/png, image/webp"
+            ],
+
+            CURLOPT_WRITEFUNCTION => function($ch, $fragmento)
+                use (&$contenido, $limite) {
+
+                if (
+                    strlen($contenido) + strlen($fragmento) > $limite
+                ) {
+                    return 0;
+                }
+
+                $contenido .= $fragmento;
+
+                return strlen($fragmento);
+
+            }
+
+        ]);
+
+        if (!$configurado) return null;
+
+        $resultado = curl_exec($curl);
+
+        $http = (int)curl_getinfo(
+            $curl,
+            CURLINFO_HTTP_CODE
+        );
+
+        if ($resultado === false || $http !== 200) {
+            return null;
+        }
+
+    } finally {
+
+        curl_close($curl);
+
+    }
+
+    try {
+
+        $jpeg = $this->prepararImagenProducto($contenido);
+
+        return "data:image/jpeg;base64," . base64_encode($jpeg);
+
+    } catch (Throwable $e) {
+
+        return null;
+
+    }
+}
+
+private function guardarImagenProducto(string $imagen): string {
+
+    $prefijo = "data:image/jpeg;base64,";
+
+    if (
+        strlen($imagen) > 2800000 ||
+        strpos($imagen, $prefijo) !== 0
+    ) {
+
+        throw new InvalidArgumentException(
+            "El formato de la fotografía no es válido."
+        );
+
+    }
+
+    $contenido = base64_decode(
+        substr($imagen, strlen($prefijo)),
+        true
+    );
+
+    if ($contenido === false) {
+
+        throw new InvalidArgumentException(
+            "No fue posible interpretar la fotografía."
+        );
+
+    }
+
+    // VALIDAR NUEVAMENTE EN EL SERVIDOR
+
+    $jpeg = $this->prepararImagenProducto($contenido);
+
+    $directorio = dirname(__DIR__) . "/uploads/productos";
+
+    if (!is_dir($directorio) || !is_writable($directorio)) {
+
+        throw new RuntimeException(
+            "La carpeta de imágenes no está disponible."
+        );
+
+    }
+
+    $nombre = bin2hex(random_bytes(16)) . ".jpg";
+
+    $archivo = $directorio . "/" . $nombre;
+
+    $escritos = file_put_contents(
+        $archivo,
+        $jpeg,
+        LOCK_EX
+    );
+
+    if ($escritos !== strlen($jpeg)) {
+
+        @unlink($archivo);
+
+        throw new RuntimeException(
+            "No fue posible guardar la imagen."
+        );
+
+    }
+
+    return "uploads/productos/" . $nombre;
+}
+
+private function eliminarImagenProductoSinUso($ruta): void {
+
+    if (
+        !is_string($ruta) ||
+        !preg_match(
+            '~^uploads/productos/[a-f0-9]{32}\.jpg$~D',
+            $ruta
+        )
+    ) return;
+
+    try {
+
+        $referencia = $this->filaCosteo(
+
+            "SELECT id
+             FROM products
+             WHERE image_path = ?
+             LIMIT 1",
+
+            [$ruta]
+
+        );
+
+        if (!$referencia) {
+
+            $archivo = dirname(__DIR__) . "/" . $ruta;
+
+            if (is_file($archivo)) {
+                @unlink($archivo);
+            }
+
+        }
+
+    } catch (Throwable $e) {
+
+        error_log(
+            "Limpieza de imagen de producto: " .
+            $e->getMessage()
+        );
+
+    }
+}
+
 private function consultarUPCExterno(
     string $barcode
 ): array {
@@ -11747,6 +12109,54 @@ private function consultarUPCExterno(
         )
 
     ];
+
+    // RECUPERAR IMAGEN DEL PRODUCTO
+
+$producto["imagen_nueva"] = "";
+
+$imagenes = $item["images"] ?? [];
+
+if (is_array($imagenes)) {
+
+    // LIMITAR LOS INTENTOS PARA NO RETRASAR LA CONSULTA
+
+    $intentos = 0;
+
+    foreach ($imagenes as $urlImagen) {
+
+        if (!is_string($urlImagen)) continue;
+
+        if (stripos($urlImagen, "https://") !== 0) continue;
+
+        if ($intentos >= 2) break;
+
+        $intentos++;
+
+        try {
+
+            $imagen = $this->recuperarImagenExternaProducto(
+                $urlImagen
+            );
+
+            if ($imagen !== null) {
+
+                $producto["imagen_nueva"] = $imagen;
+
+                break;
+
+            }
+
+        } catch (Throwable $e) {
+
+            error_log(
+                "Imagen UPCitemdb: " . $e->getMessage()
+            );
+
+        }
+
+    }
+
+}
 
     return [
 
@@ -12382,6 +12792,9 @@ public function guardarProducto(array $data = []): array {
             );
 
             $anterior = null;
+            $rutaNueva = null;
+
+$intentoCommit = false;
 
             if (!$this->conn->begin_transaction()) {
 
@@ -12845,6 +13258,58 @@ if ($campos["barcode"] !== null && (!$anterior || $campos["barcode"] !== $anteri
 
                 }
 
+                /* ===========================
+   IMAGEN DEL PRODUCTO
+=========================== */
+
+$imagenNueva = $datos["imagen_nueva"] ?? "";
+
+$quitarImagen = $datos["imagen_quitar"] ?? "0";
+
+if (!is_string($imagenNueva)) {
+
+    throw new InvalidArgumentException(
+        "Imagen de producto inválida."
+    );
+
+}
+
+if (!in_array($quitarImagen, [0, 1, "0", "1"], true)) {
+
+    throw new InvalidArgumentException(
+        "Configuración de imagen inválida."
+    );
+
+}
+
+$quitarImagen = (int)$quitarImagen === 1;
+
+if ($imagenNueva !== "" && $quitarImagen) {
+
+    throw new InvalidArgumentException(
+        "No puedes reemplazar y quitar la imagen al mismo tiempo."
+    );
+
+}
+
+if ($imagenNueva !== "") {
+
+    // GUARDAR NUEVA FOTOGRAFÍA
+
+    $rutaNueva = $this->guardarImagenProducto(
+        $imagenNueva
+    );
+
+    $campos["image_path"] = $rutaNueva;
+
+} elseif ($quitarImagen) {
+
+    // QUITAR FOTOGRAFÍA ACTUAL
+
+    $campos["image_path"] = "";
+
+}
+
 
                 /* ===========================
                    GUARDAR EN MYSQL
@@ -12964,15 +13429,32 @@ if ($campos["barcode"] !== null && (!$anterior || $campos["barcode"] !== $anteri
                 }
 
 
-                // CONFIRMAR TRANSACCIÓN
+               // CONFIRMAR TRANSACCIÓN
 
-                if (!$this->conn->commit()) {
+$intentoCommit = true;
 
-                    throw new RuntimeException(
-                        "No fue posible guardar el producto."
-                    );
+if (!$this->conn->commit()) {
 
-                }
+    throw new RuntimeException(
+        "No fue posible guardar el producto."
+    );
+
+}
+
+
+// LIMPIAR FOTOGRAFÍA ANTERIOR
+
+if (
+    $anterior &&
+    array_key_exists("image_path", $campos) &&
+    ($anterior["image_path"] ?? "") !== $campos["image_path"]
+) {
+
+    $this->eliminarImagenProductoSinUso(
+        $anterior["image_path"] ?? null
+    );
+
+}
 
                 return [
 
@@ -13000,6 +13482,14 @@ if ($campos["barcode"] !== null && (!$anterior || $campos["barcode"] !== $anteri
             } catch (Throwable $e) {
 
                 $this->conn->rollback();
+
+                if ($rutaNueva !== null && !$intentoCommit) {
+
+        $this->eliminarImagenProductoSinUso(
+            $rutaNueva
+        );
+
+    }
 
                 throw $e;
 

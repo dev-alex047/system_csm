@@ -733,20 +733,63 @@ function pintarListadoProductos(productos) {
 
         });
 
-        $identidad.append(
+        // FOTOGRAFÍA O ICONO DEL PRODUCTO
 
-            $("<span>", {
+const rutaImagen = rutaImagenProducto(
+    producto.image_path
+);
 
-                class: "prod-icono-tabla"
+const $miniatura = $("<span>", {
 
-            }).append(
+    class: "prod-icono-tabla"
 
-                $("<i>", {class: icono})
+});
 
-            )
+if (rutaImagen) {
+
+    const $imagen = $("<img>", {
+
+        src: rutaImagen,
+
+        alt: producto.name,
+
+        loading: "lazy",
+
+        decoding: "async",
+
+        class: "prod-miniatura"
+
+    });
+
+    $imagen.on("error", function() {
+
+        $(this).remove();
+
+        $miniatura.append(
+
+            $("<i>", {
+                class: icono
+            })
 
         );
 
+    });
+
+    $miniatura.append($imagen);
+
+} else {
+
+    $miniatura.append(
+
+        $("<i>", {
+            class: icono
+        })
+
+    );
+
+}
+
+$identidad.append($miniatura);
         const $info = $("<div>", {
 
             class: "prod-info-articulo"
@@ -1295,6 +1338,7 @@ async function renderFormularioProducto(id = 0) {
         actualizarInterfazProductos();
 
         actualizarResumenProductos();
+        actualizarImagenProducto();
 
         p.inicial = obtenerDatosFormularioProducto();
 
@@ -1452,6 +1496,112 @@ function pintarFormularioProducto() {
                         </div>
 
                         <div class="row g-3">
+
+                        <!-- FOTOGRAFÍA DEL PRODUCTO -->
+
+<div class="col-12">
+
+    <label class="form-label">
+        Imagen del producto
+        <small class="text-secondary">(opcional)</small>
+    </label>
+
+    <input type="hidden"
+           name="imagen_nueva"
+           id="prodImagenNueva"
+           value="">
+
+    <input type="hidden"
+           name="imagen_quitar"
+           id="prodImagenQuitar"
+           value="0">
+
+    <input type="file"
+           id="prodImagenArchivo"
+           accept="image/*"
+           class="d-none">
+
+    <input type="file"
+           id="prodImagenCamara"
+           accept="image/*"
+           capture="environment"
+           class="d-none">
+
+    <div class="prod-imagen-editor">
+
+        <div class="prod-imagen-preview">
+
+            <img id="prodImagenPreview"
+                 alt="Fotografía del producto"
+                 class="d-none">
+
+            <div id="prodImagenVacia"
+                 class="prod-imagen-vacia">
+
+                <i class="bi bi-image"></i>
+
+                <span>Sin imagen</span>
+
+            </div>
+
+        </div>
+
+        <div class="prod-imagen-informacion">
+
+            <strong id="prodImagenTitulo">
+                Agrega una fotografía
+            </strong>
+
+            <p id="prodImagenDescripcion">
+                Escanea el producto, selecciona una imagen
+                o toma una fotografía.
+            </p>
+
+            <div class="prod-imagen-acciones">
+
+                <button type="button"
+                        id="btnSeleccionarImagenProducto"
+                        class="btn btn-outline-success">
+
+                    <i class="bi bi-upload"></i>
+
+                    <span>Seleccionar imagen</span>
+
+                </button>
+
+                <button type="button"
+                        id="btnFotografiarProducto"
+                        class="btn btn-outline-success">
+
+                    <i class="bi bi-camera"></i>
+
+                    <span>Cámara</span>
+
+                </button>
+
+                <button type="button"
+                        id="btnQuitarImagenProducto"
+                        class="btn prod-imagen-quitar d-none">
+
+                    <i class="bi bi-trash3"></i>
+
+                    Quitar
+
+                </button>
+
+            </div>
+
+            <small id="prodImagenEstado"
+                   role="status"
+                   aria-live="polite"
+                   class="prod-imagen-estado">
+            </small>
+
+        </div>
+
+    </div>
+
+</div>
 
                             ${campoProducto(
                                 "name",
@@ -3189,6 +3339,16 @@ async function guardarProductoFormulario() {
 
     if (p.escaneando) return;
 
+    if ($("#prodImagenNueva").data("lectura")) {
+
+    $("#prodImagenEstado").text(
+        "La fotografía todavía se está preparando."
+    );
+
+    return;
+
+}
+
 if (p.consultaBarcode) {
 
     cancelarConsultaBarcodeProducto();
@@ -4511,6 +4671,35 @@ function completarProductoDesdeBarcode(producto) {
 
     });
 
+    // COMPLETAR FOTOGRAFÍA DEL PRODUCTO
+
+const $imagenNueva = $("#prodImagenNueva");
+
+if (
+
+    producto.imagen_nueva &&
+
+    !$imagenNueva.val() &&
+
+    !$imagenNueva.data("lectura") &&
+
+    !estadoProductos.producto?.image_path &&
+
+    $("#prodImagenQuitar").val() !== "1"
+
+) {
+
+    if (asignarImagenProducto(
+        producto.imagen_nueva,
+        "UPCitemdb"
+    )) {
+
+        completados++;
+
+    }
+
+}
+
 
     // REUTILIZAR LA LÓGICA EXISTENTE DEL FORMULARIO
 
@@ -4884,11 +5073,445 @@ async function escanearBarcodeProducto(
 
 }
 
+
+function rutaImagenProducto(valor) {
+
+    const ruta = String(valor ?? "").trim();
+
+    return /^uploads\/productos\/[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp)$/i.test(ruta)
+
+        ? ruta
+
+        : "";
+
+}
+
+function actualizarImagenProducto() {
+
+    const p = estadoProductos;
+
+    const $nueva = $("#prodImagenNueva");
+
+    if (!$nueva.length) return;
+
+    const nueva = String($nueva.val() || "");
+
+    const quitar = $("#prodImagenQuitar").val() === "1";
+
+    const anterior = quitar
+
+        ? ""
+
+        : rutaImagenProducto(p.producto?.image_path);
+
+    const src = nueva || anterior;
+
+    const tieneImagen = Boolean(src);
+
+    const origen = $nueva.data("origen") || "";
+
+    const $img = $("#prodImagenPreview");
+
+    $img.off("error.prodImagen");
+
+    if (tieneImagen) {
+
+        $img.on("error.prodImagen", function() {
+
+            $(this).addClass("d-none");
+
+            $("#prodImagenVacia").removeClass("d-none");
+
+            $("#prodImagenEstado").text(
+                "No fue posible visualizar la fotografía."
+            );
+
+        });
+
+        $img.attr("src", src);
+
+    } else {
+
+        $img.removeAttr("src");
+
+    }
+
+    $img.toggleClass("d-none", !tieneImagen);
+
+    $("#prodImagenVacia").toggleClass(
+        "d-none",
+        tieneImagen
+    );
+
+    $("#btnQuitarImagenProducto").toggleClass(
+        "d-none",
+        !tieneImagen && !p.producto?.image_path
+    );
+
+    $("#btnSeleccionarImagenProducto span").text(
+
+        tieneImagen
+
+            ? "Cambiar imagen"
+
+            : "Seleccionar imagen"
+
+    );
+
+    $("#prodImagenTitulo").text(
+
+        nueva && origen === "UPCitemdb"
+
+            ? "Imagen encontrada automáticamente"
+
+            : nueva
+
+                ? "Nueva fotografía seleccionada"
+
+                : anterior
+
+                    ? "Fotografía actual"
+
+                    : "Agrega una fotografía"
+
+    );
+
+    $("#prodImagenDescripcion").text(
+
+        nueva && origen === "UPCitemdb"
+
+            ? "Fuente: UPCitemdb. Verifica que corresponda al producto."
+
+            : nueva
+
+                ? "La fotografía se guardará junto con el producto."
+
+                : anterior
+
+                    ? "Puedes reemplazarla o conservarla."
+
+                    : "Selecciona una imagen o toma una fotografía."
+
+    );
+
+}
+
+async function prepararArchivoImagenProducto(archivo) {
+
+    if (!archivo) return null;
+
+    if (archivo.size > 15 * 1024 * 1024) {
+
+        throw new Error(
+            "Selecciona una imagen menor a 15 MB."
+        );
+
+    }
+
+    if (
+        archivo.type &&
+        !/^image\/(?:jpeg|png|webp|heic|heif)$/i.test(archivo.type)
+    ) {
+
+        throw new Error(
+            "Selecciona una fotografía JPG, PNG o WEBP."
+        );
+
+    }
+
+    const url = URL.createObjectURL(archivo);
+
+    try {
+
+        const imagen = await new Promise(function(resolve, reject) {
+
+            const img = new Image();
+
+            img.onload = function() {
+                resolve(img);
+            };
+
+            img.onerror = function() {
+
+                reject(new Error(
+                    "No fue posible abrir la imagen. Prueba con formato JPG."
+                ));
+
+            };
+
+            img.src = url;
+
+        });
+
+        const ancho = imagen.naturalWidth;
+
+        const alto = imagen.naturalHeight;
+
+        if (!ancho || !alto) {
+
+            throw new Error("La fotografía no es válida.");
+
+        }
+
+        const escala = Math.min(
+            1,
+            1200 / Math.max(ancho, alto)
+        );
+
+        const canvas = document.createElement("canvas");
+
+        canvas.width = Math.max(
+            1,
+            Math.round(ancho * escala)
+        );
+
+        canvas.height = Math.max(
+            1,
+            Math.round(alto * escala)
+        );
+
+        const contexto = canvas.getContext("2d");
+
+        if (!contexto) {
+
+            throw new Error(
+                "No fue posible procesar la fotografía."
+            );
+
+        }
+
+        contexto.fillStyle = "#ffffff";
+
+        contexto.fillRect(
+            0, 0,
+            canvas.width,
+            canvas.height
+        );
+
+        contexto.drawImage(
+            imagen,
+            0, 0,
+            canvas.width,
+            canvas.height
+        );
+
+        const resultado = canvas.toDataURL(
+            "image/jpeg",
+            0.85
+        );
+
+        if (
+            !resultado.startsWith("data:image/jpeg;base64,") ||
+            resultado.length > 2800000
+        ) {
+
+            throw new Error(
+                "No fue posible optimizar la fotografía."
+            );
+
+        }
+
+        return resultado;
+
+    } finally {
+
+        URL.revokeObjectURL(url);
+
+    }
+
+}
+
+function asignarImagenProducto(imagen, origen = "MANUAL") {
+
+    if (
+        typeof imagen !== "string" ||
+        imagen.length > 2800000 ||
+        !imagen.startsWith("data:image/jpeg;base64,")
+    ) return false;
+
+    const $nueva = $("#prodImagenNueva");
+
+    if (!$nueva.length) return false;
+
+    $nueva
+
+        .val(imagen)
+
+        .data("origen", origen);
+
+    $("#prodImagenQuitar").val("0");
+
+    $("#prodImagenEstado").text("");
+
+    actualizarImagenProducto();
+
+    detectarCambiosProducto();
+
+    return true;
+
+}
+
+async function seleccionarArchivoImagenProducto(archivo) {
+
+    const p = estadoProductos;
+
+    if (
+        !archivo ||
+        p.guardando ||
+        p.resultadoIncierto ||
+        !p.abierto ||
+        p.vista !== "formulario"
+    ) return;
+
+    const peticion = p.peticion;
+
+    const $nueva = $("#prodImagenNueva");
+
+    // IDENTIFICADOR DE LA SELECCIÓN ACTUAL
+
+    const lectura = {};
+
+    $nueva.data("lectura", lectura);
+
+    $("#prodImagenEstado").text(
+        "Preparando fotografía..."
+    );
+
+    try {
+
+        const imagen = await prepararArchivoImagenProducto(
+            archivo
+        );
+
+        if (
+            !vistaProductosValida(peticion, "formulario") ||
+            $nueva.data("lectura") !== lectura ||
+            p.guardando ||
+            p.resultadoIncierto
+        ) return;
+
+        if (!asignarImagenProducto(imagen, "MANUAL")) {
+
+            throw new Error(
+                "No fue posible seleccionar la fotografía."
+            );
+
+        }
+
+        $("#prodImagenEstado").text(
+            "Fotografía lista para guardar."
+        );
+
+    } catch (error) {
+
+        if (
+            vistaProductosValida(peticion, "formulario") &&
+            $nueva.data("lectura") === lectura
+        ) {
+
+            $("#prodImagenEstado").text(
+                error.message || "No se pudo procesar la imagen."
+            );
+
+        }
+
+    } finally {
+
+        if ($nueva.data("lectura") === lectura) {
+
+            $nueva.removeData("lectura");
+
+        }
+
+    }
+
+}
+
 function bindProductos() {
 
     const $doc = $(document);
 
     const p = estadoProductos;
+
+
+    // SELECCIONAR FOTOGRAFÍA DESDE LA GALERÍA
+
+$doc.on(
+    "click",
+    "#btnSeleccionarImagenProducto",
+    function() {
+
+        if (p.guardando || p.resultadoIncierto) return;
+
+        $("#prodImagenArchivo").trigger("click");
+
+    }
+);
+
+
+// TOMAR FOTOGRAFÍA DESDE EL CELULAR
+
+$doc.on(
+    "click",
+    "#btnFotografiarProducto",
+    function() {
+
+        if (p.guardando || p.resultadoIncierto) return;
+
+        $("#prodImagenCamara").trigger("click");
+
+    }
+);
+
+
+// PROCESAR FOTOGRAFÍA SELECCIONADA
+
+$doc.on(
+    "change",
+    "#prodImagenArchivo, #prodImagenCamara",
+    function() {
+
+        const archivo = this.files?.[0];
+
+        this.value = "";
+
+        if (!archivo) return;
+
+        seleccionarArchivoImagenProducto(archivo);
+
+    }
+);
+
+
+// QUITAR FOTOGRAFÍA
+
+$doc.on(
+    "click",
+    "#btnQuitarImagenProducto",
+    function() {
+
+        if (p.guardando || p.resultadoIncierto) return;
+
+        $("#prodImagenNueva")
+
+            .val("")
+
+            .removeData("origen")
+
+            .removeData("lectura");
+
+        $("#prodImagenQuitar").val("1");
+
+        $("#prodImagenEstado").text(
+            "El cambio se aplicará al guardar."
+        );
+
+        actualizarImagenProducto();
+
+        detectarCambiosProducto();
+
+    }
+);
 
     // ESCANEAR Y AUTOCOMPLETAR PRODUCTO
 
