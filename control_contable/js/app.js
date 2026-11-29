@@ -59,7 +59,7 @@ const state = {
 state.ventaNota = crearBorradorVentaNota();
 state.filtrosVentas = {buscar:"",tipo:"TODAS",inicio:"",fin:""};
 state.peticionVentas = 0;
-
+state.escaneandoVenta = false;
 
 $(document).ready(function() {
     $.ajax({
@@ -390,6 +390,449 @@ errorContexto: "",
 
 }
 
+/* ==========================================
+   ESCANEO DE PRODUCTOS EN VENTAS
+========================================== */
+
+function agregarProductoEscaneadoVenta(producto) {
+
+    const venta = state.ventaNota;
+
+    const id = Number(producto?.id);
+
+    if (!Number.isSafeInteger(id) || id < 1) {
+
+        return {
+
+            ok: false,
+
+            mensaje: "El producto recibido no es válido."
+
+        };
+
+    }
+
+    const especial =
+        producto.modo_precio === "ESPECIAL";
+
+    const variable =
+        Number(producto.precio_variable) === 1;
+
+
+    // AGRUPAR PRODUCTOS NORMALES CON PRECIO FIJO
+
+    const existente = !especial && !variable
+
+        ? venta.items.find(function(item) {
+
+            return Number(item.product_id) === id &&
+
+                !item.especial &&
+
+                !item.variable &&
+
+                item.origen === "CATALOGO";
+
+        })
+
+        : null;
+
+
+    if (existente) {
+
+        const actual = numeroNotaValido(
+
+            existente.cantidad,
+
+            0.01,
+
+            100000
+
+        );
+
+        if (actual === null || actual + 1 > 100000) {
+
+            return {
+
+                ok: false,
+
+                mensaje:
+                    "Revisa la cantidad actual del producto."
+
+            };
+
+        }
+
+        existente.cantidad = String(
+
+            (Math.round(actual * 100) + 100) / 100
+
+        );
+
+        existente.cotizacion = null;
+
+        const $fila = $(
+
+            "#detalleVentaNota tr[data-item-id='" +
+
+            existente.id +
+
+            "']"
+
+        );
+
+        $fila.find('[data-item-campo="cantidad"]')
+
+            .val(existente.cantidad);
+
+        actualizarPreciosVenta();
+
+        return {
+
+            ok: true,
+
+            id: id,
+
+            mensaje:
+                existente.nombre +
+                " · Cantidad: " +
+                existente.cantidad
+
+        };
+
+    }
+
+
+    // APROVECHAR UNA FILA VACÍA EXISTENTE
+
+    let item = venta.items.find(function(i) {
+
+        return !i.product_id &&
+
+            !String(i.codigo || "").trim() &&
+
+            !String(i.nombre || "").trim() &&
+
+            !String(i.precio || "").trim() &&
+
+            !String(i.unidad || "").trim() &&
+
+            String(i.cantidad) === "1";
+
+    });
+
+
+    // CREAR UNA FILA SOLAMENTE SI ES NECESARIO
+
+    if (!item) {
+
+        if (venta.items.length >= 100) {
+
+            return {
+
+                ok: false,
+
+                mensaje:
+                    "La venta admite hasta 100 renglones."
+
+            };
+
+        }
+
+        item = agregarItemVentaNota(false);
+
+    }
+
+
+    // UTILIZAR LA MISMA LÓGICA DEL AUTOCOMPLETADO
+
+    if (!aplicarProductoCatalogoVenta(item, producto)) {
+
+        return {
+
+            ok: false,
+
+            mensaje:
+                "No fue posible agregar el artículo."
+
+        };
+
+    }
+
+    let mensaje = item.nombre + " · Agregado";
+
+    if (especial) {
+
+        mensaje += ". Selecciona su presentación al terminar.";
+
+    } else if (variable) {
+
+        mensaje += ". Captura su precio al terminar.";
+
+    }
+
+    return {
+
+        ok: true,
+
+        id: id,
+
+        mensaje: mensaje
+
+    };
+
+}
+
+async function escanearProductosVenta() {
+
+    const venta = state.ventaNota;
+
+    const versionVista = state.versionVista;
+
+    const tipoVenta = venta.tipo;
+
+    const formulario = document.getElementById(
+        "formVentaNota"
+    );
+
+    if (
+
+        !formulario ||
+
+        state.moduloActual !== "ventas" ||
+
+        state.submoduloActual !== "captura" ||
+
+        venta.tipoBloqueado ||
+
+        state.guardandoVentaNota ||
+
+        state.guardandoVentaRapida ||
+
+        state.escaneandoVenta
+
+    ) return;
+
+    state.escaneandoVenta = true;
+
+    $("#btnEscanearVenta").prop("disabled", true);
+
+
+    function ventaVigente() {
+
+        return state.ventaNota === venta &&
+
+            state.versionVista === versionVista &&
+
+            state.submoduloActual === "captura" &&
+
+            state.moduloActual === "ventas" &&
+
+            venta.tipo === tipoVenta &&
+
+            document.getElementById("formVentaNota")
+                === formulario &&
+
+            !venta.tipoBloqueado &&
+
+            !state.guardandoVentaNota &&
+
+            !state.guardandoVentaRapida;
+
+    }
+
+
+    try {
+
+        await escanearCodigoCSM({
+
+            continuo: true,
+
+            titulo: "Escanear productos",
+
+            descripcion:
+                "Escanea los artículos de la venta. " +
+                "La cámara permanecerá abierta.",
+
+            target: document.body,
+
+            alCodigo: async function(codigo, vigente) {
+
+                if (!vigente() || !ventaVigente()) {
+
+                    return {
+
+                        ok: false,
+
+                        mensaje: "La captura ya no está disponible."
+
+                    };
+
+                }
+
+                let respuesta;
+
+                try {
+
+                    respuesta = await $.ajax({
+
+                        type: "POST",
+
+                        url: "php/index.php",
+
+                        dataType: "json",
+
+                        timeout: 10000,
+
+                        data: {
+
+                            action: "buscarProductosVenta",
+
+                            buscar: codigo,
+
+                            modo: "BARCODE"
+
+                        }
+
+                    });
+
+                } catch (error) {
+
+                    return {
+
+                        ok: false,
+
+                        mensaje:
+
+                            error.responseJSON?.answer ||
+
+                            "No fue posible consultar el catálogo."
+
+                    };
+
+                }
+
+
+                // EVITAR MODIFICAR UNA VENTA CERRADA O DIFERENTE
+
+                if (!vigente() || !ventaVigente()) {
+
+                    return {
+
+                        ok: false,
+
+                        mensaje: "La lectura fue cancelada."
+
+                    };
+
+                }
+
+                if (
+                    respuesta.status !== "ok" ||
+                    !Array.isArray(respuesta.results)
+                ) {
+
+                    return {
+
+                        ok: false,
+
+                        mensaje:
+
+                            respuesta.answer ||
+
+                            "Respuesta del catálogo inválida."
+
+                    };
+
+                }
+
+                const productos = respuesta.results;
+
+
+                // PRODUCTO NO REGISTRADO
+
+                if (!productos.length) {
+
+                    return {
+
+                        ok: false,
+
+                        mensaje:
+                            "Código " + codigo +
+                            " no registrado en el catálogo."
+
+                    };
+
+                }
+
+
+                // CÓDIGO DUPLICADO
+
+                if (productos.length !== 1) {
+
+                    return {
+
+                        ok: false,
+
+                        mensaje:
+                            "El código pertenece a varios productos. " +
+                            "Revisa el catálogo."
+
+                    };
+
+                }
+
+
+                // AGREGAR PRODUCTO A LA VENTA
+
+                return agregarProductoEscaneadoVenta(
+
+                    productos[0]
+
+                );
+
+            }
+
+        });
+
+    } catch (error) {
+
+        console.error(
+            "Error del escáner de ventas:",
+            error
+        );
+
+        if (ventaVigente()) {
+
+            Swal.fire({
+
+                icon: "error",
+
+                title: "Escáner no disponible",
+
+                text: error.message ||
+                    "No fue posible iniciar el escaneo.",
+
+                confirmButtonColor: "#086b47"
+
+            });
+
+        }
+
+    } finally {
+
+        state.escaneandoVenta = false;
+
+        if (ventaVigente()) {
+
+            $("#btnEscanearVenta").prop("disabled", false);
+
+        }
+
+    }
+
+}
+
 function bindVentaNota() {
     $(document).on("click", ".js-tipo-venta", function() {
 
@@ -453,6 +896,20 @@ function bindVentaNota() {
 
 });
     $(document).on("click","#btnAgregarItemNota",function(){agregarItemVentaNota();});
+
+    $(document).on(
+
+    "click",
+
+    "#btnEscanearVenta",
+
+    function() {
+
+        escanearProductosVenta();
+
+    }
+
+);
 
     $(document).on("click",".btnEliminarItemNota",function(){
         const id = Number($(this).closest("tr").attr("data-item-id"));
@@ -667,10 +1124,15 @@ cotizacion: null,
     state.ventaNota.items.push(item);
     insertarFilaVentaNota(item);
     actualizarTotalesVentaNota();
-   if (enfocar) {
+    if (enfocar) {
+
     $("#detalleVentaNota tr:last [data-item-campo='nombre']")
+
         .trigger("focus");
+
 }
+
+return item;
 }
 
 function insertarFilaVentaNota(item) {
@@ -1099,13 +1561,11 @@ if (esNota && Number(venta.destino_id) > 0 &&
 }
 
 function revisarVentaNota() {
+    if (state.escaneandoVenta) return;
 
     if (!validarVentaNota()) return;
 
-    if (
-        state.guardandoVentaNota ||
-        state.guardandoVentaRapida
-    ) return;
+    if (state.guardandoVentaNota || state.guardandoVentaRapida) return;
 
     const venta = state.ventaNota;
     const esNota = venta.tipo === "nota";
@@ -5269,6 +5729,76 @@ function bindUnidadesVenta_old() {
 });
 }
 
+/* ==========================================
+   ASIGNAR PRODUCTO DEL CATÁLOGO A LA VENTA
+========================================== */
+
+function aplicarProductoCatalogoVenta(item, producto) {
+
+    const id = Number(producto?.id);
+
+    if (
+        !item ||
+        !Number.isSafeInteger(id) ||
+        id < 1
+    ) return false;
+
+    const $fila = $(
+
+        "#detalleVentaNota tr[data-item-id='" +
+
+        item.id +
+
+        "']"
+
+    );
+
+    if (!$fila.length) return false;
+
+    Object.assign(item, {
+
+        product_id: id,
+
+        origen: "CATALOGO",
+
+        codigo: String(producto.codigo || ""),
+
+        nombre: String(producto.nombre || ""),
+
+        unidad: String(producto.unidad || ""),
+
+        unidadCatalogo: true,
+
+        especial: producto.modo_precio === "ESPECIAL",
+
+        variable: Number(producto.precio_variable) === 1,
+
+        presentacion_id: 0,
+
+        vehiculo_id: 0,
+
+        cotizacion: null,
+
+        precio: ""
+
+    });
+
+    $fila.find('[data-item-campo="codigo"]')
+
+        .val(item.codigo);
+
+    $fila.find('[data-item-campo="nombre"]')
+
+        .val(item.nombre);
+
+    pintarArticuloComercialVenta(item);
+
+    actualizarPreciosVenta();
+
+    return true;
+
+}
+
 function activarAutocompleteProducto(fila) {
     const $fila = $(fila);
 
@@ -5326,40 +5856,37 @@ function activarAutocompleteProducto(fila) {
             });
         },
 
-        select: function(event, ui) {
-    const p = ui.item.producto;
+   select: function(event, ui) {
+
     const item = obtenerItemUnidad($fila);
 
-    if (!item) return false;
+    if (!aplicarProductoCatalogoVenta(
+        item,
+        ui.item.producto
+    )) {
 
-    Object.assign(item, {
-        product_id: Number(p.id),
-        origen: "CATALOGO",
-        codigo: String(p.codigo || ""),
-        nombre: String(p.nombre || ""),
-        unidad: String(p.unidad || ""),
-        unidadCatalogo: true,
-        especial: p.modo_precio === "ESPECIAL",
-        variable: Number(p.precio_variable) === 1,
-        presentacion_id: 0,
-        vehiculo_id: 0,
-        cotizacion: null,
-        precio: ""
-    });
+        return false;
 
-    $fila.find('[data-item-campo="codigo"]').val(item.codigo);
-    $fila.find('[data-item-campo="nombre"]').val(item.nombre);
-
-    pintarArticuloComercialVenta(item);
-    actualizarPreciosVenta();
+    }
 
     if (item.variable) {
-        $fila.find('[data-item-campo="precio"]').trigger("focus");
+
+        $fila.find('[data-item-campo="precio"]')
+
+            .trigger("focus");
+
     } else {
-        $fila.find('[data-item-campo="cantidad"]').trigger("focus").select();
+
+        $fila.find('[data-item-campo="cantidad"]')
+
+            .trigger("focus")
+
+            .select();
+
     }
 
     return false;
+
 }
     });
 }

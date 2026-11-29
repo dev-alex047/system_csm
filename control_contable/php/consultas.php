@@ -239,7 +239,18 @@ public function buscarProductosVenta($data = []) {
 
         $productos = [];
 
-        if (strlen($buscar) >= 2) {
+
+$modoBarcode = ($data["modo"] ?? "") === "BARCODE";
+
+if ($modoBarcode && !preg_match('/^[A-Za-z0-9._-]{1,50}$/D', $buscar)) {
+
+    throw new InvalidArgumentException(
+        "El código de barras no es válido."
+    );
+
+}
+
+if ($modoBarcode || strlen($buscar) >= 2) {
 
             $escapado = str_replace(
                 ["!", "%", "_"],
@@ -249,6 +260,62 @@ public function buscarProductosVenta($data = []) {
 
             $contiene = "%" . $escapado . "%";
             $empieza = $escapado . "%";
+
+            // BÚSQUEDA EXACTA DESDE EL ESCÁNER
+
+if ($modoBarcode) {
+
+    $alternativo = $buscar;
+
+    // COMPATIBILIDAD ENTRE UPC-A Y EAN-13
+
+    if (preg_match('/^[0-9]{12}$/D', $buscar)) {
+
+        $alternativo = "0" . $buscar;
+
+    } elseif (preg_match('/^0[0-9]{12}$/D', $buscar)) {
+
+        $alternativo = substr($buscar, 1);
+
+    }
+
+    $stmt = $this->ejecutarSqlVenta(
+
+        "SELECT
+            id,
+            code,
+            name,
+            unit,
+            public_price AS precio1,
+            modo_precio,
+            tipo_producto,
+            precio_variable
+
+         FROM products
+
+         WHERE corp_id = ?
+           AND eliminado = 0
+           AND barcode IN (?, ?)
+
+         ORDER BY id ASC
+
+         LIMIT 2",
+
+        "sss",
+
+        [
+
+            $corp,
+
+            $buscar,
+
+            $alternativo
+
+        ]
+
+    );
+
+} else {
 
             $stmt = $this->ejecutarSqlVenta(
 
@@ -300,8 +367,10 @@ public function buscarProductosVenta($data = []) {
                 ]
 
             );
+            }
 
             $resultado = $stmt->get_result();
+            
 
             while ($fila = $resultado->fetch_assoc()) {
 

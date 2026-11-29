@@ -1500,3 +1500,69 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
 .js-configurar-flete-venta:hover {
     text-decoration: underline;
 }
+
+/* ==========================================
+   ACCIONES DE ARTÍCULOS DE VENTA
+========================================== */
+
+.venta-acciones-articulos {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 9px;
+}
+
+.venta-acciones-articulos .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 9px 14px;
+    border-radius: 9px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+#btnEscanearVenta {
+    border-color: #8ab9a2;
+    color: #086b47;
+    background: rgba(8, 107, 71, .04);
+}
+
+#btnEscanearVenta:hover {
+    color: #ffffff;
+    background: #086b47;
+    border-color: #086b47;
+}
+
+#btnEscanearVenta i {
+    font-size: 19px;
+}
+
+@media (max-width: 576px) {
+
+    .venta-acciones-articulos {
+        width: 100%;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+    }
+
+    .venta-acciones-articulos .btn {
+        min-height: 46px;
+        white-space: normal;
+        font-size: 12px;
+        padding: 8px;
+    }
+
+}
+
+@media (max-width: 350px) {
+
+    .venta-acciones-articulos {
+        grid-template-columns: 1fr;
+    }
+
+}

@@ -475,11 +475,34 @@
                 <div class="nota-seccion-titulo justify-content-between flex-wrap">
                     <div class="d-flex align-items-center gap-3">
                         <i class="bi bi-basket"></i>
-                        <div><h2>Artículos de la venta</h2><small>Agrega productos o conceptos manualmente.</small></div>
+                        <div>
+    <h2>Artículos de la venta</h2>
+    <small>Busca, escanea o captura productos manualmente.</small>
+</div>
                     </div>
-                    <button type="button" id="btnAgregarItemNota" class="btn btn-success btn-sm">
-                        <i class="bi bi-plus-lg me-1"></i>Agregar artículo
-                    </button>
+                   <div class="venta-acciones-articulos">
+
+    <button type="button"
+            id="btnEscanearVenta"
+            class="btn btn-outline-success btn-sm">
+
+        <i class="bi bi-upc-scan"></i>
+
+        <span>Escanear productos</span>
+
+    </button>
+
+    <button type="button"
+            id="btnAgregarItemNota"
+            class="btn btn-success btn-sm">
+
+        <i class="bi bi-plus-lg"></i>
+
+        <span>Agregar artículo</span>
+
+    </button>
+
+</div>
                 </div>
                 <div class="table-responsive">
                     <table class="table nota-tabla align-middle mb-0">

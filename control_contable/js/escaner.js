@@ -85,12 +85,7 @@ function normalizarCodigoEscaneado(valor) {
 
 }
 
-
-/* ==========================================
-   LECTURA DE LA REGIÓN VISIBLE
-========================================== */
-
-function iniciarLecturaZonaCSM(video, visor, obtenerZoom, alDetectar, alEsperar) {
+function iniciarLecturaZonaCSM(video, visor, obtenerZoom, alDetectar, alEsperar, continuo = false) {
 
     const lector = new ZXingBrowser.BrowserMultiFormatReader();
 
@@ -206,10 +201,20 @@ function iniciarLecturaZonaCSM(video, visor, obtenerZoom, alDetectar, alEsperar)
                     );
 
                     if (codigo) {
-                        detener();
-                        alDetectar(codigo);
-                        return;
-                    }
+
+    if (!continuo) {
+
+        detener();
+
+        alDetectar(codigo);
+
+        return;
+
+    }
+
+    alDetectar(codigo);
+
+}
                 }
 
             }
@@ -237,16 +242,31 @@ async function escanearCodigoCSM(opciones = {}) {
 
     const configuracion = {
 
-        titulo: "Escanear código",
+    titulo: "Escanear código",
 
-        descripcion:
-            "Coloca el código de barras frente a la cámara.",
+    descripcion:
+        "Coloca el código de barras frente a la cámara.",
 
-        target: document.body,
+    target: document.body,
 
-        ...opciones
+    continuo: false,
 
-    };
+    alCodigo: null,
+
+    ...opciones
+
+};
+
+if (
+    configuracion.continuo &&
+    typeof configuracion.alCodigo !== "function"
+) {
+
+    throw new Error(
+        "El escáner continuo requiere una función de procesamiento."
+    );
+
+}
 
     if (!window.isSecureContext ||
         !navigator.mediaDevices?.getUserMedia) {
@@ -302,6 +322,18 @@ prepararAudioEscanerCSM();
     let popup = null;
     let cerrado = false;
     let codigoLeido = null;
+
+    // CONTROL DE LECTURAS CONTINUAS
+
+let procesandoCodigo = false;
+
+let ultimoCodigo = "";
+
+let ultimaClave = "";
+
+let lecturasCorrectas = 0;
+
+const productosDetectados = new Set();
 
 
     // LIBERAR LOS RECURSOS DE LA CÁMARA
@@ -445,6 +477,47 @@ prepararAudioEscanerCSM();
 
                     </div>
 
+                    ${configuracion.continuo ? `
+
+    <div class="csm-escaner-resumen">
+
+        <div class="csm-escaner-indicador">
+
+            <strong class="csm-escaner-total">0</strong>
+
+            <small>Lecturas agregadas</small>
+
+        </div>
+
+        <div class="csm-escaner-indicador">
+
+            <strong class="csm-escaner-distintos">0</strong>
+
+            <small>Productos distintos</small>
+
+        </div>
+
+    </div>
+
+    <button type="button"
+            class="btn btn-outline-success csm-escaner-repetir"
+            disabled>
+
+        <i class="bi bi-plus-circle"></i>
+
+        <span>Otra unidad del último código</span>
+
+    </button>
+
+    <small class="csm-escaner-ayuda">
+
+        Escanea otro producto o utiliza el botón
+        para agregar otra unidad del mismo artículo.
+
+    </small>
+
+` : ""}
+
                 </div>
 
             `,
@@ -459,7 +532,17 @@ customClass: {
 
             showCancelButton: true,
 
-            cancelButtonText: "Cancelar escaneo",
+            cancelButtonText: configuracion.continuo
+
+    ? "Terminar escaneo"
+
+    : "Cancelar escaneo",
+
+cancelButtonColor: configuracion.continuo
+
+    ? "#086b47"
+
+    : "#64748b",
 
             cancelButtonColor: "#64748b",
 
@@ -642,6 +725,203 @@ if (capacidades.torch === true && btnLinterna) {
 
 }
 
+/* ==========================================
+   PROCESAMIENTO DE LECTURAS CONTINUAS
+========================================== */
+
+const btnRepetir = elemento.querySelector(
+    ".csm-escaner-repetir"
+);
+
+const contadorTotal = elemento.querySelector(
+    ".csm-escaner-total"
+);
+
+const contadorDistintos = elemento.querySelector(
+    ".csm-escaner-distintos"
+);
+
+
+function lecturaVigente() {
+
+    return !cerrado &&
+        popup &&
+        Swal.getPopup() === popup;
+
+}
+
+
+async function procesarLecturaContinua(
+    codigo,
+    repetir = false
+) {
+
+    if (
+        !lecturaVigente() ||
+        procesandoCodigo ||
+        !codigo
+    ) return;
+
+
+    // NORMALIZAR UPC-A Y EAN-13 CON CERO INICIAL
+    // ÚNICAMENTE PARA CONTROLAR REPETICIONES
+
+    const clave = codigo.replace(
+        /^0(?=\d{12}$)/,
+        ""
+    );
+
+
+    // EVITAR LEER INDEFINIDAMENTE EL MISMO PRODUCTO
+
+    if (!repetir && clave === ultimaClave) {
+
+        return;
+
+    }
+
+    ultimoCodigo = codigo;
+
+    ultimaClave = clave;
+
+    procesandoCodigo = true;
+
+    if (btnRepetir) {
+        btnRepetir.disabled = true;
+    }
+
+    estado.dataset.estado = "loading";
+
+    estado.textContent = "Buscando producto: " + codigo;
+
+    visor.classList.remove("csm-escaner-detectado");
+
+    let correcto = false;
+
+    try {
+
+        const resultado = await configuracion.alCodigo(
+
+            codigo,
+
+            lecturaVigente
+
+        );
+
+        if (!lecturaVigente()) return;
+
+        correcto = resultado?.ok === true;
+
+        if (correcto) {
+
+            lecturasCorrectas++;
+
+            productosDetectados.add(
+                String(resultado.id || clave)
+            );
+
+            if (contadorTotal) {
+
+                contadorTotal.textContent =
+                    lecturasCorrectas;
+
+            }
+
+            if (contadorDistintos) {
+
+                contadorDistintos.textContent =
+                    productosDetectados.size;
+
+            }
+
+            sonidoEscanerCSM("success");
+
+            if (navigator.vibrate) {
+
+                try {
+
+                    navigator.vibrate(100);
+
+                } catch (error) {}
+
+            }
+
+            visor.classList.add("csm-escaner-detectado");
+
+            estado.dataset.estado = "success";
+
+        } else {
+
+            sonidoEscanerCSM("error");
+
+            estado.dataset.estado = "error";
+
+        }
+
+        estado.textContent = resultado?.mensaje ||
+
+            (correcto
+
+                ? "Producto agregado correctamente."
+
+                : "No se encontró el producto.");
+
+    } catch (error) {
+
+        if (!lecturaVigente()) return;
+
+        sonidoEscanerCSM("error");
+
+        estado.dataset.estado = "error";
+
+        estado.textContent =
+
+            error.message ||
+
+            "No fue posible consultar el producto.";
+
+    } finally {
+
+        procesandoCodigo = false;
+
+        if (lecturaVigente() && btnRepetir) {
+
+            btnRepetir.disabled = false;
+
+            btnRepetir.querySelector("span").textContent =
+
+                correcto
+
+                    ? "Otra unidad del último código"
+
+                    : "Reintentar último código";
+
+        }
+
+    }
+
+}
+
+
+// PERMITIR AGREGAR OTRA UNIDAD DEL MISMO PRODUCTO
+
+if (btnRepetir) {
+
+    btnRepetir.addEventListener("click", function() {
+
+        if (ultimoCodigo) {
+
+            procesarLecturaContinua(
+                ultimoCodigo,
+                true
+            );
+
+        }
+
+    });
+
+}
+
 
 // INICIAR LECTURA
 
@@ -659,7 +939,21 @@ controles = iniciarLecturaZonaCSM(
 
     function(codigo) {
 
-        if (cerrado || codigoLeido !== null) return;
+    if (cerrado) return;
+
+    // MODALIDAD DE VENTAS
+
+    if (configuracion.continuo) {
+
+        procesarLecturaContinua(codigo);
+
+        return;
+
+    }
+
+    // MODALIDAD DE REGISTRO DE PRODUCTOS
+
+    if (codigoLeido !== null) return;
 
         codigoLeido = codigo;
 
@@ -685,9 +979,14 @@ controles = iniciarLecturaZonaCSM(
 
     },
 
-    function(tiempo) {
+   function(tiempo) {
 
-        if (tiempo > 20000) {
+    if (
+        configuracion.continuo &&
+        (procesandoCodigo || ultimoCodigo)
+    ) return;
+
+    if (tiempo > 20000) {
 
             estado.textContent =
                 "Prueba otro nivel de zoom, mejora la iluminación " +
@@ -701,7 +1000,9 @@ controles = iniciarLecturaZonaCSM(
 
         }
 
-    }
+    },
+    
+    configuracion.continuo
 
 );
 
