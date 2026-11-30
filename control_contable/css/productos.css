@@ -1343,3 +1343,53 @@
 .csm-escaner-linterna-estado:empty {
     display: none;
 }
+
+.prod-costeo-resumen {
+    padding: 20px;
+    border: 1px solid #dce6df;
+    background: #f3f8f5;
+    border-radius: 14px;
+}
+
+.prod-pills-tipo {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+}
+
+.prod-pills-tipo .nav-link {
+    white-space: nowrap;
+}
+
+#prodCosteoBox h6 {
+    color: #304b3d;
+    border-bottom: 1px solid #e1e9e4;
+    padding-bottom: 12px;
+}
+
+#prodCosteoBox {
+    scroll-margin-top: 20px;
+}
+
+@media (max-width: 576px) {
+    .prod-pills-tipo {
+        width: 100%;
+    }
+
+    .prod-pills-tipo .nav-link {
+        flex: 1;
+        padding: 10px 5px;
+        font-size: 12px;
+        white-space: normal;
+    }
+
+    .prod-pills-tipo .nav-link i {
+        display: block;
+        font-size: 18px;
+        margin-bottom: 4px;
+    }
+
+    .prod-costeo-resumen {
+        padding: 12px;
+    }
+}
