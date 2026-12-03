@@ -263,6 +263,22 @@ switch ($action) {
         $response = $consultas->anularValeMaterial($_POST);
         break;
 
+    case "getAlmacenes":
+        $response = $consultas->getAlmacenes($_POST);
+        break;
+        
+    case "getInventarioAlmacen":
+        $response = $consultas->getInventarioAlmacen($_POST);
+        break;
+        
+    case "getMovimientosAlmacen":
+        $response = $consultas->getMovimientosAlmacen($_POST);
+        break;
+        
+    case "guardarMovimientoAlmacen":
+        $response = $consultas->guardarMovimientoAlmacen($_POST);
+        break;
+
     default:
         $response["status"] = "warning";
         $response["answer"] = "La acción solicitada no es válida.";

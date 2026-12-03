@@ -6081,7 +6081,9 @@ if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; 
         $flete = (int)round($this->enteroCosteo($tarifa['importe'],2)*$multiplicador,0,PHP_ROUND_HALF_UP);
     }
     if ($subtotal<=0 || $subtotal+$flete>9999999999) throw new InvalidArgumentException('Total fuera de rango.');
-    return ['material'=>$p['material'],'presentacion'=>$p['nombre'],'cantidad'=>$cantidad,'cantidad_base'=>$base,'unidad_base'=>$p['unidad'],'viajes'=>$viajes,'precio_destino'=>$directo,'tarifa_id'=>$tarifa ? (int)$tarifa['id'] : null,'subtotal'=>$mxn($subtotal),'flete'=>$mxn($flete),'total'=>$mxn($subtotal+$flete),'componentes'=>$detalle,'avisos'=>$avisos];
+    return ['material'=>$p['material'],'presentacion'=>$p['nombre'],'cantidad'=>$cantidad,'cantidad_base'=>$base,
+    
+    'unidad_base'=>$p['unidad'],'viajes'=>$viajes,'precio_destino'=>$directo,'tarifa_id'=>$tarifa ? (int)$tarifa['id'] : null,'subtotal'=>$mxn($subtotal),'flete'=>$mxn($flete),'total'=>$mxn($subtotal+$flete),'componentes'=>$detalle,'avisos'=>$avisos];
 }
 
 private function cotizarArticuloVenta(array $ctx, array $item): array {
@@ -6104,6 +6106,7 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
 
     $r = [
         "producto_id" => $id,
+        "tipo_producto" => $producto["tipo_producto"],
         "nombre" => $producto["name"],
         "codigo" => $producto["code"] ?? "",
         "unidad" => $producto["unit"] ?? "",
@@ -11349,7 +11352,8 @@ public function eliminarTasaFinanciamiento(
 
 private function operacionProducto(
     callable $operacion,
-    string $mensaje
+    string $mensaje,
+    bool $bloquearAlmacen = false
 ): array {
 
     $json = [];
@@ -11369,7 +11373,9 @@ private function operacionProducto(
         $this->exigirAdminClientes();
         $debugAutorizado = true;
 
-        $json["results"] = $operacion($corp);
+        $json["results"] = $bloquearAlmacen
+    ? $this->conBloqueoAlmacen(fn() => $operacion($corp))
+    : $operacion($corp);
         $json["status"] = "ok";
         $json["answer"] = $mensaje;
         $json["code"] = 200;
@@ -12078,7 +12084,12 @@ public function getProductos(array $data = []): array {
                         p.presentation,
                         p.public_price,
                         p.purchase_price,
-                        p.stock,
+                        (
+    SELECT COALESCE(SUM(am.cantidad),0)
+    FROM almacen_movimientos am
+    WHERE am.corp_id=p.corp_id
+    AND am.producto_id=p.id
+) AS stock,
                         p.image_path,
                         p.version_catalogo,
                         p.updated_at,
@@ -13190,6 +13201,7 @@ public function getProducto(array $data = []): array {
 
             $producto["id"] = (int)$producto["id"];
             $producto["precio1"] = $producto["public_price"];
+            $producto["stock"] = $this->stockAlmacen($corp,$id);
 
             $producto["version_catalogo"] =
                 (int)$producto["version_catalogo"];
@@ -14161,18 +14173,17 @@ if ($categoriaId > 0) {
 
                 }
 
-                if (
-                    $anterior &&
-                    $tipo !== $anterior["tipo_producto"] &&
-                    (int)$anterior["stock"] !== 0
-                ) {
+                if ($anterior && (
+    $tipo !== $anterior["tipo_producto"] ||
+    $modo !== $anterior["modo_precio"] ||
+    $campos["unit"] !== $anterior["unit"]
+) && $this->productoTieneExistencias($corp,$id)) {
 
-                    throw new UnexpectedValueException(
-                        "No puedes cambiar el tipo de un producto " .
-                        "que tiene existencias."
-                    );
-
-                }
+    throw new UnexpectedValueException(
+        "No puedes cambiar el tipo, modalidad o unidad ".
+        "de un producto con existencias."
+    );
+}
 
                 /* ===========================
    IMAGEN DEL PRODUCTO
@@ -14413,7 +14424,7 @@ if (
 
         },
 
-        "Producto guardado correctamente."
+       "Producto guardado correctamente.",true
 
     );
 
@@ -14473,7 +14484,7 @@ public function eliminarProducto(array $data = []): array {
 
             }
 
-            if ((int)$producto["stock"] !== 0) {
+            if ($this->productoTieneExistencias($corp,$id)) {
 
                 throw new UnexpectedValueException(
                     "No puedes eliminar un producto con existencias."
@@ -14495,7 +14506,14 @@ public function eliminarProducto(array $data = []): array {
                    AND id = ?
                    AND version_catalogo = ?
                    AND eliminado = 0
-                   AND COALESCE(stock, 0) = 0
+                   AND NOT EXISTS (
+    SELECT 1
+    FROM almacen_movimientos am
+    WHERE am.corp_id=products.corp_id
+    AND am.producto_id=products.id
+    GROUP BY am.almacen_id
+    HAVING SUM(am.cantidad)<>0
+)
 
                    AND NOT EXISTS (
 
@@ -14537,14 +14555,717 @@ public function eliminarProducto(array $data = []): array {
 
         },
 
-        "Producto eliminado correctamente."
+       "Producto eliminado correctamente.",true
 
     );
 
     return $json;
 }
 
+//almacen
 
+/* ==================================================
+   ADMINISTRACIÓN DE ALMACENES E INVENTARIO
+================================================== */
+
+private function conBloqueoAlmacen(callable $operacion) {
+    $clave = "csm_almacen_v1";
+
+    $r = $this->filaCosteo(
+        "SELECT GET_LOCK(?,10) AS adquirido",
+        [$clave]
+    );
+
+    if ((int)($r["adquirido"] ?? 0) !== 1) {
+        throw new UnexpectedValueException(
+            "El inventario está procesando otra operación. Intenta nuevamente."
+        );
+    }
+
+    try {
+        return $operacion();
+
+    } finally {
+        try {
+            $this->filaCosteo(
+                "SELECT RELEASE_LOCK(?) AS liberado",
+                [$clave]
+            );
+        } catch (Throwable $e) {
+            error_log("Bloqueo de almacén: ".$e->getMessage());
+        }
+    }
+}
+
+private function decimalAlmacen($valor): string {
+    if (!is_string($valor) && !is_int($valor)) {
+        throw new InvalidArgumentException("Cantidad de inventario inválida.");
+    }
+
+    $valor = trim((string)$valor);
+
+    if (!preg_match('/^-?\d{1,12}(?:\.\d{1,8})?$/D',$valor)) {
+        throw new InvalidArgumentException(
+            "La cantidad de inventario está fuera del rango permitido."
+        );
+    }
+
+    $negativo = substr($valor,0,1) === "-";
+    $partes = explode(".",ltrim($valor,"-"),2);
+
+    $entero = ltrim($partes[0],"0");
+    $entero = $entero === "" ? "0" : $entero;
+
+    $decimal = str_pad($partes[1] ?? "",8,"0");
+
+    $cantidad = $entero.".".$decimal;
+
+    return $negativo && $cantidad !== "0.00000000"
+        ? "-".$cantidad : $cantidad;
+}
+
+
+
+private function cantidadBaseAlmacen(
+    int $cantidad100,
+    int $numerador,
+    int $denominador
+): string {
+
+    if ($cantidad100 <= 0 || $cantidad100 > 10000000 ||
+        $numerador <= 0 || $numerador > 4294967295 ||
+        $denominador <= 0 || $denominador > 4294967295) {
+        throw new InvalidArgumentException(
+            "La equivalencia del material no es válida."
+        );
+    }
+
+    $dividendo = $cantidad100 * $numerador;
+    $divisor = 100 * $denominador;
+
+    $entero = intdiv($dividendo,$divisor);
+    $resto = $dividendo % $divisor;
+    $decimal = 0;
+
+    for ($i = 0; $i < 8; $i++) {
+        $resto *= 10;
+        $decimal = $decimal * 10 + intdiv($resto,$divisor);
+        $resto %= $divisor;
+    }
+
+    if ($resto * 2 >= $divisor) $decimal++;
+
+    if ($decimal === 100000000) {
+        $entero++;
+        $decimal = 0;
+    }
+
+    return $this->decimalAlmacen(
+        $entero.".".str_pad((string)$decimal,8,"0",STR_PAD_LEFT)
+    );
+}
+
+private function almacenPrincipal(string $corp): int {
+    $almacenes = $this->filasCosteo(
+        "SELECT id
+         FROM almacenes
+         WHERE corp_id=? AND principal=1
+         AND activo=1 AND eliminado=0
+         LIMIT 2",
+        [$corp]
+    );
+
+    if (count($almacenes) !== 1) {
+        throw new InvalidArgumentException(
+            "Debe existir un único almacén principal activo."
+        );
+    }
+
+    return (int)$almacenes[0]["id"];
+}
+
+private function validarAlmacen(string $corp, int $id): array {
+    $almacen = $this->filaCosteo(
+        "SELECT id,nombre,principal,sucursal_id
+         FROM almacenes
+         WHERE corp_id=? AND id=?
+         AND activo=1 AND eliminado=0
+         LIMIT 1",
+        [$corp,$id]
+    );
+
+    if (!$almacen) {
+        throw new OutOfBoundsException(
+            "El almacén seleccionado no está disponible."
+        );
+    }
+
+    return $almacen;
+}
+
+private function productoAlmacen(string $corp, int $id): array {
+    $producto = $this->filaCosteo(
+        "SELECT id,code,name,unit,tipo_producto,modo_precio
+         FROM products
+         WHERE corp_id=? AND id=? AND eliminado=0
+         LIMIT 1",
+        [$corp,$id]
+    );
+
+    if (!$producto) {
+        throw new OutOfBoundsException("El producto no está disponible.");
+    }
+
+    if ($producto["tipo_producto"] !== "PRODUCTO") {
+        throw new InvalidArgumentException(
+            "Los servicios no manejan inventario."
+        );
+    }
+
+    if (trim((string)$producto["unit"]) === "") {
+        throw new InvalidArgumentException(
+            "El producto no tiene una unidad configurada."
+        );
+    }
+
+    return $producto;
+}
+
+private function stockAlmacen(
+    string $corp,
+    int $productoId,
+    ?int $almacenId = null
+): string {
+
+    $sql = "SELECT COALESCE(SUM(cantidad),0) AS stock
+            FROM almacen_movimientos
+            WHERE corp_id=? AND producto_id=?";
+
+    $params = [$corp,$productoId];
+
+    if ($almacenId !== null) {
+        $sql .= " AND almacen_id=?";
+        $params[] = $almacenId;
+    }
+
+    $r = $this->filaCosteo($sql,$params);
+
+    return (string)($r["stock"] ?? "0.00000000");
+}
+
+private function productoTieneExistencias(
+    string $corp,
+    int $productoId
+): bool {
+
+    return $this->filaCosteo(
+        "SELECT almacen_id
+         FROM almacen_movimientos
+         WHERE corp_id=? AND producto_id=?
+         GROUP BY almacen_id
+         HAVING SUM(cantidad)<>0
+         LIMIT 1",
+        [$corp,$productoId]
+    ) !== null;
+}
+
+private function sincronizarExistenciasAlmacen(
+    string $corp,
+    int $almacenId,
+    int $productoId
+): string {
+
+    $stock = $this->decimalAlmacen(
+        $this->stockAlmacen($corp,$productoId,$almacenId)
+    );
+
+    $this->ejecutarSqlVenta(
+        "INSERT INTO almacen_existencias
+         (corp_id,almacen_id,producto_id,stock)
+         VALUES (?,?,?,?)
+         ON DUPLICATE KEY UPDATE stock=VALUES(stock)",
+        "siis",
+        [$corp,$almacenId,$productoId,$stock]
+    )->close();
+
+    return $stock;
+}
+
+private function registrarMovimientoAlmacen(
+    string $corp,
+    int $almacenId,
+    int $productoId,
+    int $tipo,
+    int $operacionTipo,
+    ?int $operacionId,
+    ?int $detalleId,
+    string $cantidad,
+    string $unidad,
+    string $solicitud,
+    int $usuarioId,
+    string $observaciones = ""
+): array {
+
+    $cantidad = $this->decimalAlmacen($cantidad);
+    $negativo = substr($cantidad,0,1) === "-";
+
+    if ($almacenId <= 0 || $productoId <= 0 ||
+        !in_array($tipo,[1,2,3,4,5,6,7,8,9],true) ||
+        $operacionTipo < 1 || $operacionTipo > 255 ||
+        $cantidad === "0.00000000") {
+        throw new InvalidArgumentException(
+            "Movimiento de inventario inválido."
+        );
+    }
+
+    if ((in_array($tipo,[1,2,6,7],true) && $negativo) ||
+        (in_array($tipo,[3,5,8,9],true) && !$negativo)) {
+        throw new InvalidArgumentException(
+            "La cantidad no corresponde al tipo de movimiento."
+        );
+    }
+
+    if (!preg_match('/^[a-f0-9]{32}$/D',$solicitud) ||
+        $unidad === "" || strlen($unidad) > 40 ||
+        strlen($observaciones) > 255) {
+        throw new InvalidArgumentException(
+            "Los datos del movimiento no son válidos."
+        );
+    }
+
+    // VERIFICAR SOLICITUD DUPLICADA
+
+    $anterior = $this->filaCosteo(
+        "SELECT *
+         FROM almacen_movimientos
+         WHERE corp_id=? AND solicitud_id=?
+         LIMIT 1",
+        [$corp,$solicitud]
+    );
+
+    if ($anterior) {
+
+        if ((int)$anterior["almacen_id"] !== $almacenId ||
+            (int)$anterior["producto_id"] !== $productoId ||
+            (int)$anterior["tipo"] !== $tipo ||
+            (int)$anterior["operacion_tipo"] !== $operacionTipo ||
+            (string)$anterior["operacion_id"] !== (string)$operacionId ||
+            (string)$anterior["operacion_detalle_id"] !== (string)$detalleId ||
+            $this->decimalAlmacen($anterior["cantidad"]) !== $cantidad ||
+            $anterior["unidad"] !== $unidad ||
+            (string)$anterior["observaciones"] !== $observaciones) {
+
+            throw new UnexpectedValueException(
+                "La solicitud corresponde a otro movimiento."
+            );
+        }
+
+        $stock = $this->sincronizarExistenciasAlmacen(
+            $corp,$almacenId,$productoId
+        );
+
+        return [
+            "id"=>(int)$anterior["id"],
+            "stock_anterior"=>$anterior["stock_anterior"],
+            "cantidad"=>$cantidad,
+            "stock"=>$stock,
+            "duplicado"=>true
+        ];
+    }
+
+    // CALCULAR EL SALDO
+
+    $calculo = $this->filaCosteo(
+        "SELECT COALESCE(SUM(cantidad),0) AS anterior,
+                COALESCE(SUM(cantidad),0)
+                + CAST(? AS DECIMAL(20,8)) AS nuevo
+         FROM almacen_movimientos
+         WHERE corp_id=? AND almacen_id=? AND producto_id=?",
+        [$cantidad,$corp,$almacenId,$productoId]
+    );
+
+    $stockAnterior = $this->decimalAlmacen(
+        (string)$calculo["anterior"]
+    );
+
+    $stockNuevo = $this->decimalAlmacen(
+        (string)$calculo["nuevo"]
+    );
+
+    // REGISTRAR MOVIMIENTO
+
+    $stmt = $this->ejecutarSqlVenta(
+        "INSERT INTO almacen_movimientos
+         (corp_id,almacen_id,producto_id,tipo,
+          operacion_tipo,operacion_id,operacion_detalle_id,
+          cantidad,stock_anterior,stock_resultante,
+          unidad,solicitud_id,observaciones,usuario_id)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        str_repeat("s",14),
+        [
+            $corp,$almacenId,$productoId,$tipo,
+            $operacionTipo,$operacionId,$detalleId,
+            $cantidad,$stockAnterior,$stockNuevo,
+            $unidad,$solicitud,$observaciones,$usuarioId
+        ]
+    );
+
+    $movimientoId = (int)$this->conn->insert_id;
+    $stmt->close();
+
+    // SINCRONIZAR EXISTENCIAS
+
+    $stock = $this->sincronizarExistenciasAlmacen(
+        $corp,$almacenId,$productoId
+    );
+
+    return [
+        "id"=>$movimientoId,
+        "stock_anterior"=>$stockAnterior,
+        "cantidad"=>$cantidad,
+        "stock"=>$stock,
+        "duplicado"=>false
+    ];
+}
+
+public function getAlmacenes(array $data = []): array {
+
+    return $this->operacionProducto(function(string $corp): array {
+
+        return $this->filasCosteo(
+            "SELECT id,nombre,descripcion,sucursal_id,principal,activo
+             FROM almacenes
+             WHERE corp_id=? AND eliminado=0 AND activo=1
+             ORDER BY principal DESC,nombre,id",
+            [$corp]
+        );
+
+    },"Almacenes consultados correctamente.");
+
+}
+
+public function getInventarioAlmacen(array $data = []): array {
+
+    return $this->operacionProducto(function(string $corp) use ($data): array {
+
+        $id = $this->idCosteo(
+            $data + ["almacen_id"=>0],"almacen_id",true
+        );
+
+        $id = $id ?: $this->almacenPrincipal($corp);
+        $almacen = $this->validarAlmacen($corp,$id);
+        $buscar = $this->textoVenta($data,"buscar",100);
+
+        $pagina = $this->enteroProducto(
+            $data["pagina"] ?? 1,"pagina",1,100000
+        );
+
+        $limite = $this->enteroProducto(
+            $data["limite"] ?? 25,"limite",1,100
+        );
+
+        $categoriaId = $this->idCosteo(
+            $data + ["categoria_id"=>0],"categoria_id",true
+        );
+
+        $where = " WHERE p.corp_id=?
+            AND p.eliminado=0
+            AND p.tipo_producto='PRODUCTO'";
+
+        $params = [$corp];
+
+        if ($buscar !== "") {
+
+            $patron = "%".str_replace(
+                ["!","%","_"],["!!","!%","!_"],$buscar
+            )."%";
+
+            $where .= " AND (
+                p.name LIKE ? ESCAPE '!'
+                OR p.code LIKE ? ESCAPE '!'
+                OR p.barcode LIKE ? ESCAPE '!'
+            )";
+
+            array_push($params,$patron,$patron,$patron);
+        }
+
+        if ($categoriaId > 0) {
+            $where .= " AND p.categoria_id=?";
+            $params[] = $categoriaId;
+        }
+
+        $total = (int)$this->filaCosteo(
+            "SELECT COUNT(*) AS total
+             FROM products p".$where,
+            $params
+        )["total"];
+
+        $paginas = max(1,(int)ceil($total/$limite));
+        $pagina = min($pagina,$paginas);
+        $offset = ($pagina-1)*$limite;
+
+        $stmt = $this->ejecutarSqlVenta(
+            "SELECT
+                p.id,p.code,p.name,p.unit,p.barcode,
+                p.image_path,p.categoria_id,p.modo_precio,
+
+                COALESCE(c.nombre,p.classification) AS categoria_nombre,
+
+                (
+                    SELECT COALESCE(SUM(m.cantidad),0)
+                    FROM almacen_movimientos m
+                    WHERE m.corp_id=p.corp_id
+                    AND m.producto_id=p.id
+                    AND m.almacen_id=?
+                ) AS stock,
+
+                COALESCE(e.stock_minimo,p.min_stock,0) AS stock_minimo,
+                COALESCE(e.stock_maximo,p.max_stock,0) AS stock_maximo
+
+             FROM products p
+
+             LEFT JOIN categorias c
+                ON c.corp_id=p.corp_id
+                AND c.id=p.categoria_id
+                AND c.tipo=1 AND c.eliminado=0
+
+             LEFT JOIN almacen_existencias e
+                ON e.corp_id=p.corp_id
+                AND e.producto_id=p.id
+                AND e.almacen_id=?
+
+             ".$where."
+
+             ORDER BY p.name,p.id
+             LIMIT ? OFFSET ?",
+
+            "ii".str_repeat("s",count($params))."ii",
+
+            array_merge(
+                [$id,$id],$params,[$limite,$offset]
+            )
+        );
+
+        $productos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        return [
+            "almacen"=>$almacen,
+            "productos"=>$productos,
+            "total"=>$total,
+            "pagina"=>$pagina,
+            "paginas"=>$paginas,
+            "limite"=>$limite
+        ];
+
+    },"Inventario consultado correctamente.");
+
+}
+
+public function getMovimientosAlmacen(array $data = []): array {
+
+    return $this->operacionProducto(function(string $corp) use ($data): array {
+
+        $almacenId = $this->idCosteo(
+            $data + ["almacen_id"=>0],"almacen_id",true
+        );
+
+        $productoId = $this->idCosteo(
+            $data + ["producto_id"=>0],"producto_id",true
+        );
+
+        $tipo = $this->enteroProducto(
+            $data["tipo"] ?? 0,"tipo",0,255
+        );
+
+        $pagina = $this->enteroProducto(
+            $data["pagina"] ?? 1,"pagina",1,100000
+        );
+
+        $limite = $this->enteroProducto(
+            $data["limite"] ?? 25,"limite",1,100
+        );
+
+        $where = " WHERE m.corp_id=?";
+        $params = [$corp];
+
+        if ($almacenId > 0) {
+            $where .= " AND m.almacen_id=?";
+            $params[] = $almacenId;
+        }
+
+        if ($productoId > 0) {
+            $where .= " AND m.producto_id=?";
+            $params[] = $productoId;
+        }
+
+        if ($tipo > 0) {
+            $where .= " AND m.tipo=?";
+            $params[] = $tipo;
+        }
+
+        $total = (int)$this->filaCosteo(
+            "SELECT COUNT(*) AS total
+             FROM almacen_movimientos m".$where,
+            $params
+        )["total"];
+
+        $paginas = max(1,(int)ceil($total/$limite));
+        $pagina = min($pagina,$paginas);
+        $offset = ($pagina-1)*$limite;
+
+        $stmt = $this->ejecutarSqlVenta(
+            "SELECT
+                m.id,m.almacen_id,m.producto_id,
+                m.tipo,m.operacion_tipo,
+                m.operacion_id,m.operacion_detalle_id,
+                m.cantidad,m.stock_anterior,m.stock_resultante,
+                m.unidad,m.observaciones,m.usuario_id,m.fecha_alta,
+                p.code,p.name AS producto,p.image_path,
+                a.nombre AS almacen
+
+             FROM almacen_movimientos m
+
+             LEFT JOIN products p
+                ON p.corp_id=m.corp_id
+                AND p.id=m.producto_id
+
+             LEFT JOIN almacenes a
+                ON a.corp_id=m.corp_id
+                AND a.id=m.almacen_id
+
+             ".$where."
+
+             ORDER BY m.id DESC
+             LIMIT ? OFFSET ?",
+
+            str_repeat("s",count($params))."ii",
+            array_merge($params,[$limite,$offset])
+        );
+
+        $movimientos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        return [
+            "movimientos"=>$movimientos,
+            "total"=>$total,
+            "pagina"=>$pagina,
+            "paginas"=>$paginas,
+            "limite"=>$limite
+        ];
+
+    },"Movimientos consultados correctamente.");
+
+}
+
+public function guardarMovimientoAlmacen(array $data = []): array {
+
+    return $this->operacionProducto(function(string $corp) use ($data): array {
+
+        $productoId = $this->idCosteo($data,"producto_id");
+        $almacenId = $this->idCosteo($data,"almacen_id");
+
+        $modo = $this->textoVenta($data,"modo",20);
+        $cantidad = $this->decimalAlmacen($data["cantidad"] ?? "");
+        $unidad = $this->textoVenta($data,"unidad",40);
+        $solicitud = $this->textoVenta($data,"solicitud_id",32);
+        $observaciones = $this->textoVenta($data,"observaciones",255);
+
+        if ($observaciones === "") {
+            throw new InvalidArgumentException(
+                "Indica el motivo del movimiento."
+            );
+        }
+
+        if (!preg_match('/^[a-f0-9]{32}$/D',$solicitud)) {
+            throw new InvalidArgumentException(
+                "Identificador de solicitud inválido."
+            );
+        }
+
+        // TIPO DE MOVIMIENTO
+
+       $operacionTipo = 6;
+
+switch ($modo) {
+
+    case "ENTRADA":
+        $tipo = 2;
+        break;
+
+    case "AJUSTE":
+        $tipo = 4;
+        break;
+
+    case "MERMA":
+        $tipo = 9;
+        $operacionTipo = 9;
+        break;
+
+    default:
+        throw new InvalidArgumentException(
+            "Operación de almacén no permitida."
+        );
+}
+
+        // COMPROBAR SI LA SOLICITUD YA EXISTE
+
+        $anterior = $this->filaCosteo(
+            "SELECT id FROM almacen_movimientos
+             WHERE corp_id=? AND solicitud_id=?
+             LIMIT 1",
+            [$corp,$solicitud]
+        );
+
+        if (!$anterior) {
+
+            $this->validarAlmacen($corp,$almacenId);
+
+            $producto = $this->productoAlmacen(
+                $corp,$productoId
+            );
+
+            if ($unidad !== trim((string)$producto["unit"])) {
+                throw new UnexpectedValueException(
+                    "La unidad del producto cambió. Actualiza su información."
+                );
+            }
+
+            // VALIDAR EXISTENCIAS ANTES DEL AJUSTE
+
+            if (
+                array_key_exists("stock_esperado",$data) &&
+                $this->decimalAlmacen($data["stock_esperado"]) !==
+                $this->decimalAlmacen(
+                    $this->stockAlmacen($corp,$productoId,$almacenId)
+                )
+            ) {
+                throw new UnexpectedValueException(
+                    "Las existencias cambiaron. Consulta nuevamente el producto."
+                );
+            }
+        }
+
+        // REGISTRAR MOVIMIENTO DE INVENTARIO
+
+        return $this->registrarMovimientoAlmacen(
+            $corp,
+            $almacenId,
+            $productoId,
+            $tipo,
+            $operacionTipo,
+            null,
+            null,
+            $cantidad,
+            $unidad,
+            $solicitud,
+            $this->usuarioOperador,
+            $observaciones
+        );
+
+    },"Movimiento de inventario registrado correctamente.",true);
+
+}
 
 }
 ?>

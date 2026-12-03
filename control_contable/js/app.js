@@ -49,6 +49,42 @@ ventas: {
         ]
     },
 
+    almacenes: {
+    nombre: "Almacenes",
+    items: [
+        {
+            id:"inventario",
+            nombre:"Inventario",
+            icono:"boxes",
+            descripcion:"Consulta y administra las existencias de tus productos."
+        },
+        {
+            id:"transito",
+            nombre:"Inventario en tránsito",
+            icono:"truck",
+            descripcion:"Control de mercancía enviada y pendiente de recibir."
+        },
+        {
+            id:"solicitudes",
+            nombre:"Solicitudes de inventario",
+            icono:"clipboard-check",
+            descripcion:"Administra las solicitudes de mercancía entre almacenes."
+        },
+        {
+            id:"mermas",
+            nombre:"Mermas",
+            icono:"box-seam",
+            descripcion:"Registra pérdidas, daños y mercancía inutilizable."
+        },
+        {
+            id:"consignacion",
+            nombre:"En consignación",
+            icono:"box-arrow-right",
+            descripcion:"Control de mercancía entregada o recibida en consignación."
+        }
+    ]
+},
+
 };
 
 const state = {
@@ -78,6 +114,10 @@ $(document).ready(function() {
         window.CSM_CSRF = data.results.csrf;
 
 window.CSM_ES_ADMIN = Number(data.results.role_id) === 1;
+$("#btnModuloAlmacenes").toggleClass(
+    "d-none",
+    !window.CSM_ES_ADMIN
+);
 $("#btnCategorias").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnCatalogosCosteo").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnClientes").toggleClass("d-none", !window.CSM_ES_ADMIN);
@@ -133,6 +173,7 @@ $("#menuUsuarioActual").text(nombreUsuario + " · " + nombreRol);
         bindColaboradores();
         bindValesMaterial();
         bindProductos();
+        bindAlmacenes();
         mostrarInicio();
 
         $("body").removeClass("csm-verificando");
@@ -259,13 +300,17 @@ function mostrarInicio() {
 
 function abrirModulo(id, submoduloInicial = null) {
     if (!Object.prototype.hasOwnProperty.call(modulos, id)) return;
+    if (id === "almacenes" && !window.CSM_ES_ADMIN) return;
 
     state.moduloActual = id;
     $("#vistaInicio").addClass("d-none");
     $("#vistaModulo").removeClass("d-none");
     $("#marcaSistema").addClass("d-none");
 
-    const $nav = $("#navSubmodulos").empty().removeClass("d-none");
+   const $nav = $("#navSubmodulos")
+    .empty()
+    .removeClass("d-none")
+    .toggleClass("alm-nav", id === "almacenes");
 
    const itemsVisibles = modulos[id].items.filter(function(item) {
      if (id === "ventas") {
@@ -276,8 +321,25 @@ function abrirModulo(id, submoduloInicial = null) {
 });
 
 itemsVisibles.forEach(function(item) {
-    $("<button>", {type:"button",class:"tab-modulo",text:item.nombre})
-        .attr("data-submodulo", item.id).appendTo($nav);
+
+    const $boton = $("<button>", {
+        type:"button",
+        class:"tab-modulo"
+    }).attr("data-submodulo",item.id);
+
+    if (id === "almacenes") {
+        $boton.append(
+            $("<i>", {
+                class:"bi bi-"+item.icono+" me-2",
+                "aria-hidden":"true"
+            })
+        );
+    }
+
+    $boton.append(
+        $("<span>").text(item.nombre)
+    ).appendTo($nav);
+
 });
 
 mostrarSubmodulo(
@@ -325,6 +387,10 @@ return $(this).data("submodulo") === activo;
 
 // CONTENIDO DE MÓDULOS
 function cargarContenidoModulo(modulo, submodulo, item) {
+    if (modulo === "almacenes") {
+    renderAlmacenes(submodulo);
+    return;
+}
     if (modulo === "ventas" && submodulo === "listado") {
     renderListadoVentas();
     return;

@@ -1635,3 +1635,60 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     box-shadow: none;
     border-color: #dce6df;
 }
+
+/* ==========================================
+   ALMACENES
+========================================== */
+
+#vistaInicio .grid-modulos {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+#vistaInicio .grid-modulos > .tarjeta-modulo {
+    grid-column: span 2;
+    min-width: 0;
+}
+
+#vistaInicio .grid-modulos > .tarjeta-almacenes {
+    grid-column: 2 / span 2;
+}
+
+#navSubmodulos.alm-nav {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    scrollbar-width: thin;
+}
+
+#navSubmodulos.alm-nav .tab-modulo {
+    flex: 0 0 auto;
+    white-space: nowrap;
+}
+
+.alm-foto {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    object-fit: contain;
+    background: #f4f7f5;
+    border: 1px solid #dfe8e2;
+    border-radius: 10px;
+}
+
+.alm-card {
+    border-color: #dfe8e2;
+    border-radius: 14px;
+}
+
+.alm-tabla th {
+    white-space: nowrap;
+    font-size: .78rem;
+    color: #64776b;
+    background: #f4f7f5;
+}
+
+.alm-stock {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}

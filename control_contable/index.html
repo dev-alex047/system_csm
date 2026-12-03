@@ -86,7 +86,7 @@
 </button>
 
         <button type="button"
-        class="dropdown-item menu-config-item d-none"
+        class="dropdown-item menu-config-item d-none
         id="btnCatalogosCosteo">
     <i class="bi bi-database-gear"></i>
     <span>Destinos, vehículos y catálogos</span>
@@ -200,6 +200,21 @@
                         <small>Indicadores y reportes.</small>
                     </button>
 
+                    <!-- MÓDULO 5: ALMACENES -->
+<button type="button"
+        class="tarjeta-modulo js-abrir-modulo tarjeta-almacenes d-none"
+        id="btnModuloAlmacenes"
+        data-modulo="almacenes">
+
+    <span class="modulo-icono">
+        <i class="bi bi-boxes"></i>
+    </span>
+
+    <strong>Almacenes</strong>
+    <small>Inventario, movimientos y existencias.</small>
+
+</button>
+
                 </div>
             </div>
         </section>
@@ -237,6 +252,231 @@
 
     </main>
 </div>
+
+<!-- ==========================================
+     ALMACENES E INVENTARIO
+=========================================== -->
+
+<template id="tplAlmacenes">
+
+    <section class="nota-bloque mb-3">
+
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-3">
+
+            <div class="nota-seccion-titulo mb-0">
+                <i class="bi bi-boxes"></i>
+                <div>
+                    <h2 id="almTitulo">Control de inventario</h2>
+                    <small id="almDescripcion">Consulta y administra tus existencias.</small>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+
+                <button type="button" id="almReintentar"
+                        class="btn btn-outline-warning d-none">
+                    <i class="bi bi-arrow-repeat me-1"></i>
+                    Reintentar movimiento
+                </button>
+
+                <button type="button" id="almActualizar"
+                        class="btn btn-outline-success"
+                        title="Actualizar inventario"
+                        aria-label="Actualizar inventario">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+
+            </div>
+        </div>
+
+        <div class="nav nav-pills nav-fill venta-selector mt-4"
+             aria-label="Vista de inventario">
+
+            <button type="button"
+                    class="nav-link js-alm-vista active"
+                    data-vista="stock">
+                <i class="bi bi-box-seam me-1"></i>
+                <span id="almTextoStock">Stock</span>
+            </button>
+
+            <button type="button"
+                    class="nav-link js-alm-vista"
+                    data-vista="historial">
+                <i class="bi bi-clock-history me-1"></i>
+                <span id="almTextoHistorial">Historial</span>
+            </button>
+
+        </div>
+
+    </section>
+
+    <!-- FILTROS -->
+
+    <section class="nota-bloque mb-3">
+
+        <form id="formBuscarAlmacen" class="row g-3 align-items-end">
+
+            <div class="col-lg-3 col-md-6">
+                <label for="almAlmacen" class="form-label">
+                    Almacén
+                </label>
+
+                <select id="almAlmacen" class="form-select" disabled>
+                    <option value="">Consultando almacenes...</option>
+                </select>
+            </div>
+
+            <div class="col-lg-5 col-md-6 js-alm-stock">
+
+                <label for="almBuscar" class="form-label">
+                    Buscar producto
+                </label>
+
+                <div class="input-group">
+                    <span class="input-group-text bg-white">
+                        <i class="bi bi-search"></i>
+                    </span>
+
+                    <input id="almBuscar"
+                           class="form-control"
+                           maxlength="100"
+                           autocomplete="off"
+                           placeholder="Nombre, código o código de barras">
+                </div>
+
+            </div>
+
+            <div class="col-lg-3 col-md-9 js-alm-stock">
+
+                <label for="almCategoria" class="form-label">
+                    Categoría
+                </label>
+
+                <select id="almCategoria" class="form-select">
+                    <option value="0">Todas las categorías</option>
+                </select>
+
+            </div>
+
+            <div class="col-lg-3 col-md-6 js-alm-historial d-none">
+
+                <label for="almTipoMovimiento" class="form-label">
+                    Tipo de movimiento
+                </label>
+
+                <select id="almTipoMovimiento" class="form-select">
+                    <option value="0">Todos los movimientos</option>
+                    <option value="1">Inventario inicial</option>
+                    <option value="2">Entradas</option>
+                    <option value="3">Salidas</option>
+                    <option value="4">Ajustes</option>
+                    <option value="5">Traspasos de salida</option>
+                    <option value="6">Traspasos de entrada</option>
+                    <option value="7">Devoluciones de clientes</option>
+                    <option value="8">Devoluciones a proveedores</option>
+                    <option value="9">Mermas</option>
+                </select>
+
+            </div>
+
+            <div class="col-lg-1 col-md-3">
+                <button type="submit"
+                        class="btn btn-success w-100"
+                        title="Buscar"
+                        aria-label="Buscar">
+                    <i class="bi bi-search"></i>
+                </button>
+            </div>
+
+        </form>
+
+        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mt-3">
+
+            <small class="text-secondary" id="almFiltroInfo"></small>
+
+            <button type="button" id="almLimpiarFiltros"
+                    class="btn btn-link btn-sm text-success text-decoration-none p-0">
+                <i class="bi bi-arrow-counterclockwise me-1"></i>
+                Limpiar filtros
+            </button>
+
+        </div>
+
+    </section>
+
+    <!-- RESULTADOS -->
+
+    <section class="nota-bloque">
+
+        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+
+            <div>
+                <h2 id="almTituloListado" class="h6 fw-bold mb-1">
+                    Existencias disponibles
+                </h2>
+
+                <small id="almResultado"
+                       class="text-secondary"
+                       aria-live="polite"></small>
+            </div>
+
+            <div class="btn-group btn-group-sm js-alm-stock"
+                 aria-label="Presentación del inventario">
+
+                <button type="button"
+                        class="btn btn-outline-success js-alm-diseno active"
+                        data-diseno="tabla"
+                        title="Vista de lista"
+                        aria-label="Vista de lista">
+                    <i class="bi bi-list-ul"></i>
+                </button>
+
+                <button type="button"
+                        class="btn btn-outline-success js-alm-diseno"
+                        data-diseno="cards"
+                        title="Vista de tarjetas"
+                        aria-label="Vista de tarjetas">
+                    <i class="bi bi-grid"></i>
+                </button>
+
+            </div>
+
+        </div>
+
+        <div id="almContenido" aria-live="polite"></div>
+
+        <!-- PAGINACIÓN -->
+
+        <div class="d-flex align-items-center justify-content-between
+                    flex-wrap gap-3 mt-4">
+
+            <div class="d-flex align-items-center gap-2">
+
+                <small class="text-secondary">Por página</small>
+
+                <select id="almLimite" class="form-select form-select-sm w-auto">
+                    <option value="12">12</option>
+                    <option value="25" selected>25</option>
+                    <option value="50">50</option>
+                    <option value="100">100</option>
+                </select>
+
+            </div>
+
+            <div id="almPaginacion"
+                 class="d-flex align-items-center gap-1 flex-wrap"></div>
+
+        </div>
+
+    </section>
+
+    <p class="text-secondary small mt-3 mb-0 text-center">
+        <i class="bi bi-info-circle me-1"></i>
+        Los movimientos quedan registrados en el historial del almacén.
+        Actualmente las ventas no descuentan existencias automáticamente.
+    </p>
+
+</template>
 
 
 <!-- LISTADO DE VENTAS -->
@@ -2376,6 +2616,7 @@
 <script src="js/clientes.js"></script>
 <script src="js/colaboradores.js"></script>
 <script src="js/tasas_financimiento.js"></script>
+<script src="js/almacenes.js"></script>
 
 </body>
 </html>
