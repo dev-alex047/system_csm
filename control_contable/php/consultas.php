@@ -513,6 +513,7 @@ private function contextoComercialVenta(array $venta, bool $rapida): array {
     $clienteId = null;
     $destino = null;
     $manual = false;
+    $entregaLibre = false;
 
     if (!$rapida) {
         if (!empty($venta["cliente_id"])) {
@@ -565,10 +566,22 @@ private function contextoComercialVenta(array $venta, bool $rapida): array {
         }
 
         $destinoId = $this->idCosteo([
-            "destino" => $venta["destino_id"] ?? 0
-        ], "destino", true);
+    "destino" => $venta["destino_id"] ?? 0
+], "destino", true);
 
-        if ($destinoId > 0) {
+$modoEntrega = $venta["entrega_libre"] ?? 0;
+
+if (!in_array($modoEntrega,[0,1,"0","1"],true)) {
+    throw new InvalidArgumentException("Modalidad de entrega inválida.");
+}
+
+$entregaLibre = (int)$modoEntrega === 1;
+
+if ($entregaLibre && $destinoId > 0) {
+    throw new InvalidArgumentException("Selecciona un solo tipo de entrega.");
+}
+
+if ($destinoId > 0) {
             $destino = $this->filaCosteo(
     "SELECT id,nombre,calle,numero_exterior,numero_interior,
             colonia,municipio,estado,codigo_postal,referencias
@@ -596,8 +609,11 @@ private function contextoComercialVenta(array $venta, bool $rapida): array {
         "lista_nombre" => $lista["nombre"],
         "lista_costeo_id" => $lista["lista_costeo_id"],
         "destino_id" => (int)($destino["id"] ?? 0),
-        "destino_nombre" => $destino["nombre"] ?? "Patio",
-        "destino_direccion" => $destino ? $this->direccionDestinoVenta($destino) : "",
+"entrega_libre" => $entregaLibre,
+"destino_nombre" => $entregaLibre
+    ? "Entrega libre"
+    : ($destino["nombre"] ?? "Patio"),
+"destino_direccion" => $destino ? $this->direccionDestinoVenta($destino) : "",
         "precio_por_cantidad" => !$rapida && !$manual
     ];
 }
@@ -1254,11 +1270,26 @@ $items = $preparacion["items"];
 $totalCentavos = $preparacion["totalCentavos"];
 
 // El destino de venta no cambia el domicilio del cliente.
-$direccion = $ctx["destino_id"] > 0
-    ? ($direccion !== ""
+// DIRECCIÓN DE ENTREGA DE LA VENTA
+if ($ctx["entrega_libre"]) {
+
+    if ($direccion === "") {
+        throw new InvalidArgumentException(
+            "Escribe el nombre del lugar de entrega."
+        );
+    }
+
+} elseif ($ctx["destino_id"] > 0) {
+
+    $direccion = $direccion !== ""
         ? $ctx["destino_nombre"]." - ".$direccion
-        : $ctx["destino_direccion"])
-    : "";
+        : $ctx["destino_direccion"];
+
+} else {
+
+    $direccion = "";
+
+}
 
 if (strlen($direccion) > 255) {
     throw new InvalidArgumentException("La dirección de entrega supera la longitud permitida.");

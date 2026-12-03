@@ -6903,24 +6903,11 @@ function actualizarCosteoProducto() {
     $("#adqMayorista").text(valido ? precioProductos(mayorista) : "—");
 
     const borrador = $("#adq_estado_registro").val() === "BORRADOR";
-
-$("#prodResumenEtiqueta").text(
-    borrador
-        ? "Precio estimado (sin publicar)"
-        : "Nuevo precio público"
-);
-
-$("#prodResumenPrecio").text(
-    valido ? precioProductos(publico) : "Sin calcular"
-);
-
-$("#prodResumenUtilidad").text(
-    valido ? precioProductos(publico - costo) : "—"
-);
-
-$("#prodResumenListas").text(
-    valido ? "2 calculadas" : "Sin calcular"
-);
+    
+    $("#prodResumenEtiqueta").text(borrador ? "Precio estimado (sin publicar)" : "Nuevo precio público");
+    $("#prodResumenPrecio").text(valido ? precioProductos(publico) : "Sin calcular");
+    $("#prodResumenUtilidad").text(valido ? precioProductos(publico - costo) : "—");
+    $("#prodResumenListas").text(valido ? "2 calculadas" : "Sin calcular");
 }
 
 function pintarHistorialAdquisicionesProducto() {

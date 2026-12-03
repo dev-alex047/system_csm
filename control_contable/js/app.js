@@ -1011,10 +1011,31 @@ function renderVentaConNota() {
     }
 
     $("#contenidoModulo")
-        .empty()
-        .append(template.content.cloneNode(true));
+    .empty()
+    .append(template.content.cloneNode(true));
 
-    prepararFechasAdmin();
+$("#ventaDireccionBox").after(`
+    <div id="ventaDireccionLibreBox" class="d-none mt-3">
+        <label for="ventaDireccionLibre" class="form-label">
+            Dirección o lugar de entrega
+        </label>
+
+        <input type="text"
+               id="ventaDireccionLibre"
+               data-campo-nota="direccion"
+               class="form-control"
+               maxlength="255"
+               autocomplete="off"
+               placeholder="Escribe el nombre del lugar o dirección">
+
+        <small class="text-secondary d-block mt-2">
+            No es necesario registrar el domicilio completo.
+            Se utilizarán los precios de patio sin flete automático.
+        </small>
+    </div>
+`);
+
+prepararFechasAdmin();
 
     const venta = state.ventaNota;
 
@@ -1370,12 +1391,39 @@ if (venta.errorContexto) {
 if (esNota && !venta.contextoCatalogos) {
     return errorVentaNota("Consulta nuevamente los destinos y listas de precios.");
 }
+if (esNota) {
+    const destino = String(venta.destino_id || "0");
+    const direccion = String(venta.direccion || "").trim();
 
-if (esNota && Number(venta.destino_id) > 0 &&
-    !venta.contextoCatalogos.destinos.some(
-        d => Number(d.id) === Number(venta.destino_id)
-    )) {
-    return errorVentaNota("Selecciona un destino disponible.","#ventaDestino");
+    if (destino === "LIBRE") {
+
+        if (!direccion) {
+            return errorVentaNota(
+                "Escribe el nombre del lugar de entrega.",
+                "#ventaDireccionLibre"
+            );
+        }
+
+    } else if (destino !== "0") {
+
+        const existe = (venta.contextoCatalogos.destinos || []).some(
+            d => String(d.id) === destino
+        );
+
+        if (!existe) {
+            return errorVentaNota(
+                "Selecciona un destino o utiliza Otro destino.",
+                "#ventaDestino"
+            );
+        }
+    }
+
+    if (new TextEncoder().encode(direccion).length > 255) {
+        return errorVentaNota(
+            "La dirección de entrega es demasiado larga.",
+            destino === "LIBRE" ? "#ventaDireccionLibre" : "#notaDireccion"
+        );
+    }
 }
 
     const formasPermitidas = esNota
@@ -1664,19 +1712,39 @@ function revisarVentaNota() {
 
     }
 
-    const destino = venta.tipo === "nota"
+    const libre = venta.tipo === "nota" &&
+    String(venta.destino_id) === "LIBRE";
+
+const destino = venta.tipo === "nota" && !libre
     ? (venta.contextoCatalogos?.destinos || []).find(
         d => Number(d.id) === Number(venta.destino_id)
     )
     : null;
 
-agregarDato("Entrega",destino ? destino.nombre : "Recoger en patio");
+if (libre) {
 
-if (destino) {
-    const direccion = String(venta.direccion || "").trim()
-        || destino.direccion || destino.nombre;
+    agregarDato("Entrega", "Destino libre");
 
-    agregarDato("Dirección de entrega", direccion);
+    agregarDato(
+        "Lugar de entrega",
+        String(venta.direccion || "").trim()
+    );
+
+    agregarDato("Flete automático", "No aplicado");
+
+} else {
+
+    agregarDato(
+        "Entrega",
+        destino ? destino.nombre : "Recoger en patio"
+    );
+
+    if (destino) {
+        const direccion = String(venta.direccion || "").trim()
+            || destino.direccion || destino.nombre;
+
+        agregarDato("Dirección de entrega", direccion);
+    }
 }
 
 const flete = venta.items.reduce(
@@ -2190,7 +2258,10 @@ function guardarVentaNota(fechaSeleccionada = "") {
     const datos = {
     solicitud_id: venta.solicitud_id,
     cliente_id: venta.cliente_id || null,
-    destino_id: Number(venta.destino_id || 0),
+    destino_id: String(venta.destino_id) === "LIBRE"
+    ? 0 : Number(venta.destino_id || 0),
+
+entrega_libre: String(venta.destino_id) === "LIBRE" ? 1 : 0,
 tipo_precio_manual: Number(venta.tipo_precio_manual || 0),
     folio: venta.folio,
     cliente: venta.cliente,
@@ -5042,12 +5113,14 @@ function consultarUnidadArticulo(fila) {
 function contextoVentaPayload() {
     const v = state.ventaNota;
     const nota = v.tipo === "nota";
+    const libre = nota && String(v.destino_id) === "LIBRE";
 
     return {
         tipo: v.tipo,
         cliente_id: nota ? v.cliente_id : null,
         cliente: nota ? v.cliente : "",
-        destino_id: nota ? Number(v.destino_id || 0) : 0,
+        destino_id: nota && !libre ? Number(v.destino_id || 0) : 0,
+        entrega_libre: libre ? 1 : 0,
         tipo_precio_manual: nota ? Number(v.tipo_precio_manual || 0) : 0
     };
 }
@@ -5056,6 +5129,7 @@ function actualizarContextoVentaUI() {
     const v = state.ventaNota;
     const nota = v.tipo === "nota";
     const disponibles = Boolean(v.contextoCatalogos);
+    const libre = nota && String(v.destino_id) === "LIBRE";
     const entrega = nota && Number(v.destino_id) > 0;
     const admin = Boolean(window.CSM_ES_ADMIN);
     const bloqueado = Boolean(v.tipoBloqueado);
@@ -5072,6 +5146,7 @@ function actualizarContextoVentaUI() {
         "disabled", !nota || !disponibles || !admin || bloqueado
     );
 
+    // DESTINO REGISTRADO
     $("#ventaDireccionBox").toggleClass("d-none", !entrega);
 
     $("#ventaDireccionDestino").val(
@@ -5080,8 +5155,17 @@ function actualizarContextoVentaUI() {
 
     $("#notaDireccion").prop(
         "disabled", !entrega || bloqueado
-    );
+    ).prop("required", false);
 
+    // DESTINO LIBRE
+    $("#ventaDireccionLibreBox").toggleClass("d-none", !libre);
+
+    $("#ventaDireccionLibre")
+        .prop("disabled", !libre || bloqueado)
+        .prop("required", libre)
+        .val(libre ? v.direccion || "" : "");
+
+    // CONFIGURACIÓN COMERCIAL
     $("#ventaPrecioManualBox, #btnConfigurarDestinoVenta")
         .toggleClass("d-none", !admin);
 
@@ -5111,8 +5195,11 @@ function cargarContextoComercialVenta() {
 
         venta.contextoCatalogos = r.results;
 
-        const $destinos = $("#ventaDestino").empty()
-            .append(new Option("Recoger en patio", "0"));
+       const $destinos = $("#ventaDestino").empty()
+    .append(
+        new Option("Recoger en patio", "0"),
+        new Option("Otro destino (escribir manualmente)", "LIBRE")
+    );
 
         (r.results.destinos || []).forEach(function(d) {
             const nombre = [d.nombre,d.municipio,d.estado].filter(Boolean);
@@ -5361,10 +5448,11 @@ $fila.find('[data-item-campo="cantidad"]')
         l => Number(l.id) === Number(r?.tipo_precio_id)
     );
 
-    const mensaje = r?.error ||
-        (item.variable ? "Precio variable" :
-            r?.precio_destino ? "Precio final de entrega" :
-            lista?.nombre || "Precio automático");
+    const mensaje = r?.error_clave === "FLETE_NO_CONFIGURADO"
+    ? "Sin tarifa de entrega. Selecciona Otro destino para continuar con un flete manual."
+    : r?.error || (item.variable ? "Precio variable" :
+        r?.precio_destino ? "Precio final de entrega" :
+        lista?.nombre || "Precio automático");
 
     $fila.find(".venta-precio-info")
         .text(mensaje)
@@ -5374,7 +5462,7 @@ $fila.find('[data-item-campo="cantidad"]')
     "d-none",
     !window.CSM_ES_ADMIN ||
     venta.tipo !== "nota" ||
-    Number(venta.destino_id) <= 0 ||
+    !(Number(venta.destino_id) > 0) ||
     r?.error_clave !== "FLETE_NO_CONFIGURADO"
 );
 
@@ -5663,15 +5751,18 @@ function bindUnidadesVenta() {
         if (v.tipoBloqueado) return;
 
         if (this.id === "ventaDestino") {
-            if (event.type !== "change") return;
+    if (event.type !== "change") return;
 
-            v.destino_id = this.value;
-            v.direccion = "";
+    v.destino_id = this.value;
+    v.direccion = "";
 
-            v.items.forEach(i => i.vehiculo_id = 0);
+    v.items.forEach(i => i.vehiculo_id = 0);
 
-            $("#notaDireccion").val("");
-            $("#ventaDireccionAlternativa").prop("open", false);
+    $("#notaDireccion, #ventaDireccionLibre")
+        .val("")
+        .removeClass("is-invalid");
+
+    $("#ventaDireccionAlternativa").prop("open", false);
 
         } else if (this.id === "ventaTipoPrecioManual") {
             if (event.type !== "change") return;
