@@ -91,28 +91,34 @@ function almacenFormato(valor) {
 
 function almacenFoto(ruta) {
 
-    const vacio = `<span class="alm-foto d-inline-flex
-                    align-items-center justify-content-center">
-                    <i class="bi bi-image text-secondary"></i>
-                   </span>`;
+    const vacio = `
+        <span class="alm-foto d-inline-flex
+                     align-items-center justify-content-center">
+            <i class="bi bi-image text-secondary"></i>
+        </span>`;
 
-    if (!ruta) return vacio;
+    if (!ruta || !String(ruta).trim()) return vacio;
 
-    try {
+    const archivo = String(ruta).trim()
+        .replace(/\\/g,"/")
+        .split(/[?#]/)[0]
+        .split("/")
+        .pop();
 
-        const url = new URL(ruta,document.baseURI);
-
-        if (!["http:","https:"].includes(url.protocol)) {
-            return vacio;
-        }
-
-        return `<img src="${almacenEscapar(url.href)}"
-                     class="alm-foto" loading="lazy"
-                     alt="" data-alm-foto>`;
-
-    } catch (error) {
+    if (!archivo || archivo === "." || archivo === "..") {
         return vacio;
     }
+
+    const url = "../backend/uploads/productos/" +
+        encodeURIComponent(archivo);
+
+    return `
+        <img src="${almacenEscapar(url)}"
+             class="alm-foto"
+             loading="lazy"
+             alt=""
+             data-alm-foto>`;
+
 }
 
 function almacenMensaje(texto,icono = "bi-box-seam") {
