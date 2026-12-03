@@ -109,7 +109,7 @@ function almacenFoto(ruta) {
         return vacio;
     }
 
-    const url = "../backend/uploads/productos/" +
+    const url = "../backend/uploads/products/" +
         encodeURIComponent(archivo);
 
     return `
