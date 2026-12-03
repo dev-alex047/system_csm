@@ -1730,7 +1730,10 @@ if (libre) {
         String(venta.direccion || "").trim()
     );
 
-    agregarDato("Flete automático", "No aplicado");
+   agregarDato(
+    "Flete automático",
+    "No aplicado. Verifica si debes cobrar el traslado."
+);
 
 } else {
 
