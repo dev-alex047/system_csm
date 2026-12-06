@@ -1064,13 +1064,68 @@
      aria-live="polite">
 </div>
 
-    <button type="submit"
-            class="btn btn-success venta-btn-confirmar">
+    <!-- PREVISUALIZACIÓN DEL TICKET -->
 
-        <i class="bi bi-check2-circle"></i>
-        Revisar venta
+<div class="border rounded-3 p-3 mb-3">
+
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+
+        <div>
+            <strong class="small">
+                <i class="bi bi-receipt me-1"></i>
+                Vista previa del ticket
+            </strong>
+        </div>
+
+        <select id="ventaAnchoTicket"
+                class="form-select form-select-sm w-auto"
+                aria-label="Ancho del papel">
+            <option value="80">80 mm</option>
+            <option value="58">58 mm</option>
+        </select>
+
+    </div>
+
+    <div class="ticket-preview-fondo">
+        <div id="ventaPreviewTicket"></div>
+    </div>
+
+    <small class="text-secondary d-block mt-2 text-center">
+        Vista previa. La venta aún no está registrada.
+    </small>
+
+</div>
+
+<!-- COBRO RÁPIDO -->
+
+<div class="d-grid gap-2">
+
+    <button type="button"
+            class="btn btn-success venta-btn-confirmar js-finalizar-venta"
+            data-modo="IMPRIMIR">
+
+        <i class="bi bi-printer me-1"></i>
+        <span id="ventaTextoImprimir">Cobrar e imprimir</span>
 
     </button>
+
+    <button type="button"
+            class="btn btn-outline-success py-3 fw-semibold js-finalizar-venta"
+            data-modo="LIMPIAR">
+
+        <i class="bi bi-check2-circle me-1"></i>
+        <span id="ventaTextoLimpiar">Cobrar y limpiar</span>
+
+    </button>
+
+    <button type="submit"
+            class="btn btn-link btn-sm text-secondary text-decoration-none">
+
+        Revisar antes de registrar
+
+    </button>
+
+</div>
 
     <button type="button"
             id="btnLimpiarVentaNota"
@@ -1084,9 +1139,10 @@
     <div class="venta-resumen-aviso">
         <i class="bi bi-shield-check"></i>
         <span>
-            La operación se registrará después
-            de confirmar la venta.
-        </span>
+    La venta se registrará una sola vez.
+    Podrás volver a imprimir o descargar
+    sus documentos desde el historial.
+</span>
     </div>
 
 </aside>

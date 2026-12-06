@@ -5067,6 +5067,13 @@ public function generarTicketVenta($data) {
             $id = (int)$idTexto;
             $ancho = (int)$anchoTexto;
 
+            $corp = $this->corpClientes();
+            $formato = $data["formato"] ?? "PDF";
+            
+            if (!in_array($formato, ["PDF", "DATOS"], true)) {
+                throw new InvalidArgumentException("El formato del ticket no es válido.");
+            }
+
             $stmt = $this->ejecutarSqlVenta(
                 "SELECT s.id,s.sale_kind,s.note_folio,s.ticket_barcode,
                         s.client_name,s.client_address,s.client_phone,s.seller_name,
@@ -5074,11 +5081,12 @@ public function generarTicketVenta($data) {
                         s.initial_paid,s.pending_amount,s.created_at,
                         (SELECT r.pending_amount FROM receivables r
                          WHERE r.sale_id=s.id ORDER BY r.id DESC LIMIT 1) AS saldo_cuenta
-                 FROM sales s
-                 WHERE s.id=? AND s.sale_kind IN ('NOTA','RAPIDA')
-                 LIMIT 1",
-                "i",
-                [$id]
+                FROM sales s
+                WHERE s.id=? AND s.corp_id=?
+                AND s.sale_kind IN ('NOTA','RAPIDA')
+                LIMIT 1",
+                "is",
+                [$id,$corp]
             );
 
             $venta = $stmt->get_result()->fetch_assoc();
@@ -5104,18 +5112,21 @@ COALESCE(
 ) AS unidad
 
                  FROM sale_items si
-                 LEFT JOIN products p_id ON p_id.id=si.product_id
+                 INNER JOIN sales s
+                 ON s.id=si.sale_id AND s.corp_id=?
+                 LEFT JOIN products p_id
+                 ON p_id.id=si.product_id AND p_id.corp_id=s.corp_id
                  LEFT JOIN (
-                     SELECT code,MAX(unit) AS unit
-                     FROM products
-                     WHERE code IS NOT NULL AND code<>''
-                     GROUP BY code
-                     HAVING COUNT(*)=1
-                 ) pc ON pc.code=si.manual_code
+                 SELECT corp_id,code,MAX(unit) AS unit
+                 FROM products
+                 WHERE code IS NOT NULL AND code<>''
+                 GROUP BY corp_id,code
+                 HAVING COUNT(*)=1
+                 ) pc ON pc.code=si.manual_code AND pc.corp_id=s.corp_id
                  WHERE si.sale_id=?
                  ORDER BY si.id",
-                "i",
-                [$id]
+                 "si",
+                 [$corp,$id]
             );
 
             $articulos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -5125,9 +5136,22 @@ COALESCE(
                 throw new DomainException("La venta no contiene artículos para imprimir.");
             }
 
-            $venta["saldo_ticket"] = $venta["saldo_cuenta"] !== null
-                ? $venta["saldo_cuenta"]
-                : $venta["pending_amount"];
+            $venta["saldo_ticket"] = $venta["saldo_cuenta"] !== null ? $venta["saldo_cuenta"] : $venta["pending_amount"];
+
+            // IMPRESIÓN DIRECTA SIN GENERAR PDF
+            if ($formato === "DATOS") {
+                $json["status"] = "ok";
+                $json["answer"] = "Ticket consultado correctamente.";
+                $json["results"] = [
+                    "id"=>$id,
+                    "ancho"=>$ancho,
+                    "venta"=>$venta,
+                    "articulos"=>$articulos
+                ];
+                $json["code"] = 200;
+                
+                return $json;
+              }
 
             $pdf = new ticketVentaTermico($venta, $articulos, $ancho);
             $archivo = $pdf->generarArchivo();

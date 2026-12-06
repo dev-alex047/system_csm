@@ -1692,3 +1692,70 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
+
+/* PREVISUALIZACIÓN DE TICKET TÉRMICO */
+
+.ticket-preview-fondo {
+    background: #edf1ee;
+    border-radius: 10px;
+    padding: 12px;
+    max-height: 340px;
+    overflow: auto;
+}
+
+#ventaPreviewTicket {
+    width: 100%;
+    max-width: 290px;
+    margin: auto;
+    background: #fff;
+    color: #171717;
+    padding: 12px;
+    box-shadow: 0 3px 10px rgba(0,0,0,.07);
+    font-family: Arial, sans-serif;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+#ventaPreviewTicket.ticket-58 {
+    max-width: 215px;
+    font-size: 10px;
+}
+
+.ticket-cabecera {
+    text-align: center;
+}
+
+.ticket-cabecera img {
+    width: 42px;
+    height: 42px;
+    object-fit: contain;
+    margin-bottom: 7px;
+}
+
+.ticket-separador {
+    border-top: 1px dashed currentColor;
+    margin: 9px 0;
+}
+
+.ticket-linea {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 3px 0;
+}
+
+.ticket-linea > :last-child {
+    flex-shrink: 0;
+    text-align: right;
+}
+
+.ticket-articulo {
+    margin-bottom: 7px;
+    break-inside: avoid;
+}
+
+.ticket-total {
+    font-size: 1.35em;
+    font-weight: 700;
+}
