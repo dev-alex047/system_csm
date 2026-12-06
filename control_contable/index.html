@@ -1066,34 +1066,69 @@
 
     <!-- PREVISUALIZACIÓN DEL TICKET -->
 
-<div class="border rounded-3 p-3 mb-3">
+<!-- PREVISUALIZACIÓN PLEGABLE DEL TICKET -->
 
-    <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+<div class="venta-ticket-panel mb-3">
 
-        <div>
-            <strong class="small">
-                <i class="bi bi-receipt me-1"></i>
-                Vista previa del ticket
-            </strong>
+    <div class="venta-ticket-encabezado">
+
+        <div class="d-flex align-items-center gap-2">
+
+            <i class="bi bi-receipt text-success"></i>
+
+            <strong class="small">Ticket de venta</strong>
+
         </div>
 
         <select id="ventaAnchoTicket"
                 class="form-select form-select-sm w-auto"
                 aria-label="Ancho del papel">
+
             <option value="80">80 mm</option>
             <option value="58">58 mm</option>
+
         </select>
 
     </div>
 
-    <div class="ticket-preview-fondo">
-        <div id="ventaPreviewTicket"></div>
-    </div>
+    <details id="ventaTicketDesplegable"
+             class="venta-ticket-desplegable">
 
-    <small class="text-secondary d-block mt-2 text-center">
-        Vista previa. La venta aún no está registrada.
-    </small>
+        <summary class="venta-ticket-toggle">
 
+            <i class="bi bi-eye me-2"></i>
+
+            <span class="venta-ticket-ver">
+                Ver vista previa
+            </span>
+
+            <span class="venta-ticket-ocultar">
+                Ocultar vista previa
+            </span>
+
+            <i class="bi bi-chevron-down venta-ticket-flecha"></i>
+
+        </summary>
+
+        <div class="venta-ticket-contenido">
+
+            <div class="ticket-preview-fondo">
+
+                <div id="ventaPreviewTicket"></div>
+
+            </div>
+
+            <small class="text-secondary d-block mt-2 text-center">
+
+                Vista previa. La venta aún no está registrada.
+
+            </small>
+
+        </div>
+
+    </details>
+
+</div>
 </div>
 
 <!-- COBRO RÁPIDO -->
@@ -1163,19 +1198,39 @@
        placeholder="Código o buscar..."
        aria-label="Código del artículo">
 
-        </td>
         <td data-label="Descripción">
 
-<input class="form-control form-control-sm"
-       data-item-campo="nombre"
-       maxlength="200"
-       autocomplete="off"
-       placeholder="Buscar producto o escribir uno nuevo..."
-       aria-label="Nombre del artículo"
-       style="min-width:220px">
+    <div class="venta-producto-celda">
 
+        <button type="button"
+                class="venta-producto-foto js-ver-producto-venta"
+                title="Ver detalle del producto"
+                aria-label="Ver detalle del producto"
+                disabled>
 
-        </td>
+            <i class="bi bi-image venta-producto-placeholder"></i>
+
+            <img class="venta-producto-img d-none"
+                 alt=""
+                 loading="lazy"
+                 decoding="async">
+
+            <span class="venta-producto-ampliar">
+                <i class="bi bi-arrows-angle-expand"></i>
+            </span>
+
+        </button>
+
+        <input class="form-control form-control-sm"
+               data-item-campo="nombre"
+               maxlength="200"
+               autocomplete="off"
+               placeholder="Buscar producto..."
+               aria-label="Nombre del artículo">
+
+    </div>
+
+</td>
         <td data-label="Cantidad">
             <input type="number" class="form-control form-control-sm" data-item-campo="cantidad" min="0.01" step="0.01" inputmode="decimal" aria-label="Cantidad">
         </td>

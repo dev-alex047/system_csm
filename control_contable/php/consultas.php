@@ -287,6 +287,8 @@ if ($modoBarcode) {
             name,
             unit,
             public_price AS precio1,
+            image_path,
+            barcode,
             modo_precio,
             tipo_producto,
             precio_variable
@@ -325,6 +327,8 @@ if ($modoBarcode) {
                     name,
                     unit,
                     public_price AS precio1,
+                    image_path,
+                    barcode,
                     modo_precio,
                     tipo_producto,
                     precio_variable
@@ -375,32 +379,16 @@ if ($modoBarcode) {
             while ($fila = $resultado->fetch_assoc()) {
 
                 $productos[] = [
-
                     "id" => (int)$fila["id"],
-
-                    "codigo" =>
-                        (string)($fila["code"] ?? ""),
-
-                    "nombre" =>
-                        (string)$fila["name"],
-
-                    "unidad" =>
-                        (string)($fila["unit"] ?? ""),
-
-                    "precio" =>
-                        $fila["precio1"] === null
-                            ? ""
-                            : (string)$fila["precio1"],
-
-                    "modo_precio" =>
-                        $fila["modo_precio"],
-
-                    "tipo_producto" =>
-                        $fila["tipo_producto"],
-
-                    "precio_variable" =>
-                        (int)$fila["precio_variable"]
-
+                    "codigo" => (string)($fila["code"] ?? ""),
+                    "image_path" => (string)($fila["image_path"] ?? ""),
+                    "barcode" => (string)($fila["barcode"] ?? ""),
+                    "nombre" => (string)$fila["name"],
+                    "unidad" => (string)($fila["unit"] ?? ""),
+                    "precio" => $fila["precio1"] === null ? "" : (string)$fila["precio1"],
+                    "modo_precio" => $fila["modo_precio"],
+                    "tipo_producto" => $fila["tipo_producto"],
+                    "precio_variable" =>(int)$fila["precio_variable"]
                 ];
 
             }

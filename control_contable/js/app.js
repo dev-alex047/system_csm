@@ -926,6 +926,21 @@ async function escanearProductosVenta() {
 }
 
 function bindVentaNota() {
+    $(document).on(
+    "click",
+    ".js-ver-producto-venta",
+    function() {
+
+        const item = obtenerItemUnidad(
+            $(this).closest("tr")
+        );
+
+        if (!item || !item.product_id) return;
+
+        verDetalleProductoVenta(item);
+
+    }
+);
     $(document).on("click", ".js-tipo-venta", function() {
 
     const tipo = $(this).attr("data-tipo");
@@ -1236,11 +1251,13 @@ function agregarItemVentaNota(enfocar = true) {
         id:state.ventaNota.siguienteId++,
         origen:"MANUAL",
         product_id:null,
+        image_path:"",
+        barcode:"",
         especial: false,
-variable: false,
-presentacion_id: 0,
-vehiculo_id: 0,
-cotizacion: null,
+        variable: false,
+        presentacion_id: 0,
+        vehiculo_id: 0,
+        cotizacion: null,
         codigo:"",
         nombre:"",
         cantidad:"1",
@@ -5998,12 +6015,210 @@ $fila.find('[data-item-campo="codigo"]').val(item.codigo);
     }, 250);
 }
 
+function pintarImagenProductoVenta(item, $fila) {
+
+    const $boton = $fila.find(".js-ver-producto-venta");
+    const $img = $boton.find(".venta-producto-img");
+    const $placeholder = $boton.find(
+        ".venta-producto-placeholder"
+    );
+
+    const catalogo = Boolean(item.product_id);
+
+    const ruta = catalogo
+        ? rutaImagenProducto(item.image_path)
+        : "";
+
+    $boton.prop("disabled", !catalogo);
+
+    $boton.attr(
+        "aria-label",
+        catalogo
+            ? "Ver detalle de " + item.nombre
+            : "Producto sin seleccionar"
+    );
+
+    if (!ruta) {
+
+        $img.off("error.ventaFoto")
+            .removeAttr("src")
+            .addClass("d-none");
+
+        $placeholder.removeClass("d-none");
+
+        return;
+    }
+
+    // EVITAR RECARGAR LA IMAGEN EN CADA CÁLCULO
+
+    if ($img.attr("src") === ruta) return;
+
+    $img.off("error.ventaFoto")
+        .on("error.ventaFoto", function() {
+
+            $(this).addClass("d-none");
+            $placeholder.removeClass("d-none");
+
+        });
+
+    $placeholder.addClass("d-none");
+
+    $img.removeClass("d-none")
+        .attr("src", ruta);
+
+}
+
+function verDetalleProductoVenta(item) {
+
+    if (!item || !item.product_id) return;
+
+    const ruta = rutaImagenProducto(item.image_path);
+
+    const $contenido = $("<div>", {
+        class: "text-start"
+    });
+
+    // FOTOGRAFÍA AMPLIADA
+
+    const $foto = $("<div>", {
+        class: "venta-detalle-foto mb-3"
+    });
+
+    const $vacia = $(`
+        <div class="sin-imagen">
+            <i class="bi bi-image fs-1 d-block mb-2"></i>
+            <small>Producto sin fotografía disponible</small>
+        </div>
+    `);
+
+    $foto.append($vacia);
+
+    if (ruta) {
+
+        const $img = $("<img>", {
+            alt: item.nombre,
+            class: "d-none"
+        });
+
+        $img.on("load", function() {
+
+            $vacia.addClass("d-none");
+            $(this).removeClass("d-none");
+
+        }).on("error", function() {
+
+            $(this).addClass("d-none");
+            $vacia.removeClass("d-none");
+
+        });
+
+        $foto.append($img);
+
+        $img.attr("src", ruta);
+    }
+
+    $contenido.append($foto);
+
+    // NOMBRE COMPLETO
+
+    $("<h5>", {
+        class: "fw-bold mb-3"
+    }).text(item.nombre).appendTo($contenido);
+
+    // DATOS DEL PRODUCTO
+
+    const $datos = $("<div>", {
+        class: "row g-2 mb-3"
+    });
+
+    function dato(etiqueta, valor) {
+
+        const $col = $("<div>", {
+            class: "col-6"
+        });
+
+        const $box = $("<div>", {
+            class: "venta-detalle-dato"
+        });
+
+        $("<small>", {
+            class: "text-secondary d-block mb-1"
+        }).text(etiqueta).appendTo($box);
+
+        $("<strong>").text(
+            valor || "No disponible"
+        ).appendTo($box);
+
+        $datos.append($col.append($box));
+    }
+
+    dato("Código", item.codigo);
+    dato("Unidad", item.unidad);
+    dato("Código de barras", item.barcode);
+    dato("Cantidad en venta", item.cantidad);
+
+    $contenido.append($datos);
+
+    // PRECIO ACTUAL DE LA VENTA
+
+    const importe = importeItemVentaNota(item);
+
+    const precioValido =
+        importe !== null &&
+        item.precio !== "" &&
+        item.precio !== null &&
+        item.precio !== undefined &&
+        Number.isFinite(Number(item.precio));
+
+    const $precio = $("<div>", {
+        class: "venta-detalle-dato"
+    });
+
+    $("<small>", {
+        class: "text-secondary d-block"
+    }).text("Precio unitario de esta venta")
+        .appendTo($precio);
+
+    $("<strong>", {
+        class: "fs-3 text-success"
+    }).text(
+        precioValido
+            ? monedaMXN(item.precio)
+            : "Por confirmar"
+    ).appendTo($precio);
+
+    $contenido.append($precio);
+
+    Swal.fire({
+
+        title: "Detalle del producto",
+
+        html: $contenido[0],
+
+        width: "480px",
+
+        showCloseButton: true,
+
+        confirmButtonText: "Cerrar detalle",
+
+        confirmButtonColor: "#086b47",
+
+        returnFocus: true,
+
+        heightAuto: false
+
+    });
+
+}
+
 function pintarArticuloComercialVenta(item) {
     const venta = state.ventaNota;
     const r = item.cotizacion;
     const $fila = $("#detalleVentaNota tr[data-item-id='" + item.id + "']");
 
     if (!$fila.length) return;
+
+    pintarImagenProductoVenta(item, $fila);
 
     const $unidad = $fila.find('[data-item-campo="unidad"]');
     const $precio = $fila.find('[data-item-campo="precio"]');
@@ -6324,6 +6539,8 @@ function bindUnidadesVenta() {
 
             Object.assign(item, {
                 product_id: null,
+                image_path: "",
+                barcode: "",
                 origen: "MANUAL",
                 especial: false,
                 variable: false,
@@ -6506,47 +6723,30 @@ function aplicarProductoCatalogoVenta(item, producto) {
     if (!$fila.length) return false;
 
     Object.assign(item, {
-
         product_id: id,
-
+        image_path: String(producto.image_path || ""),
+        barcode: String(producto.barcode || ""),
         origen: "CATALOGO",
-
         codigo: String(producto.codigo || ""),
-
         nombre: String(producto.nombre || ""),
-
         unidad: String(producto.unidad || ""),
-
         unidadCatalogo: true,
-
         especial: producto.modo_precio === "ESPECIAL",
-
         variable: Number(producto.precio_variable) === 1,
-
         presentacion_id: 0,
-
         vehiculo_id: 0,
-
         cotizacion: null,
-
         precio: ""
-
     });
 
-    $fila.find('[data-item-campo="codigo"]')
-
-        .val(item.codigo);
-
-    $fila.find('[data-item-campo="nombre"]')
-
-        .val(item.nombre);
+    $fila.find('[data-item-campo="codigo"]').val(item.codigo);
+    $fila.find('[data-item-campo="nombre"]').val(item.nombre);
 
     pintarArticuloComercialVenta(item);
 
     actualizarPreciosVenta();
 
     return true;
-
 }
 
 function activarAutocompleteProducto(fila) {

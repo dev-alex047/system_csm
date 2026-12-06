@@ -1759,3 +1759,251 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     font-size: 1.35em;
     font-weight: 700;
 }
+
+/* ==========================================
+   IMÁGENES DE PRODUCTOS EN VENTAS
+========================================== */
+
+.venta-producto-celda {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 220px;
+    width: 100%;
+}
+
+.venta-producto-celda [data-item-campo="nombre"] {
+    flex: 1 1 0;
+    min-width: 0;
+    width: 100%;
+}
+
+.venta-producto-foto {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: 0 0 46px;
+    width: 46px;
+    height: 46px;
+    padding: 3px;
+    border: 1px solid #dce5df;
+    border-radius: 10px;
+    background: #fff;
+    color: #81958a;
+    cursor: zoom-in;
+    transition: border-color .18s, box-shadow .18s;
+}
+
+.venta-producto-foto:not(:disabled):hover {
+    border-color: #086b47;
+    box-shadow: 0 0 0 3px rgba(8,107,71,.09);
+}
+
+.venta-producto-foto:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: 2px;
+}
+
+.venta-producto-foto:disabled {
+    cursor: default;
+    background: #f4f7f5;
+    opacity: .65;
+}
+
+.venta-producto-placeholder {
+    font-size: 20px;
+}
+
+.venta-producto-img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+    border-radius: 6px;
+}
+
+.venta-producto-ampliar {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 17px;
+    height: 17px;
+    display: grid;
+    place-items: center;
+    background: #086b47;
+    color: #fff;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    font-size: 8px;
+}
+
+.venta-producto-foto:disabled .venta-producto-ampliar {
+    display: none;
+}
+
+/* DETALLE AMPLIADO DEL PRODUCTO */
+
+.venta-detalle-foto {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    height: clamp(180px, 38vh, 280px);
+    background: #f4f7f5;
+    border: 1px solid #e1e9e4;
+    border-radius: 16px;
+    padding: 16px;
+    overflow: hidden;
+}
+
+.venta-detalle-foto img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+
+.venta-detalle-foto .sin-imagen {
+    color: #82978a;
+    text-align: center;
+}
+
+.venta-detalle-dato {
+    background: #f4f7f5;
+    padding: 12px;
+    border-radius: 10px;
+    height: 100%;
+    overflow-wrap: anywhere;
+}
+
+@media (max-width: 767.98px) {
+
+    .venta-producto-celda {
+        min-width: 0;
+        gap: 7px;
+    }
+
+    .venta-producto-foto {
+        flex-basis: 42px;
+        width: 42px;
+        height: 42px;
+    }
+}
+
+/* ==========================================
+   VISTA PREVIA PLEGABLE DEL TICKET
+========================================== */
+
+.venta-ticket-panel {
+    border: 1px solid #dce5df;
+    border-radius: 14px;
+    background: #fff;
+    overflow: hidden;
+}
+
+.venta-ticket-encabezado {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 14px;
+}
+
+.venta-ticket-encabezado > div > i {
+    font-size: 19px;
+}
+
+.venta-ticket-desplegable {
+    border-top: 1px solid #e8eee9;
+}
+
+.venta-ticket-toggle {
+    display: flex;
+    align-items: center;
+    padding: 11px 14px;
+    color: #086b47;
+    font-size: .84rem;
+    font-weight: 600;
+    background: #f7faf8;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+    transition: background .2s;
+}
+
+.venta-ticket-toggle::-webkit-details-marker {
+    display: none;
+}
+
+.venta-ticket-toggle::marker {
+    content: "";
+}
+
+.venta-ticket-toggle:hover {
+    background: #edf5ef;
+}
+
+.venta-ticket-toggle:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: -2px;
+}
+
+.venta-ticket-flecha {
+    margin-left: auto;
+    transition: transform .2s;
+}
+
+.venta-ticket-ocultar {
+    display: none;
+}
+
+.venta-ticket-desplegable[open] .venta-ticket-ver {
+    display: none;
+}
+
+.venta-ticket-desplegable[open] .venta-ticket-ocultar {
+    display: inline;
+}
+
+.venta-ticket-desplegable[open] .venta-ticket-flecha {
+    transform: rotate(180deg);
+}
+
+.venta-ticket-contenido {
+    padding: 12px;
+}
+
+.venta-ticket-contenido .ticket-preview-fondo {
+    max-height: 360px;
+    overflow: auto;
+    overscroll-behavior: contain;
+}
+
+@media (max-width: 767.98px) {
+
+    .venta-ticket-encabezado {
+        padding: 10px 12px;
+    }
+
+    .venta-ticket-contenido {
+        padding: 8px;
+    }
+
+    .venta-ticket-contenido .ticket-preview-fondo {
+        max-height: 280px;
+    }
+
+    .venta-ticket-toggle {
+        padding: 12px;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .venta-ticket-flecha,
+    .venta-ticket-toggle,
+    .venta-producto-foto {
+        transition: none;
+    }
+
+}
