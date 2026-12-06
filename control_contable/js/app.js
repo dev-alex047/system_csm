@@ -293,6 +293,16 @@ $(document).on("click",".js-ticket-directo",function() {
 
 });
 
+$(document).on("click",".js-ticket-bluetooth",function() {
+
+    const id = Number($(this).attr("data-id"));
+
+    if (Number.isSafeInteger(id) && id > 0) {
+        imprimirTicketBluetooth(id);
+    }
+
+});
+
 
 }
 
@@ -4952,6 +4962,19 @@ $menu.prepend(
             .append(
                 '<i class="bi bi-printer me-2"></i>',
                 document.createTextNode("Impresión directa")
+            )
+    )
+);
+
+// IMPRESIÓN BLUETOOTH MEDIANTE PLUGIN
+
+$menu.prepend(
+    $("<li>").append(
+        $('<button type="button" class="dropdown-item js-ticket-bluetooth text-success fw-semibold"></button>')
+            .attr("data-id", v.id)
+            .append(
+                '<i class="bi bi-bluetooth me-2"></i>',
+                document.createTextNode("Impresión Bluetooth")
             )
     )
 );
