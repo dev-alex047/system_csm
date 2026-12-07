@@ -92,6 +92,7 @@ const state = {
     submoduloActual: null,
     versionVista: 0
 };
+
 state.ventaNota = crearBorradorVentaNota();
 state.filtrosVentas = {buscar:"",tipo:"TODAS",inicio:"",fin:""};
 state.peticionVentas = 0;
@@ -446,6 +447,22 @@ if (modulo === "ventas" && submodulo === "cotizador") {
 //if (modulo === "cuentas" && submodulo === "cobrar") { renderCuentas("COBRAR"); return; }
 //if (modulo === "cuentas" && submodulo === "pagar") { renderCuentas("PAGAR"); return; }
 
+function obtenerFechaHoraLocal() {
+    const ahora = new Date();
+    const dos = n => String(n).padStart(2, "0");
+
+    return {
+        fecha:
+            ahora.getFullYear() + "-" +
+            dos(ahora.getMonth() + 1) + "-" +
+            dos(ahora.getDate()),
+
+        hora:
+            dos(ahora.getHours()) + ":" +
+            dos(ahora.getMinutes())
+    };
+}
+
 function crearBorradorVentaNota(tipo = "rapida") {
 
     return {
@@ -456,17 +473,18 @@ function crearBorradorVentaNota(tipo = "rapida") {
         caja_id: "",
         fecha_operacion: "",
         hora_operacion: "",
+        fechaManual: false,
         folio: "",
         cliente: "",
         cliente_id: null,
         destino_id: "0",
-tipo_precio_manual: "0",
-clienteDomicilio: "",
-contextoCatalogos: null,
-comercialVersion: 0,
-comercialTimer: null,
-comercialPendiente: false,
-errorContexto: "",
+        tipo_precio_manual: "0",
+        clienteDomicilio: "",
+        contextoCatalogos: null,
+        comercialVersion: 0,
+        comercialTimer: null,
+        comercialPendiente: false,
+        errorContexto: "",
         direccion: "",
         telefono: "",
         vendedor: "",
@@ -927,8 +945,14 @@ async function escanearProductosVenta() {
 
 function bindVentaNota() {
     $(document).on(
-    "click",
-    ".js-ver-producto-venta",
+        "click",
+        "#btnMaterialesEspecialesVenta",
+        abrirMaterialesEspecialesVenta
+    );
+
+    $(document).on(
+        "click",
+        ".js-ver-producto-venta",
     function() {
 
         const item = obtenerItemUnidad(
@@ -1028,13 +1052,45 @@ function bindVentaNota() {
         
     });
 
-    $(document).on("input change","#formVentaNota [data-campo-nota]",function(){
+    /*$(document).on("input change","#formVentaNota [data-campo-nota]",function(){
         const campo = $(this).attr("data-campo-nota");
         state.ventaNota[campo] = this.value;
         $(this).removeClass("is-invalid");
         if (campo === "forma_pago" || campo === "metodo_abono") alternarCamposPagoNota();
         actualizarTotalesVentaNota();
-    });
+    });*/
+
+    $(document).on(
+    "input change",
+    "#formVentaNota [data-campo-nota]",
+    function() {
+
+        const campo = $(this).attr("data-campo-nota");
+        const venta = state.ventaNota;
+
+        venta[campo] = this.value;
+
+        // DETECTAR CAMBIOS MANUALES EN LA FECHA
+        if (
+            campo === "fecha_operacion" ||
+            campo === "hora_operacion"
+        ) {
+            venta.fechaManual = true;
+        }
+
+        $(this).removeClass("is-invalid");
+
+        if (
+            campo === "forma_pago" ||
+            campo === "metodo_abono"
+        ) {
+            alternarCamposPagoNota();
+        }
+
+        actualizarTotalesVentaNota();
+
+    }
+);
 
     $(document).on("input","#detalleVentaNota [data-item-campo]",function(){
         const id = Number($(this).closest("tr").attr("data-item-id"));
@@ -1151,13 +1207,34 @@ $("#ventaDireccionBox").after(`
     </div>
 `);
 
-prepararFechasAdmin();
+/*prepararFechasAdmin();
 
     const venta = state.ventaNota;
 
     if (!venta.vendedor) {
         venta.vendedor = window.CSM_NOMBRE_OPERADOR || "";
-    }
+    }*/
+
+    prepararFechasAdmin();
+
+const venta = state.ventaNota;
+
+// ASIGNAR FECHA Y HORA PREDETERMINADAS
+if (
+    window.CSM_ES_ADMIN === true &&
+    !venta.fechaManual &&
+    !venta.tipoBloqueado
+) {
+    const actual = obtenerFechaHoraLocal();
+
+    venta.fecha_operacion = actual.fecha;
+    venta.hora_operacion = actual.hora;
+}
+
+// ASIGNAR OPERADOR PREDETERMINADO
+if (!venta.vendedor) {
+    venta.vendedor = window.CSM_NOMBRE_OPERADOR || "";
+}
 
     $("#formVentaNota [data-campo-nota]").each(function() {
 
@@ -1204,10 +1281,10 @@ function actualizarModoVenta() {
         .prop("disabled", !esNota);
 
     $("#ventaDescripcionTipo").text(
-        esNota
-            ? "Registra una venta con nota, cliente y opciones de crédito."
-            : "Registra una venta de mostrador sin datos de cliente."
-    );
+    esNota
+        ? "Venta con cliente, entrega de materiales y opciones de crédito."
+        : "Venta de mostrador o recolección de materiales en patio."
+);
 
    $("#ventaDatosDescripcion").text(
     esNota
@@ -1215,12 +1292,9 @@ function actualizarModoVenta() {
         : "Fecha en la que se realizó la operación."
 );
 
-    $("#ventaAyudaFecha").text(
-    esNota
-        ? "Deja ambos campos vacíos para usar la fecha actual. " +
-          "Si solo seleccionas la fecha, la hora será automática."
-        : "Deja ambos campos vacíos para usar la fecha actual, " +
-          "o selecciona una fecha y una hora."
+    $$("#ventaAyudaFecha").text(
+    "Se utiliza la fecha y hora actuales automáticamente. " +
+    "Modifícalas únicamente si necesitas registrar otra fecha."
 );
 
     $("#notaFormaPago option").each(function() {
@@ -1742,13 +1816,17 @@ function revisarVentaNota(modo = "REVISAR") {
     const venta = state.ventaNota;
     const esNota = venta.tipo === "nota";
 
-    const fecha = window.CSM_ES_ADMIN
-        ? String($("#notaFechaOperacion").val() || "").trim()
-        : "";
+    const usarFechaManual =
+    window.CSM_ES_ADMIN === true &&
+    venta.fechaManual === true;
 
-    const hora = window.CSM_ES_ADMIN
-        ? String($("#notaHoraOperacion").val() || "").trim()
-        : "";
+const fecha = usarFechaManual
+    ? String(venta.fecha_operacion || "").trim()
+    : "";
+
+const hora = usarFechaManual
+    ? String(venta.hora_operacion || "").trim()
+    : "";
 
     if (!fecha && hora) {
         return errorVentaNota(
@@ -2379,9 +2457,144 @@ function generarIdSolicitudVenta() {
     }).join("");
 }
 
-
-
 function getCajasVenta() {
+
+    const $select = $("#notaCaja");
+
+    if (!$select.length) return;
+
+    const venta = state.ventaNota;
+    const versionVista = state.versionVista;
+
+    function vistaVigente() {
+        return (
+            state.ventaNota === venta &&
+            state.versionVista === versionVista &&
+            document.body.contains($select[0])
+        );
+    }
+
+    function mostrarEstado(mensaje) {
+        $select
+            .empty()
+            .append($("<option>", {
+                value: "",
+                text: mensaje
+            }))
+            .prop("disabled", true);
+    }
+
+    mostrarEstado("Consultando cajas...");
+
+    $.ajax({
+        type: "POST",
+        url: "php/index.php",
+        data: {
+            action: "getCajasVenta"
+        },
+        dataType: "json"
+
+    }).done(function(data) {
+
+        if (!vistaVigente()) return;
+
+        if (!data || data.status !== "ok") {
+
+            mostrarEstado("Cajas no disponibles");
+
+            return Swal.fire(
+                "Aviso",
+                data?.answer ||
+                "No fue posible consultar las cajas.",
+                "warning"
+            );
+        }
+
+        // OBTENER CAJAS CON IDENTIFICADORES VÁLIDOS
+        const cajas = Array.isArray(data.results)
+            ? data.results.filter(function(item) {
+
+                const id = Number(item?.id);
+
+                return Number.isSafeInteger(id) && id > 0;
+
+            })
+            : [];
+
+        if (!cajas.length) {
+            mostrarEstado("No hay cajas activas");
+            return;
+        }
+
+        // CONSTRUIR OPCIONES
+        $select.empty().append(
+            $("<option>", {
+                value: "",
+                text: "Selecciona una caja"
+            })
+        );
+
+        cajas.forEach(function(item) {
+
+            $select.append(
+                $("<option>", {
+                    value: String(item.id),
+                    text: item.name + " · Caja #" + item.id
+                })
+            );
+
+        });
+
+        const cajaActual = String(venta.caja_id || "");
+
+        const existeCaja = cajas.some(function(item) {
+            return String(item.id) === cajaActual;
+        });
+
+        // CONSERVAR UNA CAJA YA SELECCIONADA
+        if (existeCaja) {
+
+            venta.caja_id = cajaActual;
+
+        // SELECCIONAR LA PRIMERA CAJA POR DEFECTO
+        } else if (!cajaActual && !venta.tipoBloqueado) {
+
+            venta.caja_id = String(cajas[0].id);
+
+        }
+
+        // NO CAMBIAR SILENCIOSAMENTE UNA CAJA ANTERIOR
+        // QUE YA NO ESTÁ DISPONIBLE
+        const seleccionValida = cajas.some(function(item) {
+            return String(item.id) === String(venta.caja_id);
+        });
+
+        $select
+            .val(seleccionValida ? venta.caja_id : "")
+            .prop("disabled", false)
+            .removeClass("is-invalid");
+
+        actualizarTotalesVentaNota();
+
+    }).fail(function(xhr) {
+
+        if (!vistaVigente()) return;
+
+        mostrarEstado("Error al consultar cajas");
+
+        const data = xhr.responseJSON || {};
+
+        Swal.fire(
+            "Error",
+            data.answer || "No fue posible consultar las cajas.",
+            "error"
+        );
+
+    });
+
+}
+
+function getCajasVenta_old() {
     const $select = $("#notaCaja");
     if (!$select.length) return;
 
@@ -5266,7 +5479,7 @@ function actualizarVistaTicketVenta(preciosPendientes = false) {
     const venta = state.ventaNota;
     const importes = obtenerImportesVentaNota();
 
-    const articulos = venta.items
+    /*const articulos = venta.items
         .filter(item => String(item.nombre || "").trim())
         .map(function(item) {
 
@@ -5280,7 +5493,69 @@ function actualizarVistaTicketVenta(preciosPendientes = false) {
                 total:importe === null ? null : importe / 100
             };
 
+        });*/
+
+    const articulos = [];
+
+venta.items.forEach(function(item, indice) {
+
+    if (!String(item.nombre || "").trim()) return;
+
+    const importe = importeItemVentaNota(item);
+
+    const r = item.cotizacion;
+
+    const confirmado =
+        importe !== null &&
+        item.product_id &&
+        r &&
+        !r.error;
+
+    let descripcion = item.nombre;
+
+    if (item.especial && r?.presentacion) {
+
+        descripcion += " - " + r.presentacion;
+
+    }
+
+    articulos.push({
+
+        descripcion: descripcion,
+
+        quantity: item.cantidad,
+
+        unidad: item.unidad,
+
+        price: item.precio,
+
+        total: importe === null
+            ? null
+            : confirmado
+                ? Number(r.subtotal)
+                : importe / 100
+
+    });
+
+    if (confirmado && Number(r.flete) > 0) {
+
+        articulos.push({
+
+            descripcion: "Flete del artículo " + (indice + 1),
+
+            quantity: "1.00",
+
+            unidad: "SERV",
+
+            price: Number(r.flete),
+
+            total: Number(r.flete)
+
         });
+
+    }
+
+});
 
     const incompleto = preciosPendientes ||
         articulos.some(a => a.total === null);
@@ -5665,16 +5940,10 @@ function prepararFechasAdmin(contenedor) {
     const $raiz = contenedor ? $(contenedor) : $("#contenidoModulo");
     const admin = window.CSM_ES_ADMIN === true;
 
-    const fecha = new Date();
-    const dos = n => String(n).padStart(2, "0");
-
-    const hoy = fecha.getFullYear() + "-" +
-        dos(fecha.getMonth() + 1) + "-" +
-        dos(fecha.getDate());
-
-    const ahora = hoy + "T" +
-        dos(fecha.getHours()) + ":" +
-        dos(fecha.getMinutes());
+    const actual = obtenerFechaHoraLocal();
+    
+    const hoy = actual.fecha;
+    const ahora = actual.fecha + "T" + actual.hora;
 
     $raiz.find(".fecha-admin").toggleClass("d-none", !admin);
     $raiz.find(".fecha-automatica").toggleClass("d-none", admin);
@@ -6251,14 +6520,63 @@ $fila.find('[data-item-campo="cantidad"]')
         $presentacion.empty()
             .append(new Option("Selecciona presentación", "0"));
 
-        (r?.presentaciones || []).forEach(function(p) {
+        /*(r?.presentaciones || []).forEach(function(p) {
             $presentacion.append(new Option(p.nombre,p.id));
-        });
+        });*/
+
+        (r?.presentaciones || []).forEach(function(p) {
+
+    const factor = Number(p.factor_numerador) /
+                   Number(p.factor_denominador);
+
+    let nombre = p.nombre;
+
+    if (
+        Number.isFinite(factor) &&
+        factor > 0 &&
+        p.codigo !== r.unidad_base &&
+        !/m³|m3|kg|ton/i.test(nombre)
+    ) {
+
+        nombre += " · " +
+            Number(factor.toFixed(4)) +
+            " " +
+            (r.unidad_base || "");
+
+    }
+
+    $presentacion.append(
+        new Option(nombre, p.id)
+    );
+
+});
 
         $presentacion.val(String(item.presentacion_id || 0))
             .prop("disabled", !r?.presentaciones?.length);
 
         $fila.find(".unidad-info").text("Material especial");
+
+        const cantidadBase = Number(r?.cantidad_base);
+
+const unidadBase = r?.unidad_base === "M3"
+    ? "m³"
+    : (r?.unidad_base || "");
+
+$fila.find(".unidad-info").text(
+
+    !r?.error &&
+    Number.isFinite(cantidadBase) &&
+    cantidadBase > 0
+
+        ? "Total: " +
+            cantidadBase.toLocaleString("es-MX", {
+                maximumFractionDigits: 4
+            }) +
+            " " + unidadBase
+
+        : "Material especial"
+
+);
 
         const requiereVehiculo =
             Number(venta.destino_id) > 0 && venta.tipo === "nota" &&
@@ -6694,6 +7012,348 @@ function bindUnidadesVenta_old() {
     actualizarTotalesVentaNota();
 
 });
+}
+
+/* ==========================================
+   SELECTOR DE MATERIALES ESPECIALES EN VENTA
+========================================== */
+
+async function abrirMaterialesEspecialesVenta() {
+
+    const venta = state.ventaNota;
+    const versionVista = state.versionVista;
+
+    const vistaValida = () =>
+        state.ventaNota === venta &&
+        state.versionVista === versionVista &&
+        $("#formVentaNota").length > 0 &&
+        !venta.tipoBloqueado &&
+        !state.guardandoVentaNota &&
+        !state.guardandoVentaRapida &&
+        !state.escaneandoVenta;
+
+    if (!vistaValida()) return;
+
+    let peticion = null;
+    let temporizador = null;
+    let seleccionado = null;
+    let secuencia = 0;
+
+    await Swal.fire({
+
+        title: "Materiales especiales",
+
+        html: `
+            <div class="text-start">
+
+                <p class="small text-secondary">
+                    Selecciona un material para agregarlo
+                    directamente a la venta.
+                </p>
+
+                <div class="input-group mb-3">
+
+                    <span class="input-group-text bg-white">
+                        <i class="bi bi-search"></i>
+                    </span>
+
+                    <input type="search"
+                           id="buscarEspecialVenta"
+                           class="form-control"
+                           maxlength="100"
+                           autocomplete="off"
+                           placeholder="Buscar material o código...">
+
+                </div>
+
+                <div id="listaEspecialesVenta"
+                     class="venta-especial-lista"
+                     aria-live="polite">
+                </div>
+
+                <small class="text-secondary d-block mt-3">
+                    El precio se calculará según la presentación,
+                    el cliente y el destino de entrega.
+                </small>
+
+            </div>
+        `,
+
+        width: "540px",
+
+        showConfirmButton: false,
+
+        showCloseButton: true,
+
+        showCancelButton: true,
+
+        cancelButtonText: "Cerrar",
+
+        heightAuto: false,
+
+        didOpen: function() {
+
+            const $popup = $(Swal.getPopup());
+
+            const $buscar = $popup.find("#buscarEspecialVenta");
+            const $lista = $popup.find("#listaEspecialesVenta");
+
+            function consultar() {
+
+                const version = ++secuencia;
+
+                if (peticion) peticion.abort();
+
+                $lista.html(`
+                    <div class="text-center py-4 text-secondary">
+                        <span class="spinner-border
+                                     spinner-border-sm me-2"></span>
+                        Consultando materiales...
+                    </div>
+                `);
+
+                peticion = $.ajax({
+
+                    url: "php/index.php",
+                    type: "POST",
+                    dataType: "json",
+
+                    data: {
+                        action: "buscarProductosVenta",
+                        modo: "ESPECIALES",
+                        buscar: $buscar.val().trim()
+                    }
+
+                }).done(function(r) {
+
+                    if (
+                        version !== secuencia ||
+                        !vistaValida() ||
+                        !document.contains($lista[0])
+                    ) return;
+
+                    $lista.empty();
+
+                    if (
+                        r.status !== "ok" ||
+                        !Array.isArray(r.results)
+                    ) {
+
+                        $lista.text(
+                            r.answer ||
+                            "No se pudieron consultar los materiales."
+                        );
+
+                        return;
+                    }
+
+                    if (!r.results.length) {
+
+                        $lista.html(`
+                            <div class="text-center py-4 text-secondary">
+                                <i class="bi bi-box-seam
+                                          fs-2 d-block mb-2"></i>
+                                No se encontraron materiales.
+                            </div>
+                        `);
+
+                        return;
+                    }
+
+                    r.results.forEach(function(p) {
+
+                        const $boton = $("<button>", {
+
+                            type: "button",
+
+                            class: "venta-especial-item"
+
+                        });
+
+                        const $foto = $("<span>", {
+
+                            class: "venta-especial-foto"
+
+                        });
+
+                        const $icono = $("<i>", {
+
+                            class: "bi bi-layers fs-4"
+
+                        }).appendTo($foto);
+
+                        const ruta = rutaImagenProducto(
+                            p.image_path
+                        );
+
+                        if (ruta) {
+
+                            const $img = $("<img>", {
+
+                                alt: p.nombre,
+
+                                class: "d-none"
+
+                            });
+
+                            $img.on("load", function() {
+
+                                $icono.addClass("d-none");
+
+                                $(this).removeClass("d-none");
+
+                            }).on("error", function() {
+
+                                $(this).addClass("d-none");
+
+                                $icono.removeClass("d-none");
+
+                            });
+
+                            $foto.append($img);
+
+                            $img.attr("src", ruta);
+                        }
+
+                        const $info = $("<span>", {
+
+                            class: "venta-especial-info"
+
+                        });
+
+                        $("<strong>").text(
+                            p.nombre
+                        ).appendTo($info);
+
+                        $("<small>").text(
+                            (p.codigo || "Sin código") +
+                            " · " +
+                            p.unidad
+                        ).appendTo($info);
+
+                        $("<small>", {
+
+                            class: "text-success"
+
+                        }).text(
+                            "Precio por presentación"
+                        ).appendTo($info);
+
+                        $boton.append(
+
+                            $foto,
+
+                            $info,
+
+                            $('<i class="bi bi-plus-circle text-success fs-5"></i>')
+
+                        );
+
+                        $boton.on("click", function() {
+
+                            if (!vistaValida()) return;
+
+                            seleccionado = p;
+
+                            Swal.close();
+
+                        });
+
+                        $lista.append($boton);
+
+                    });
+
+                    if (r.results.length === 12) {
+
+                        $("<small>", {
+                            class: "text-secondary d-block p-2"
+                        }).text(
+                            "Se muestran hasta 12 resultados. " +
+                            "Escribe un nombre para encontrar otros materiales."
+                        ).appendTo($lista);
+
+                    }
+
+                }).fail(function(xhr, estado) {
+
+                    if (
+                        estado === "abort" ||
+                        version !== secuencia ||
+                        !document.contains($lista[0])
+                    ) return;
+
+                    $lista.text(
+                        xhr.responseJSON?.answer ||
+                        "No se pudieron consultar los materiales."
+                    );
+
+                });
+
+            }
+
+            $buscar.on("input", function() {
+
+                clearTimeout(temporizador);
+
+                secuencia++;
+
+                if (peticion) peticion.abort();
+
+                temporizador = setTimeout(
+                    consultar, 280
+                );
+
+            });
+
+            consultar();
+
+        },
+
+        willClose: function() {
+
+            secuencia++;
+
+            clearTimeout(temporizador);
+
+            if (peticion) peticion.abort();
+
+        }
+
+    });
+
+    if (!seleccionado || !vistaValida()) return;
+
+    const resultado = agregarProductoEscaneadoVenta(
+        seleccionado
+    );
+
+    if (!resultado.ok) {
+
+        Swal.fire(
+            "No fue posible agregar el material",
+            resultado.mensaje,
+            "warning"
+        );
+
+        return;
+    }
+
+    Swal.fire({
+
+        toast: true,
+
+        position: "top-end",
+
+        icon: "success",
+
+        title: seleccionado.nombre + " agregado",
+
+        showConfirmButton: false,
+
+        timer: 2200
+
+    });
+
 }
 
 /* ==========================================

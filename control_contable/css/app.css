@@ -2007,3 +2007,96 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     }
 
 }
+
+/* ==========================================
+   SELECTOR DE MATERIALES ESPECIALES
+========================================== */
+
+.venta-especial-lista {
+    max-height: 350px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.venta-especial-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 10px;
+    margin-bottom: 8px;
+    border: 1px solid #dce5df;
+    border-radius: 12px;
+    background: #fff;
+    color: #263a30;
+    text-align: left;
+    cursor: pointer;
+    transition: background .15s, border-color .15s;
+}
+
+.venta-especial-item:hover {
+    border-color: #086b47;
+    background: #f5faf7;
+}
+
+.venta-especial-item:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: -2px;
+}
+
+.venta-especial-foto {
+    flex: 0 0 54px;
+    width: 54px;
+    height: 54px;
+    padding: 4px;
+    display: grid;
+    place-items: center;
+    background: #edf4ef;
+    color: #086b47;
+    border-radius: 10px;
+    overflow: hidden;
+}
+
+.venta-especial-foto img {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    object-fit: contain;
+}
+
+.venta-especial-info {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.venta-especial-info strong {
+    display: block;
+    font-size: .92rem;
+    line-height: 1.3;
+}
+
+.venta-especial-info small {
+    display: block;
+    color: #718077;
+    font-size: .76rem;
+    margin-top: 3px;
+}
+
+@media (max-width: 767.98px) {
+
+    .venta-especial-lista {
+        max-height: 45vh;
+    }
+
+    .venta-especial-foto {
+        flex-basis: 46px;
+        width: 46px;
+        height: 46px;
+    }
+
+    .venta-especial-item {
+        gap: 9px;
+        padding: 9px;
+    }
+}

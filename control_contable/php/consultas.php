@@ -240,7 +240,13 @@ public function buscarProductosVenta($data = []) {
         $productos = [];
 
 
+//$modoBarcode = ($data["modo"] ?? "") === "BARCODE";
+
 $modoBarcode = ($data["modo"] ?? "") === "BARCODE";
+
+$soloEspeciales = ($data["modo"] ?? "") === "ESPECIALES";
+
+$filtroEspecial = $soloEspeciales ? " AND modo_precio = 'ESPECIAL' " : "";
 
 if ($modoBarcode && !preg_match('/^[A-Za-z0-9._-]{1,50}$/D', $buscar)) {
 
@@ -250,8 +256,7 @@ if ($modoBarcode && !preg_match('/^[A-Za-z0-9._-]{1,50}$/D', $buscar)) {
 
 }
 
-if ($modoBarcode || strlen($buscar) >= 2) {
-
+if ($modoBarcode || $soloEspeciales || strlen($buscar) >= 2) {
             $escapado = str_replace(
                 ["!", "%", "_"],
                 ["!!", "!%", "!_"],
@@ -335,14 +340,16 @@ if ($modoBarcode) {
 
                  FROM products
 
-                 WHERE corp_id = ?
-                   AND eliminado = 0
+WHERE corp_id = ?
+  AND eliminado = 0
 
-                   AND (
-                       name LIKE ? ESCAPE '!'
-                       OR code LIKE ? ESCAPE '!'
-                       OR barcode LIKE ? ESCAPE '!'
-                   )
+  {$filtroEspecial}
+
+  AND (
+      name LIKE ? ESCAPE '!'
+      OR code LIKE ? ESCAPE '!'
+      OR barcode LIKE ? ESCAPE '!'
+  )
 
                  ORDER BY
 
