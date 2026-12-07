@@ -1292,7 +1292,7 @@ function actualizarModoVenta() {
         : "Fecha en la que se realizó la operación."
 );
 
-    $$("#ventaAyudaFecha").text(
+    $("#ventaAyudaFecha").text(
     "Se utiliza la fecha y hora actuales automáticamente. " +
     "Modifícalas únicamente si necesitas registrar otra fecha."
 );
