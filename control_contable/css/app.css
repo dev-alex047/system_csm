@@ -2100,3 +2100,15 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
         padding: 9px;
     }
 }
+
+.venta-especial-item:disabled {
+    opacity: .7;
+    background: #f6f7f6;
+    cursor: not-allowed;
+    border-color: #e2e7e3;
+}
+
+.venta-especial-item:disabled:hover {
+    background: #f6f7f6;
+    border-color: #e2e7e3;
+}

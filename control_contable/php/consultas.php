@@ -295,18 +295,44 @@ if ($modoBarcode) {
             image_path,
             barcode,
             modo_precio,
-            tipo_producto,
-            precio_variable
+tipo_producto,
+precio_variable,
 
-         FROM products
+CASE
+    WHEN modo_precio <> 'ESPECIAL' THEN 1
 
-         WHERE corp_id = ?
-           AND eliminado = 0
-           AND barcode IN (?, ?)
+    WHEN EXISTS (
+        SELECT 1
+        FROM materiales_costeo m
 
-         ORDER BY id ASC
+        INNER JOIN materiales_presentaciones mp
+            ON mp.corp_id = m.corp_id
+            AND mp.material_id = m.id
 
-         LIMIT 2",
+        WHERE m.corp_id = products.corp_id
+          AND m.producto_id = products.id
+          AND m.unidad = products.unit
+          AND m.activo = 1
+          AND m.eliminado = 0
+          AND mp.activo = 1
+          AND mp.eliminado = 0
+          AND mp.permite_venta = 1
+          AND mp.factor_numerador > 0
+          AND mp.factor_denominador > 0
+    ) THEN 1
+
+        ELSE 0
+END AS configurado_venta
+
+FROM products
+
+WHERE corp_id = ?
+  AND eliminado = 0
+  AND barcode IN (?, ?)
+
+ORDER BY id ASC
+
+LIMIT 2",
 
         "sss",
 
@@ -336,9 +362,35 @@ if ($modoBarcode) {
                     barcode,
                     modo_precio,
                     tipo_producto,
-                    precio_variable
+                    precio_variable,
 
-                 FROM products
+CASE
+    WHEN modo_precio <> 'ESPECIAL' THEN 1
+
+    WHEN EXISTS (
+        SELECT 1
+        FROM materiales_costeo m
+
+        INNER JOIN materiales_presentaciones mp
+            ON mp.corp_id = m.corp_id
+            AND mp.material_id = m.id
+
+        WHERE m.corp_id = products.corp_id
+          AND m.producto_id = products.id
+          AND m.unidad = products.unit
+          AND m.activo = 1
+          AND m.eliminado = 0
+          AND mp.activo = 1
+          AND mp.eliminado = 0
+          AND mp.permite_venta = 1
+          AND mp.factor_numerador > 0
+          AND mp.factor_denominador > 0
+    ) THEN 1
+
+        ELSE 0
+END AS configurado_venta
+
+FROM products
 
 WHERE corp_id = ?
   AND eliminado = 0
@@ -351,19 +403,19 @@ WHERE corp_id = ?
       OR barcode LIKE ? ESCAPE '!'
   )
 
-                 ORDER BY
+ORDER BY
 
-                    CASE
-                        WHEN code = ? THEN 0
-                        WHEN code LIKE ? ESCAPE '!' THEN 1
-                        WHEN name LIKE ? ESCAPE '!' THEN 2
-                        ELSE 3
-                    END,
+    CASE
+        WHEN code = ? THEN 0
+        WHEN code LIKE ? ESCAPE '!' THEN 1
+        WHEN name LIKE ? ESCAPE '!' THEN 2
+        ELSE 3
+    END,
 
-                    name ASC,
-                    id ASC
+    name ASC,
+    id ASC
 
-                 LIMIT 12",
+LIMIT 12",
 
                 "sssssss",
 
@@ -395,7 +447,8 @@ WHERE corp_id = ?
                     "precio" => $fila["precio1"] === null ? "" : (string)$fila["precio1"],
                     "modo_precio" => $fila["modo_precio"],
                     "tipo_producto" => $fila["tipo_producto"],
-                    "precio_variable" =>(int)$fila["precio_variable"]
+                    "precio_variable" =>(int)$fila["precio_variable"],
+                    "configurado_venta" => (int)$fila["configurado_venta"]
                 ];
 
             }

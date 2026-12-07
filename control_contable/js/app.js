@@ -522,11 +522,24 @@ function agregarProductoEscaneadoVenta(producto) {
 
     }
 
-    const especial =
-        producto.modo_precio === "ESPECIAL";
+   const especial =
+    producto.modo_precio === "ESPECIAL";
 
-    const variable =
-        Number(producto.precio_variable) === 1;
+if (
+    especial &&
+    Number(producto.configurado_venta) !== 1
+) {
+
+    return {
+        ok: false,
+        mensaje: "El material " + producto.nombre +
+            " todavía no tiene completa su configuración comercial."
+    };
+
+}
+
+const variable =
+    Number(producto.precio_variable) === 1;
 
 
     // AGRUPAR PRODUCTOS NORMALES CON PRECIO FIJO
@@ -1292,10 +1305,10 @@ function actualizarModoVenta() {
         : "Fecha en la que se realizó la operación."
 );
 
-    $("#ventaAyudaFecha").text(
+    /*$("#ventaAyudaFecha").text(
     "Se utiliza la fecha y hora actuales automáticamente. " +
     "Modifícalas únicamente si necesitas registrar otra fecha."
-);
+);*/
 
     $("#notaFormaPago option").each(function() {
 
@@ -6079,6 +6092,20 @@ function actualizarContextoVentaUI() {
     // DESTINO LIBRE
     $("#ventaDireccionLibreBox").toggleClass("d-none", !libre);
 
+    if (!$("#ventaAvisoFleteLibre").length) {
+
+    $("<div>", {
+        id: "ventaAvisoFleteLibre",
+        class: "alert alert-warning small mt-2 mb-0",
+        text: "Este destino no incluye flete automático. " +
+              "Si corresponde un cobro por traslado, " +
+              "agrégalo como concepto separado."
+    }).appendTo("#ventaDireccionLibreBox");
+
+}
+
+$("#ventaAvisoFleteLibre").toggleClass("d-none", !libre);
+
     $("#ventaDireccionLibre")
         .prop("disabled", !libre || bloqueado)
         .prop("required", libre)
@@ -6615,7 +6642,7 @@ $fila.find(".unidad-info").text(
     );
 
     const mensaje = r?.error_clave === "FLETE_NO_CONFIGURADO"
-    ? "Sin tarifa de entrega. Selecciona Otro destino para continuar con un flete manual."
+    ? "Sin tarifa de entrega. Configura el flete antes de cobrar."
     : r?.error || (item.variable ? "Precio variable" :
         r?.precio_destino ? "Precio final de entrega" :
         lista?.nombre || "Precio automático");
@@ -7162,13 +7189,13 @@ async function abrirMaterialesEspecialesVenta() {
 
                     r.results.forEach(function(p) {
 
-                        const $boton = $("<button>", {
+                         const disponible = Number(p.configurado_venta) === 1;
 
-                            type: "button",
-
-                            class: "venta-especial-item"
-
-                        });
+    const $boton = $("<button>", {
+        type: "button",
+        class: "venta-especial-item",
+        disabled: !disponible
+    });
 
                         const $foto = $("<span>", {
 
@@ -7233,11 +7260,15 @@ async function abrirMaterialesEspecialesVenta() {
 
                         $("<small>", {
 
-                            class: "text-success"
+    class: disponible
+        ? "text-success"
+        : "text-warning"
 
-                        }).text(
-                            "Precio por presentación"
-                        ).appendTo($info);
+}).text(
+    disponible
+        ? "Precio por presentación"
+        : "Pendiente de configuración"
+).appendTo($info);
 
                         $boton.append(
 
@@ -7245,7 +7276,11 @@ async function abrirMaterialesEspecialesVenta() {
 
                             $info,
 
-                            $('<i class="bi bi-plus-circle text-success fs-5"></i>')
+                            $("<i>", {
+    class: disponible
+        ? "bi bi-plus-circle text-success fs-5"
+        : "bi bi-lock text-secondary fs-5"
+})
 
                         );
 
@@ -7362,6 +7397,21 @@ async function abrirMaterialesEspecialesVenta() {
 
 function aplicarProductoCatalogoVenta(item, producto) {
 
+    if (
+    producto?.modo_precio === "ESPECIAL" &&
+    Number(producto.configurado_venta) !== 1
+) {
+
+    Swal.fire({
+        icon: "warning",
+        title: "Material no disponible",
+        text: "El material todavía no tiene completa su configuración comercial.",
+        confirmButtonColor: "#086b47"
+    });
+
+    return false;
+}
+
     const id = Number(producto?.id);
 
     if (
@@ -7444,8 +7494,13 @@ function activarAutocompleteProducto(fila) {
                     : [];
 
                 response(productos.map(function(p) {
+
                     const precio = p.modo_precio === "ESPECIAL"
-    ? "Por presentación"
+
+    ? Number(p.configurado_venta) === 1
+        ? "Por presentación"
+        : "Pendiente de configuración"
+
     : Number(p.precio_variable) === 1
         ? "Precio variable"
         : p.precio === ""
