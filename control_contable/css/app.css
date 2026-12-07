@@ -2112,3 +2112,488 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     background: #f6f7f6;
     border-color: #e2e7e3;
 }
+
+/*Comisiones*/
+
+/* ==========================================
+   COMISIONES - SM CORP
+========================================== */
+
+#cmModal {
+    --cm-verde: #086b47;
+    --cm-verde-oscuro: #075639;
+    --cm-verde-suave: #e7f3eb;
+    --cm-fondo: #f4f7f5;
+    --cm-borde: #dce6df;
+    --cm-texto: #263b30;
+    --cm-secundario: #718078;
+}
+
+
+/* ==========================================
+   MODAL
+========================================== */
+
+#cmModal .modal-content {
+    border: 1px solid var(--cm-borde);
+    border-radius: 24px;
+    overflow: hidden;
+    box-shadow: 0 20px 70px rgba(28, 54, 40, .13);
+}
+
+#cmModal .modal-header {
+    padding: 22px 26px;
+    border-bottom: 1px solid var(--cm-borde);
+    background: #fff;
+}
+
+#cmModal .modal-title {
+    color: var(--cm-texto);
+}
+
+#cmModal .cm-contenido {
+    background: var(--cm-fondo);
+    padding: 24px;
+    min-height: 340px;
+}
+
+#cmModal .cm-icono-principal {
+    width: 52px;
+    height: 52px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 16px;
+    background: var(--cm-verde-suave);
+    color: var(--cm-verde);
+    font-size: 24px;
+}
+
+
+/* ==========================================
+   CONTENEDORES
+========================================== */
+
+#cmModal .nota-bloque {
+    background: #fff;
+    border: 1px solid var(--cm-borde);
+    border-radius: 20px;
+    padding: 24px;
+}
+
+#cmModal .cm-cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-bottom: 26px;
+}
+
+#cmModal .cm-eyebrow {
+    display: block;
+    color: var(--cm-verde);
+    font-size: .72rem;
+    font-weight: 700;
+    letter-spacing: .09em;
+    margin-bottom: 7px;
+}
+
+#cmModal .cm-titulo {
+    color: var(--cm-texto);
+    font-size: 1.5rem;
+    font-weight: 750;
+    margin-bottom: 6px;
+}
+
+
+/* ==========================================
+   BOTONES
+========================================== */
+
+#cmModal .btn {
+    border-radius: 11px;
+    font-weight: 600;
+}
+
+#cmModal .btn-success {
+    --bs-btn-bg: var(--cm-verde);
+    --bs-btn-border-color: var(--cm-verde);
+    --bs-btn-hover-bg: var(--cm-verde-oscuro);
+    --bs-btn-hover-border-color: var(--cm-verde-oscuro);
+    --bs-btn-active-bg: var(--cm-verde-oscuro);
+    --bs-btn-active-border-color: var(--cm-verde-oscuro);
+    --bs-btn-disabled-bg: var(--cm-verde);
+    --bs-btn-disabled-border-color: var(--cm-verde);
+}
+
+#cmModal .cm-btn-nuevo {
+    min-height: 46px;
+    padding: 10px 19px;
+    white-space: nowrap;
+}
+
+#cmModal .cm-btn-actualizar {
+    width: 46px;
+    height: 46px;
+    flex-shrink: 0;
+}
+
+
+/* ==========================================
+   BUSCADOR
+========================================== */
+
+#cmModal .cm-barra-herramientas {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+}
+
+#cmModal .cm-buscador {
+    flex: 1;
+    min-width: 0;
+}
+
+#cmModal .cm-buscador .input-group-text {
+    background: #fff;
+    border-right: 0;
+    color: var(--cm-secundario);
+}
+
+#cmModal .cm-buscador .form-control {
+    border-left: 0;
+}
+
+#cmModal .form-control,
+#cmModal .input-group-text {
+    min-height: 46px;
+    border-color: var(--cm-borde);
+}
+
+#cmModal .form-control:focus {
+    border-color: #83bca0;
+    box-shadow: 0 0 0 3px rgba(8, 107, 71, .09);
+}
+
+#cmModal .input-group-text {
+    background: #f8faf8;
+    color: var(--cm-secundario);
+}
+
+#cmModal .form-label {
+    color: #405549;
+    font-weight: 600;
+    margin-bottom: 9px;
+}
+
+
+/* ==========================================
+   TABLA
+========================================== */
+
+#cmModal .cm-tabla-panel {
+    border: 1px solid var(--cm-borde);
+    border-radius: 15px;
+    overflow: hidden;
+}
+
+#cmModal .table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--cm-texto);
+    --bs-table-border-color: #eaf0ec;
+}
+
+#cmModal .table thead th {
+    background: #f4f8f5;
+    color: #53685a;
+    font-size: .72rem;
+    letter-spacing: .045em;
+    font-weight: 700;
+    padding: 15px 18px;
+    white-space: nowrap;
+}
+
+#cmModal .table tbody td {
+    padding: 16px 18px;
+}
+
+#cmModal .table tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+#cmModal .table tbody tr:hover {
+    background: #f9fbfa;
+}
+
+#cmModal .cm-comision-nombre {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+#cmModal .cm-comision-nombre strong {
+    font-size: .94rem;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+}
+
+#cmModal .cm-comision-icono {
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--cm-verde-suave);
+    color: var(--cm-verde);
+    font-size: 17px;
+}
+
+#cmModal .cm-tarifa {
+    display: inline-flex;
+    align-items: center;
+    padding: 7px 11px;
+    border-radius: 9px;
+    background: #edf6ef;
+    color: var(--cm-verde);
+    font-size: .88rem;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+
+/* ==========================================
+   ACCIONES DEL LISTADO
+========================================== */
+
+#cmModal .cm-acciones {
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 8px;
+}
+
+#cmModal .cm-btn-editar,
+#cmModal .cm-btn-eliminar {
+    display: inline-grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border: 1px solid var(--cm-borde);
+    background: #fff;
+    transition: background-color .15s,
+                border-color .15s,
+                color .15s;
+}
+
+#cmModal .cm-btn-editar {
+    color: var(--cm-verde);
+}
+
+#cmModal .cm-btn-editar:hover {
+    background: var(--cm-verde-suave);
+    border-color: #bad8c5;
+}
+
+#cmModal .cm-btn-eliminar {
+    color: #bd4242;
+}
+
+#cmModal .cm-btn-eliminar:hover {
+    background: #fdf0f0;
+    border-color: #edc6c6;
+}
+
+#cmModal .cm-pie-listado {
+    padding-top: 16px;
+    color: var(--cm-secundario);
+    font-size: .83rem;
+}
+
+
+/* ==========================================
+   ESTADOS VACÍOS
+========================================== */
+
+#cmModal .cm-estado-vacio {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 38px 15px;
+    gap: 9px;
+}
+
+#cmModal .cm-estado-vacio > i {
+    display: grid;
+    place-items: center;
+    width: 58px;
+    height: 58px;
+    margin-bottom: 5px;
+    background: var(--cm-verde-suave);
+    color: var(--cm-verde);
+    border-radius: 18px;
+    font-size: 25px;
+}
+
+#cmModal .cm-estado-vacio strong {
+    color: var(--cm-texto);
+    font-size: 1rem;
+}
+
+#cmModal .cm-estado-vacio small {
+    color: var(--cm-secundario);
+}
+
+
+/* ==========================================
+   FORMULARIO
+========================================== */
+
+#cmModal .cm-formulario-wrap {
+    max-width: 780px;
+    margin: 0 auto;
+}
+
+#cmModal .cm-volver {
+    padding: 0;
+    margin-bottom: 18px;
+    text-decoration: none;
+    color: var(--cm-verde);
+}
+
+#cmModal .cm-volver:hover {
+    color: var(--cm-verde-oscuro);
+}
+
+#cmModal .cm-formulario-acciones {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+    border-top: 1px solid var(--cm-borde);
+    margin-top: 28px;
+    padding-top: 22px;
+}
+
+#cmModal .cm-formulario-acciones .btn {
+    min-height: 46px;
+    padding: 10px 20px;
+}
+
+
+/* ==========================================
+   ELIMINACIÓN
+========================================== */
+
+#cmModal .cm-icono-eliminar {
+    width: 66px;
+    height: 66px;
+    display: grid;
+    place-items: center;
+    margin: 0 auto 18px;
+    background: #fcecec;
+    color: #bd4242;
+    border-radius: 20px;
+    font-size: 28px;
+}
+
+#cmModal #cmNombreEliminar {
+    color: var(--cm-texto);
+    overflow-wrap: anywhere;
+}
+
+
+/* ==========================================
+   RESPONSIVE
+========================================== */
+
+@media (max-width: 767.98px) {
+
+    #cmModal .cm-contenido {
+        padding: 14px;
+    }
+
+    #cmModal .modal-header {
+        padding: 16px;
+    }
+
+    #cmModal .nota-bloque {
+        padding: 17px;
+        border-radius: 16px;
+    }
+
+    #cmModal .cm-cabecera {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    #cmModal .cm-btn-nuevo {
+        width: 100%;
+    }
+
+    #cmModal .cm-comision-icono {
+        display: none;
+    }
+
+    #cmModal .table thead th {
+        font-size: .65rem;
+        padding: 12px 10px;
+    }
+
+    #cmModal .table tbody td {
+        padding: 12px 10px;
+    }
+
+    #cmModal .cm-comision-nombre strong {
+        font-size: .86rem;
+    }
+
+    #cmModal .cm-acciones {
+        gap: 5px;
+    }
+
+    #cmModal .cm-tarifa {
+        font-size: .78rem;
+        padding: 6px 8px;
+    }
+
+}
+
+
+@media (max-width: 575.98px) {
+
+    #cmModal .modal-content {
+        border: 0;
+        border-radius: 0;
+    }
+
+    #cmModal .cm-icono-principal {
+        width: 44px;
+        height: 44px;
+        font-size: 21px;
+    }
+
+    #cmModal .cm-formulario-acciones {
+        flex-direction: column-reverse;
+        align-items: stretch;
+    }
+
+    #cmModal .cm-formulario-acciones .btn {
+        width: 100%;
+    }
+
+}
+
+
+@media (prefers-reduced-motion: reduce) {
+
+    #cmModal .btn {
+        transition: none;
+    }
+
+}

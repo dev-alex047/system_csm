@@ -215,8 +215,20 @@ switch ($action) {
         $response = $consultas->guardarCatalogoCliente($_POST);
         break;
 
-        case "getTasasFinanciamiento":
+    case "getTasasFinanciamiento":
         $response = $consultas->getTasasFinanciamiento($_POST);
+        break;
+
+    case "getComisiones":
+        $response = $consultas->getComisiones($_POST);
+        break;
+        
+    case "guardarComision":
+        $response = $consultas->guardarComision($_POST);
+        break;
+        
+    case "eliminarComision":
+        $response = $consultas->eliminarComision($_POST);
         break;
 
     case "guardarTasaFinanciamiento":

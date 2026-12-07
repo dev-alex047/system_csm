@@ -133,6 +133,11 @@ $("#btnTasasFinanciamiento").toggleClass(
     !window.CSM_ES_ADMIN
 );
 
+$("#btnComisiones").toggleClass(
+    "d-none",
+    !window.CSM_ES_ADMIN
+);
+
 $("#btnAbrirCotizador").toggleClass(
     "d-none",
     !window.CSM_ES_ADMIN
@@ -175,6 +180,7 @@ $("#menuUsuarioActual").text(nombreUsuario + " · " + nombreRol);
         bindValesMaterial();
         bindProductos();
         bindAlmacenes();
+        bindComisiones();
         mostrarInicio();
 
         $("body").removeClass("csm-verificando");

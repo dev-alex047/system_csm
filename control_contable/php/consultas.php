@@ -10750,8 +10750,6 @@ private function normalizarTasaFinanciamiento(
     return $v;
 }
 
-
-
 public function getTasasFinanciamiento(array $data = []): array {
     try {
         if (!$this->conn) {
@@ -10945,7 +10943,452 @@ public function getTasasFinanciamiento(array $data = []): array {
     }
 }
 
+/* ============================================
+   ADMINISTRACIÓN DE COMISIONES
+============================================ */
 
+public function getComisiones(array $data = []): array {
+
+    try {
+
+        if (!$this->conn) {
+            throw new RuntimeException("Sin conexión con MySQL.");
+        }
+
+        $this->exigirAdminClientes();
+
+        $corp = $this->corpClientes();
+
+        $id = $this->enteroProducto(
+            $data["id"] ?? 0,
+            "id",
+            0,
+            4294967295
+        );
+
+        $campos = "id, nombre, porcentaje, monto_extra, fecha_alta";
+
+        $where = " WHERE corp_id = ?
+                   AND tipo = 1
+                   AND eliminado = 0";
+
+        // CONSULTA INDIVIDUAL
+
+        if ($id > 0) {
+
+            $comision = $this->filaCosteo(
+                "SELECT " . $campos . "
+                 FROM comisiones" . $where . "
+                 AND id = ?
+                 LIMIT 1",
+                [$corp, $id]
+            );
+
+            if (!$comision) {
+
+                throw new OutOfBoundsException(
+                    "La comisión no existe o fue eliminada."
+                );
+
+            }
+
+            $results = [
+                "comision" => $comision
+            ];
+
+        } else {
+
+            // LISTADO Y BÚSQUEDA
+
+            $buscar = $this->textoProducto(
+                $data, "buscar", 120
+            );
+
+            $params = [$corp];
+
+            if ($buscar !== null) {
+
+                $where .= " AND nombre LIKE ? ESCAPE '!'";
+
+                $params[] = "%" . str_replace(
+                    ["!", "%", "_"],
+                    ["!!", "!%", "!_"],
+                    $buscar
+                ) . "%";
+
+            }
+
+            $results = [
+                "comisiones" => $this->filasCosteo(
+                    "SELECT " . $campos . "
+                     FROM comisiones" . $where . "
+                     ORDER BY nombre ASC, id ASC",
+                    $params
+                )
+            ];
+
+        }
+
+        return [
+            "status" => "ok",
+            "answer" => "Comisiones consultadas correctamente.",
+            "results" => $results,
+            "code" => 200
+        ];
+
+    } catch (DomainException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 403
+        ];
+
+    } catch (InvalidArgumentException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (OutOfBoundsException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 404
+        ];
+
+    } catch (Throwable $e) {
+
+        error_log("Consultar comisiones: " . $e->getMessage());
+
+        return [
+            "status" => "error",
+            "answer" => "No fue posible consultar las comisiones.",
+            "code" => 500
+        ];
+
+    }
+
+}
+
+public function guardarComision(array $data = []): array {
+
+    try {
+
+        if (!$this->conn) {
+            throw new RuntimeException("Sin conexión con MySQL.");
+        }
+
+        $this->exigirAdminClientes();
+
+        $corp = $this->corpClientes();
+
+        // VALIDAR DATOS
+
+        $id = $this->enteroProducto(
+            $data["id"] ?? 0,
+            "id",
+            0,
+            4294967295
+        );
+
+        $nombre = $this->textoProducto(
+            $data,
+            "nombre",
+            120,
+            true
+        );
+
+        $nombre = preg_replace('/\s+/u', ' ', $nombre);
+
+        $porcentaje = $this->decimalProducto(
+            $data["porcentaje"] ?? null,
+            "porcentaje",
+            3,
+            4
+        );
+
+        $montoExtra = $this->decimalProducto(
+            $data["monto_extra"] ?? "",
+            "monto_extra",
+            8,
+            4
+        ) ?? "0.0000";
+
+        if ($porcentaje === null || (float)$porcentaje > 100) {
+
+            throw new InvalidArgumentException(
+                "El porcentaje debe estar entre 0 y 100."
+            );
+
+        }
+
+        // VALIDAR REGISTRO EXISTENTE AL EDITAR
+
+        if ($id > 0) {
+
+            $comision = $this->filaCosteo(
+                "SELECT id
+                 FROM comisiones
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND tipo = 1
+                   AND eliminado = 0
+                 LIMIT 1",
+                [$corp, $id]
+            );
+
+            if (!$comision) {
+
+                throw new OutOfBoundsException(
+                    "La comisión no existe o fue eliminada."
+                );
+
+            }
+
+        }
+
+        // VALIDAR NOMBRE DUPLICADO
+
+        $duplicado = $this->filaCosteo(
+            "SELECT id
+             FROM comisiones
+             WHERE corp_id = ?
+               AND tipo = 1
+               AND nombre = ?
+               AND eliminado = 0
+               AND id <> ?
+             LIMIT 1",
+            [$corp, $nombre, $id]
+        );
+
+        if ($duplicado) {
+
+            throw new UnexpectedValueException(
+                "Ya existe una comisión con ese nombre."
+            );
+
+        }
+
+        // EDITAR COMISIÓN
+
+        if ($id > 0) {
+
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE comisiones
+                 SET nombre = ?,
+                     porcentaje = ?,
+                     monto_extra = ?
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND tipo = 1
+                   AND eliminado = 0",
+                "ssssi",
+                [
+                    $nombre,
+                    $porcentaje,
+                    $montoExtra,
+                    $corp,
+                    $id
+                ]
+            );
+
+            $afectadas = $stmt->affected_rows;
+            $stmt->close();
+
+            // PERMITIR GUARDAR SIN MODIFICAR LOS VALORES
+
+            if ($afectadas === 0 && !$this->filaCosteo(
+                "SELECT id
+                 FROM comisiones
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND tipo = 1
+                   AND eliminado = 0
+                 LIMIT 1",
+                [$corp, $id]
+            )) {
+
+                throw new OutOfBoundsException(
+                    "La comisión ya no está disponible."
+                );
+
+            }
+
+            $mensaje = "Comisión actualizada correctamente.";
+
+        } else {
+
+            // CREAR COMISIÓN
+
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO comisiones (
+                    corp_id,
+                    tipo,
+                    nombre,
+                    porcentaje,
+                    monto_extra,
+                    fecha_alta,
+                    eliminado
+                 ) VALUES (?, 1, ?, ?, ?, NOW(), 0)",
+                "ssss",
+                [
+                    $corp,
+                    $nombre,
+                    $porcentaje,
+                    $montoExtra
+                ]
+            );
+
+            $id = (int)$this->conn->insert_id;
+
+            $stmt->close();
+
+            $mensaje = "Comisión registrada correctamente.";
+
+        }
+
+        return [
+            "status" => "ok",
+            "answer" => $mensaje,
+            "results" => [
+                "id" => $id
+            ],
+            "code" => 200
+        ];
+
+    } catch (DomainException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 403
+        ];
+
+    } catch (InvalidArgumentException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (OutOfBoundsException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 404
+        ];
+
+    } catch (UnexpectedValueException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 409
+        ];
+
+    } catch (Throwable $e) {
+
+        error_log("Guardar comisión: " . $e->getMessage());
+
+        return [
+            "status" => "error",
+            "answer" => "No fue posible guardar la comisión.",
+            "code" => 500
+        ];
+
+    }
+
+}
+
+public function eliminarComision(array $data = []): array {
+
+    try {
+
+        if (!$this->conn) {
+            throw new RuntimeException("Sin conexión con MySQL.");
+        }
+
+        $this->exigirAdminClientes();
+
+        $corp = $this->corpClientes();
+
+        $id = $this->enteroProducto(
+            $data["id"] ?? 0,
+            "id",
+            1,
+            4294967295
+        );
+
+        $stmt = $this->ejecutarSqlVenta(
+            "UPDATE comisiones
+             SET eliminado = 1
+             WHERE corp_id = ?
+               AND id = ?
+               AND tipo = 1
+               AND eliminado = 0",
+            "si",
+            [$corp, $id]
+        );
+
+        $afectadas = $stmt->affected_rows;
+
+        $stmt->close();
+
+        if ($afectadas !== 1) {
+
+            return [
+                "status" => "warning",
+                "answer" => "La comisión no existe o ya fue eliminada.",
+                "code" => 404
+            ];
+
+        }
+
+        return [
+            "status" => "ok",
+            "answer" => "Comisión eliminada correctamente.",
+            "results" => [
+                "id" => $id,
+                "eliminado" => 1
+            ],
+            "code" => 200
+        ];
+
+    } catch (DomainException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 403
+        ];
+
+    } catch (InvalidArgumentException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (Throwable $e) {
+
+        error_log("Eliminar comisión: " . $e->getMessage());
+
+        return [
+            "status" => "error",
+            "answer" => "No fue posible eliminar la comisión.",
+            "code" => 500
+        ];
+
+    }
+
+}
 
 public function guardarTasaFinanciamiento(
     array $data = []

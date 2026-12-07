@@ -122,6 +122,13 @@
 
 <button type="button"
         class="dropdown-item menu-config-item d-none"
+        id="btnComisiones">
+    <i class="bi bi-percent"></i>
+    <span>Comisiones</span>
+</button>
+
+<button type="button"
+        class="dropdown-item menu-config-item d-none"
         id="btnColaboradores">
     <i class="bi bi-person-badge"></i>
     <span>Colaboradores</span>
@@ -2710,7 +2717,414 @@
     </div>
 </div>
 
+<!-- ==========================================
+     ADMINISTRACIÓN DE COMISIONES
+========================================== -->
 
+<div class="modal fade"
+     id="cmModal"
+     tabindex="-1"
+     aria-labelledby="cmTituloModal"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-xl modal-dialog-centered
+                modal-dialog-scrollable modal-fullscreen-sm-down">
+
+        <div class="modal-content">
+
+            <!-- ENCABEZADO -->
+
+            <div class="modal-header">
+
+                <div class="d-flex align-items-center gap-3">
+
+                    <span class="cm-icono-principal">
+                        <i class="bi bi-percent"></i>
+                    </span>
+
+                    <div>
+                        <h2 class="modal-title h5 fw-bold mb-1"
+                            id="cmTituloModal">
+                            Comisiones
+                        </h2>
+
+                        <small class="text-secondary">
+                            Administra las tarifas de tus medios de pago.
+                        </small>
+                    </div>
+
+                </div>
+
+                <button type="button"
+                        class="btn-close js-cm-control"
+                        data-bs-dismiss="modal"
+                        aria-label="Cerrar">
+                </button>
+
+            </div>
+
+            <div class="modal-body cm-contenido">
+
+                <!-- MENSAJES -->
+
+                <div id="cmMensaje"
+                     class="alert d-none mb-3"
+                     role="alert">
+                </div>
+
+                <!-- =================================
+                     LISTADO DE COMISIONES
+                ================================== -->
+
+                <section id="cmListadoPanel">
+
+                    <div class="nota-bloque cm-listado">
+
+                        <div class="cm-cabecera">
+
+                            <div>
+
+                                <span class="cm-eyebrow">
+                                    CONFIGURACIÓN FINANCIERA
+                                </span>
+
+                                <h3 class="cm-titulo">
+                                    Tarifas de pago
+                                </h3>
+
+                                <p class="text-secondary mb-0">
+                                    Configura las comisiones y cargos
+                                    de tus medios de cobro.
+                                </p>
+
+                            </div>
+
+                            <button type="button"
+                                    id="cmNuevo"
+                                    class="btn btn-success cm-btn-nuevo
+                                           js-cm-control">
+
+                                <i class="bi bi-plus-lg me-2"></i>
+                                Nueva comisión
+
+                            </button>
+
+                        </div>
+
+                        <!-- BUSCADOR -->
+
+                        <div class="cm-barra-herramientas">
+
+                            <div class="input-group cm-buscador">
+
+                                <span class="input-group-text">
+                                    <i class="bi bi-search"></i>
+                                </span>
+
+                                <input type="search"
+                                       id="cmBuscar"
+                                       class="form-control js-cm-control"
+                                       maxlength="120"
+                                       autocomplete="off"
+                                       aria-label="Buscar comisión"
+                                       placeholder="Buscar por nombre de comisión...">
+
+                            </div>
+
+                            <button type="button"
+                                    id="cmActualizar"
+                                    class="btn btn-outline-success
+                                           cm-btn-actualizar js-cm-control"
+                                    title="Actualizar listado"
+                                    aria-label="Actualizar listado">
+
+                                <i class="bi bi-arrow-clockwise"></i>
+
+                            </button>
+
+                        </div>
+
+                        <!-- TABLA -->
+
+                        <div class="cm-tabla-panel">
+
+                            <div class="table-responsive">
+
+                                <table class="table align-middle mb-0">
+
+                                    <caption class="visually-hidden">
+                                        Tarifas de pago registradas
+                                    </caption>
+
+                                    <thead>
+                                        <tr>
+                                            <th scope="col">
+                                                NOMBRE DE COMISIÓN
+                                            </th>
+
+                                            <th scope="col">
+                                                TARIFA APLICADA
+                                            </th>
+
+                                            <th scope="col"
+                                                class="text-end">
+                                                ACCIONES
+                                            </th>
+                                        </tr>
+                                    </thead>
+
+                                    <tbody id="cmTabla"></tbody>
+
+                                </table>
+
+                            </div>
+
+                        </div>
+
+                        <div class="cm-pie-listado">
+
+                            <span id="cmConteo"
+                                  aria-live="polite">
+                            </span>
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+                <!-- =================================
+                     FORMULARIO CREAR / EDITAR
+                ================================== -->
+
+                <section id="cmFormularioPanel"
+                         class="d-none">
+
+                    <div class="cm-formulario-wrap">
+
+                        <button type="button"
+                                class="btn btn-link cm-volver
+                                       js-cm-volver js-cm-control">
+
+                            <i class="bi bi-arrow-left me-2"></i>
+                            Volver a comisiones
+
+                        </button>
+
+                        <div class="nota-bloque">
+
+                            <div class="nota-seccion-titulo">
+
+                                <i class="bi bi-percent"></i>
+
+                                <div>
+
+                                    <h2 id="cmTituloFormulario">
+                                        Nueva comisión
+                                    </h2>
+
+                                    <small id="cmDescripcionFormulario">
+                                        Configura una nueva tarifa de pago.
+                                    </small>
+
+                                </div>
+
+                            </div>
+
+                            <form id="cmFormulario">
+
+                                <input type="hidden"
+                                       id="cmId"
+                                       value="0">
+
+                                <div class="row g-4">
+
+                                    <div class="col-12">
+
+                                        <label for="cmNombre"
+                                               class="form-label">
+                                            Nombre de la comisión *
+                                        </label>
+
+                                        <input type="text"
+                                               id="cmNombre"
+                                               class="form-control js-cm-control"
+                                               maxlength="120"
+                                               autocomplete="off"
+                                               placeholder="Ej. Terminal bancaria"
+                                               required>
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="cmPorcentaje"
+                                               class="form-label">
+                                            Porcentaje de comisión *
+                                        </label>
+
+                                        <div class="input-group">
+
+                                            <input type="text"
+                                                   id="cmPorcentaje"
+                                                   class="form-control js-cm-control"
+                                                   inputmode="decimal"
+                                                   maxlength="8"
+                                                   pattern="[0-9]{1,3}(\.[0-9]{1,4})?"
+                                                   value="0"
+                                                   autocomplete="off"
+                                                   aria-describedby="cmAyudaPorcentaje"
+                                                   required>
+
+                                            <span class="input-group-text">
+                                                %
+                                            </span>
+
+                                        </div>
+
+                                        <small class="form-text"
+                                               id="cmAyudaPorcentaje">
+                                            Entre 0 y 100. Admite hasta
+                                            cuatro decimales.
+                                        </small>
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="cmMontoExtra"
+                                               class="form-label">
+                                            Monto extra (opcional)
+                                        </label>
+
+                                        <div class="input-group">
+
+                                            <span class="input-group-text">
+                                                $
+                                            </span>
+
+                                            <input type="text"
+                                                   id="cmMontoExtra"
+                                                   class="form-control js-cm-control"
+                                                   inputmode="decimal"
+                                                   maxlength="13"
+                                                   pattern="[0-9]{1,8}(\.[0-9]{1,4})?"
+                                                   value="0.00"
+                                                   autocomplete="off"
+                                                   aria-describedby="cmAyudaMonto">
+
+                                        </div>
+
+                                        <small class="form-text"
+                                               id="cmAyudaMonto">
+                                            Cargo fijo adicional por operación.
+                                        </small>
+
+                                    </div>
+
+                                </div>
+
+                                <div class="cm-formulario-acciones">
+
+                                    <button type="button"
+                                            class="btn btn-outline-secondary
+                                                   js-cm-volver js-cm-control">
+
+                                        Cancelar
+
+                                    </button>
+
+                                    <button type="submit"
+                                            id="cmGuardar"
+                                            class="btn btn-success
+                                                   js-cm-control">
+
+                                        <i class="bi bi-check2-circle me-2"></i>
+                                        <span id="cmTextoGuardar">
+                                            Guardar comisión
+                                        </span>
+
+                                    </button>
+
+                                </div>
+
+                            </form>
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+                <!-- =================================
+                     CONFIRMACIÓN DE ELIMINACIÓN
+                ================================== -->
+
+                <section id="cmEliminarPanel"
+                         class="d-none">
+
+                    <div class="cm-formulario-wrap">
+
+                        <div class="nota-bloque text-center">
+
+                            <div class="cm-icono-eliminar">
+                                <i class="bi bi-trash3"></i>
+                            </div>
+
+                            <h3 class="h5 fw-bold mb-2">
+                                ¿Eliminar comisión?
+                            </h3>
+
+                            <p class="mb-2">
+                                Se eliminará del catálogo la comisión:
+                            </p>
+
+                            <strong id="cmNombreEliminar"
+                                    class="d-block mb-3">
+                            </strong>
+
+                            <p class="text-secondary small mb-0">
+                                Ya no estará disponible para nuevas
+                                operaciones. El registro permanecerá
+                                en la base de datos.
+                            </p>
+
+                            <div class="cm-formulario-acciones
+                                        justify-content-center">
+
+                                <button type="button"
+                                        id="cmCancelarEliminar"
+                                        class="btn btn-outline-secondary
+                                               js-cm-volver js-cm-control">
+
+                                    Cancelar
+
+                                </button>
+
+                                <button type="button"
+                                        id="cmConfirmarEliminar"
+                                        class="btn btn-danger js-cm-control">
+
+                                    <i class="bi bi-trash3 me-2"></i>
+                                    Eliminar comisión
+
+                                </button>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </section>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
 
 <!-- ========== LIBRERÍAS JAVASCRIPT ========== -->
 
@@ -2738,6 +3152,7 @@
 <script src="js/tasas_financimiento.js"></script>
 <script src="js/almacenes.js"></script>
 <script src="js/impresoras.js"></script>
+<script src="js/comisiones.js"></script>
 
 </body>
 </html>
