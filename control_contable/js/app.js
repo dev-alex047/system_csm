@@ -1495,18 +1495,12 @@ function obtenerImportesVentaNota() {
 
     });
 
-    // BUSCAR COMISIÓN SELECCIONADA
 
-    const comision = venta.forma_pago === "TRANSFERENCIA"
+const comision = (venta.comisionesVenta || []).find(function(item) {
 
-        ? (venta.comisionesVenta || []).find(function(item) {
+    return String(item.id) === String(venta.comision_id || "0");
 
-            return String(item.id) ===
-                String(venta.comision_id);
-
-        }) || null
-
-        : null;
+}) || null;
 
     let comisionCentavos = 0;
 
@@ -1620,48 +1614,38 @@ function actualizarSelectorComisionVenta() {
 
     if (!$select.length) return;
 
-    const aplica = venta.forma_pago === "TRANSFERENCIA";
-    const bloqueado = Boolean(venta.tipoBloqueado);
-
-    $("#ventaComisionBox").toggleClass(
-        "d-none",
-        !aplica
+    const bloqueado = Boolean(
+        venta.tipoBloqueado ||
+        state.guardandoVentaNota ||
+        state.guardandoVentaRapida
     );
 
-    $("#btnActualizarComisionesVenta").prop(
-        "disabled",
-        bloqueado
-    );
+    // DISPONIBLE PARA TODAS LAS MODALIDADES DE PAGO
 
-    // EFECTIVO Y OTRAS MODALIDADES
+    $("#ventaComisionBox").removeClass("d-none");
 
-    if (!aplica) {
+    $("#btnActualizarComisionesVenta")
+        .prop("disabled", bloqueado);
 
-        if (!bloqueado) {
-            venta.comision_id = "0";
-        }
+    // VALIDAR DISPONIBILIDAD DEL CATÁLOGO
 
-        $select.val("0").prop("disabled", true);
+    if (!Array.isArray(venta.comisionesVenta)) {
+
+        $select.empty()
+            .append(
+                new Option("Comisiones no disponibles", "")
+            )
+            .prop("disabled", true);
 
         return;
 
     }
 
-    // RECONSTRUIR OPCIONES
+    // OPCIÓN PREDETERMINADA
 
     $select.empty().append(
         new Option("Sin comisión", "0")
     );
-
-    if (!Array.isArray(venta.comisionesVenta)) {
-
-    $select.empty().append(
-        new Option("Comisiones no disponibles", "")
-    ).prop("disabled", true);
-
-    return;
-
-}
 
     const formato = new Intl.NumberFormat("es-MX", {
         maximumFractionDigits: 4
@@ -1673,6 +1657,8 @@ function actualizarSelectorComisionVenta() {
         minimumFractionDigits: 2,
         maximumFractionDigits: 4
     });
+
+    // CARGAR COMISIONES REGISTRADAS
 
     venta.comisionesVenta.forEach(function(item) {
 
@@ -1706,6 +1692,8 @@ function actualizarSelectorComisionVenta() {
 
     });
 
+    // CONSERVAR LA COMISIÓN SELECCIONADA
+
     const id = String(venta.comision_id || "0");
 
     const disponible = id === "0" ||
@@ -1715,14 +1703,17 @@ function actualizarSelectorComisionVenta() {
 
         });
 
+    // EVITAR CAMBIAR AUTOMÁTICAMENTE UNA COMISIÓN
+    // QUE FUE ELIMINADA DEL CATÁLOGO
+
     if (!disponible) {
 
         $select.append(
-    new Option(
-        "Comisión no disponible — selecciona otra",
-        id
-    )
-);
+            new Option(
+                "Comisión no disponible — selecciona otra",
+                id
+            )
+        );
 
     }
 
@@ -1880,41 +1871,37 @@ function actualizarTotalesVentaNota() {
 
     // INFORMACIÓN DEL SELECTOR DE COMISIÓN
 
-    let comisionPendiente = false;
+    // INFORMACIÓN DEL SELECTOR DE COMISIÓN
 
-    if (venta.forma_pago === "TRANSFERENCIA") {
+let comisionPendiente = false;
+let mensaje = "Sin comisión seleccionada.";
 
-        let mensaje = "Sin comisión seleccionada.";
+if (!Array.isArray(venta.comisionesVenta)) {
 
-        if (!Array.isArray(venta.comisionesVenta)) {
+    comisionPendiente = true;
 
-            comisionPendiente = true;
+    mensaje = "Actualiza el catálogo de comisiones.";
 
-            mensaje = "Actualiza el catálogo de comisiones.";
+} else if (
+    String(venta.comision_id || "0") !== "0" &&
+    !total.comision
+) {
 
-        } else if (
-            String(venta.comision_id || "0") !== "0" &&
-            !total.comision
-        ) {
+    comisionPendiente = true;
 
-            comisionPendiente = true;
+    mensaje = "La comisión ya no está disponible.";
 
-            mensaje = "La comisión ya no está disponible.";
+} else if (total.comision) {
 
-        } else if (total.comision) {
+    mensaje = total.comision.tipo_aplicacion === "RECARGO"
 
-            mensaje =
-                total.comision.tipo_aplicacion === "RECARGO"
+        ? "La comisión se aplica al total de la venta."
 
-                    ? "La comisión se aplica al total."
+        : "La empresa absorbe la comisión. El total no cambia.";
 
-                    : "La comisión no modifica el total.";
+}
 
-        }
-
-        $("#ventaAyudaComision").text(mensaje);
-
-    }
+$("#ventaAyudaComision").text(mensaje);
 
     // VALIDAR QUE LOS PRECIOS ESTÉN DISPONIBLES
 
@@ -2121,44 +2108,46 @@ if (esNota) {
 
     // VALIDAR IMPORTES
 
-    const importes = obtenerImportesVentaNota();
+const importes = obtenerImportesVentaNota();
 
-    if (venta.forma_pago === "TRANSFERENCIA") {
+// VALIDAR DISPONIBILIDAD DE COMISIONES
 
-    if (!Array.isArray(venta.comisionesVenta)) {
+if (!Array.isArray(venta.comisionesVenta)) {
 
-        return errorVentaNota(
-            "Actualiza el catálogo de comisiones."
-        );
+    return errorVentaNota(
+        "Actualiza el catálogo de comisiones."
+    );
 
-    }
+}
 
-    if (
-        String(venta.comision_id || "0") !== "0" &&
-        !importes.comision
-    ) {
+// VALIDAR COMISIÓN SELECCIONADA
 
-        return errorVentaNota(
-            "Selecciona una comisión disponible o Sin comisión.",
-            "#notaComision"
-        );
+if (
+    String(venta.comision_id || "0") !== "0" &&
+    !importes.comision
+) {
 
-    }
+    return errorVentaNota(
+        "Selecciona una comisión disponible o Sin comisión.",
+        "#notaComision"
+    );
 
-    if (
-        importes.comision &&
-        (
-            !Number.isSafeInteger(importes.comisionCentavos) ||
-            importes.comisionCentavos < 0
-        )
-    ) {
+}
 
-        return errorVentaNota(
-            "El importe de la comisión no es válido.",
-            "#notaComision"
-        );
+// VALIDAR IMPORTE DE COMISIÓN
 
-    }
+if (
+    importes.comision &&
+    (
+        !Number.isSafeInteger(importes.comisionCentavos) ||
+        importes.comisionCentavos < 0
+    )
+) {
+
+    return errorVentaNota(
+        "El importe de la comisión no es válido.",
+        "#notaComision"
+    );
 
 }
 
@@ -2887,9 +2876,9 @@ actualizarModoVenta();
         });
     }).always(function(){
         state.guardandoVentaRapida = false;
+        actualizarSelectorComisionVenta();
     });
 }
-
 
 function generarIdSolicitudVenta() {
     if (!window.crypto || !window.crypto.getRandomValues) {
@@ -3278,6 +3267,7 @@ Swal.fire({
         });
     }).always(function(){
         state.guardandoVentaNota = false;
+        actualizarSelectorComisionVenta();
     });
 }
 

@@ -1188,16 +1188,6 @@ private function calcularComisionVenta(
 
     }
 
-    // VALIDAR MODALIDAD DE PAGO
-
-    if (($venta["forma_pago"] ?? "") !== "TRANSFERENCIA") {
-
-        throw new InvalidArgumentException(
-            "La forma de pago no admite esta comisión."
-        );
-
-    }
-
     // CONSULTAR COMISIÓN DEL CORPORATIVO
 
     $comision = $this->filaCosteo(
