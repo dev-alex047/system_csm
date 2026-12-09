@@ -534,11 +534,26 @@ unset($d);
              ORDER BY nombre", [$corp]
         );
 
-        $json["results"] = [
-            "listas" => $listas,
-            "destinos" => $destinos,
-            "vehiculos" => $vehiculos
-        ];
+        $comisiones = $this->filasCosteo(
+    "SELECT id,
+            nombre,
+            porcentaje,
+            monto_extra,
+            tipo_aplicacion
+     FROM comisiones
+     WHERE corp_id = ?
+       AND tipo = 1
+       AND eliminado = 0
+     ORDER BY nombre ASC, id ASC",
+    [$corp]
+);
+
+$json["results"] = [
+    "listas" => $listas,
+    "destinos" => $destinos,
+    "vehiculos" => $vehiculos,
+    "comisiones" => $comisiones
+];
         $json["status"] = "ok";
         $json["answer"] = "Información comercial consultada.";
         $json["code"] = 200;
@@ -1149,7 +1164,173 @@ private function resolverClienteVentaNota($corpId, $clienteId, $nombre) {
     ];
 }
 
+private function calcularComisionVenta(
+    array $venta,
+    int $subtotalCentavos,
+    string $corp
+): array {
 
+    $id = $this->enteroProducto(
+        $venta["comision_id"] ?? 0,
+        "comision_id",
+        0,
+        4294967295
+    );
+
+    // VENTA SIN COMISIÓN
+
+    if ($id === 0) {
+
+        return [
+            "id" => null,
+            "recargo_centavos" => 0
+        ];
+
+    }
+
+    // VALIDAR MODALIDAD DE PAGO
+
+    if (($venta["forma_pago"] ?? "") !== "TRANSFERENCIA") {
+
+        throw new InvalidArgumentException(
+            "La forma de pago no admite esta comisión."
+        );
+
+    }
+
+    // CONSULTAR COMISIÓN DEL CORPORATIVO
+
+    $comision = $this->filaCosteo(
+        "SELECT id,
+                nombre,
+                porcentaje,
+                monto_extra,
+                tipo_aplicacion
+         FROM comisiones
+         WHERE corp_id = ?
+           AND id = ?
+           AND tipo = 1
+           AND eliminado = 0
+         LIMIT 1",
+        [$corp, $id]
+    );
+
+    if (!$comision) {
+
+        throw new InvalidArgumentException(
+            "La comisión ya no está disponible.",
+            409
+        );
+
+    }
+
+    $tipo = $comision["tipo_aplicacion"];
+
+    $porcentaje = $this->decimalProducto(
+        $comision["porcentaje"],
+        "porcentaje",
+        3,
+        4
+    );
+
+    $extra = $this->decimalProducto(
+        $comision["monto_extra"],
+        "monto_extra",
+        8,
+        4
+    );
+
+    if (
+        $porcentaje === null ||
+        $extra === null ||
+        (float)$porcentaje > 100 ||
+        !in_array($tipo, ["RECARGO", "GASTO"], true)
+    ) {
+
+        throw new RuntimeException(
+            "La configuración de la comisión no es válida."
+        );
+
+    }
+
+    // CONVERTIR LA TARIFA A ENTEROS
+
+    $tasa = (int)str_replace(".", "", $porcentaje);
+    $fijo = (int)str_replace(".", "", $extra);
+
+    $divisor = 1000000;
+
+    // CALCULAR LA COMISIÓN EN CENTAVOS
+
+    $importeCentavos =
+
+        intdiv($subtotalCentavos, $divisor) * $tasa +
+
+        intdiv($fijo, 100) +
+
+        intdiv(
+            ($subtotalCentavos % $divisor) * $tasa +
+            ($fijo % 100) * 10000 +
+            500000,
+            $divisor
+        );
+
+    // VALIDAR QUE LA TARIFA VISUALIZADA SIGA VIGENTE
+
+    $cotizacion = $venta["comision_cotizacion"] ?? null;
+
+    if (
+        !is_array($cotizacion) ||
+
+        ($cotizacion["nombre"] ?? null)
+            !== (string)$comision["nombre"] ||
+
+        ($cotizacion["porcentaje"] ?? null)
+            !== $porcentaje ||
+
+        ($cotizacion["monto_extra"] ?? null)
+            !== $extra ||
+
+        ($cotizacion["tipo_aplicacion"] ?? null)
+            !== $tipo ||
+
+        ($cotizacion["subtotal_centavos"] ?? null)
+            !== $subtotalCentavos ||
+
+        ($cotizacion["importe_centavos"] ?? null)
+            !== $importeCentavos
+    ) {
+
+        throw new InvalidArgumentException(
+            "La comisión o el importe de la venta cambió.",
+            409
+        );
+
+    }
+
+    // ÚNICAMENTE LOS RECARGOS INCREMENTAN EL TOTAL
+
+    $recargoCentavos = $tipo === "RECARGO"
+        ? $importeCentavos
+        : 0;
+
+    if (
+        $subtotalCentavos + $recargoCentavos
+        > 9999999999
+    ) {
+
+        throw new InvalidArgumentException(
+            "El total de la venta supera el máximo permitido."
+        );
+
+    }
+
+    return [
+        "id" => (int)$comision["id"],
+        "recargo_centavos" => $recargoCentavos
+    ];
+
+}
 
 public function guardarVentaNota($data) {
     $json = [];
@@ -1311,11 +1492,32 @@ if ($requiereCliente && $clienteId === null && $cliente === '') {
             if (!isset($venta['items']) || !is_array($venta['items']) || count($venta['items']) < 1 || count($venta['items']) > 100) throw new InvalidArgumentException('Agrega entre 1 y 100 artículos.');
 
 
-$ctx = $this->contextoComercialVenta($venta,false);
+/*$ctx = $this->contextoComercialVenta($venta,false);
 
 $preparacion = $this->prepararArticulosVenta($venta,$ctx);
 $items = $preparacion["items"];
+$totalCentavos = $preparacion["totalCentavos"];*/
+
+$ctx = $this->contextoComercialVenta($venta, false);
+
+$preparacion = $this->prepararArticulosVenta(
+    $venta,
+    $ctx
+);
+
+$items = $preparacion["items"];
+
 $totalCentavos = $preparacion["totalCentavos"];
+
+// APLICAR COMISIÓN DE VENTA
+
+$comision = $this->calcularComisionVenta(
+    $venta,
+    $totalCentavos,
+    $ctx["corp"]
+);
+
+$totalCentavos += $comision["recargo_centavos"];
 
 // El destino de venta no cambia el domicilio del cliente.
 // DIRECCIÓN DE ENTREGA DE LA VENTA
@@ -1524,7 +1726,12 @@ $stmt = $this->ejecutarSqlVenta(
                 $stmt->close();
 
                 $idVenta = (int)$this->conn->insert_id;
-                $this->guardarContextoVenta($idVenta,$ctx,$hash);
+                $this->guardarContextoVenta(
+    $idVenta,
+    $ctx,
+    $hash,
+    $comision["id"]
+);
                 $folio = $folioInicial !== null ? $folioInicial : 'N-' . str_pad((string)$idVenta, 8, '0', STR_PAD_LEFT);
 
                 $stmt = $this->ejecutarSqlVenta('UPDATE sales SET note_folio = ?, ticket_barcode = ? WHERE id = ?', 'ssi', [$folio,$folio,$idVenta]);
@@ -1812,21 +2019,42 @@ private function getDatosNotaVentaPdf($idVenta)
     //$stmt = $this->conn->prepare("SELECT id, note_folio, client_name, client_address, client_phone, seller_name, payment_method, bank_reference, total_amount, initial_paid, pending_amount, notes, created_at FROM sales WHERE id = ? AND sale_kind = 'NOTA' LIMIT 1");
     
     
-$stmt = $this->conn->prepare("SELECT s.id, s.note_folio, s.client_name, s.client_address,
-    s.client_phone, s.seller_name, s.payment_method, s.bank_reference,
-    s.total_amount, s.initial_paid, s.pending_amount, s.notes, s.created_at,
-    r.id AS cuenta_id, r.total_amount AS cuenta_total, r.paid_amount AS cuenta_pagado,
-    r.pending_amount AS cuenta_saldo, r.status AS cuenta_estado
-    FROM sales s
-    LEFT JOIN receivables r ON r.sale_id = s.id
-    WHERE s.id = ? AND s.sale_kind = 'NOTA' LIMIT 1");
+$corp = $this->corpClientes();
+
+$stmt = $this->conn->prepare(
+    "SELECT
+        s.id,
+        s.note_folio,
+        s.client_name,
+        s.client_address,
+        s.client_phone,
+        s.seller_name,
+        s.payment_method,
+        s.bank_reference,
+        s.total_amount,
+        s.initial_paid,
+        s.pending_amount,
+        s.notes,
+        s.created_at,
+        r.id AS cuenta_id,
+        r.total_amount AS cuenta_total,
+        r.paid_amount AS cuenta_pagado,
+        r.pending_amount AS cuenta_saldo,
+        r.status AS cuenta_estado
+     FROM sales s
+     LEFT JOIN receivables r ON r.sale_id = s.id
+     WHERE s.id = ?
+       AND s.corp_id = ?
+       AND s.sale_kind = 'NOTA'
+     LIMIT 1"
+);
 
 
     if (!$stmt) {
         return null;
     }
 
-    $stmt->bind_param("i", $idVenta);
+    $stmt->bind_param("is", $idVenta, $corp);
 
     if (!$stmt->execute()) {
         $stmt->close();
@@ -1862,23 +2090,46 @@ $venta["pagado_total"] = ($total !== null && $saldo !== null && $saldo >= 0 && $
     //$stmtItems = $this->conn->prepare("SELECT quantity, price, total, manual_name, manual_code FROM sale_items WHERE sale_id = ? ORDER BY id ASC");
     
 $stmtItems = $this->conn->prepare(
-    "SELECT si.quantity, si.price, si.total, si.manual_name, si.manual_code,
-            COALESCE(
-                NULLIF(TRIM(si.unit_code), ''),
-                NULLIF(TRIM(p.unit), ''),
-                pc.unit,
-                '-'
-            ) AS unidad
+    "SELECT
+        si.quantity,
+        si.price,
+        si.total,
+        si.manual_name,
+        si.manual_code,
+
+        COALESCE(
+            NULLIF(TRIM(si.unit_code), ''),
+            NULLIF(TRIM(p.unit), ''),
+            NULLIF(TRIM(pc.unit), ''),
+            '-'
+        ) AS unidad
+
      FROM sale_items si
-     LEFT JOIN products p ON p.id = si.product_id
+
+     INNER JOIN sales s
+        ON s.id = si.sale_id
+        AND s.corp_id = ?
+
+     LEFT JOIN products p
+        ON p.id = si.product_id
+        AND p.corp_id = s.corp_id
+
      LEFT JOIN (
-         SELECT code, MAX(NULLIF(TRIM(unit), '')) AS unit
+         SELECT
+            corp_id,
+            code,
+            MAX(NULLIF(TRIM(unit), '')) AS unit
          FROM products
-         WHERE code IS NOT NULL AND code <> ''
-         GROUP BY code
+         WHERE code IS NOT NULL
+           AND code <> ''
+         GROUP BY corp_id, code
          HAVING COUNT(*) = 1
-     ) pc ON pc.code = si.manual_code
+     ) pc
+        ON pc.code = si.manual_code
+        AND pc.corp_id = s.corp_id
+
      WHERE si.sale_id = ?
+
      ORDER BY si.id ASC"
 );
 
@@ -1887,7 +2138,7 @@ $stmtItems = $this->conn->prepare(
         return null;
     }
 
-    $stmtItems->bind_param("i", $idVenta);
+    $stmtItems->bind_param("si", $corp, $idVenta);
 
     if (!$stmtItems->execute()) {
         $stmtItems->close();
@@ -2023,11 +2274,32 @@ if ($registrada !== null) return $registrada;
         if (!isset($venta["items"]) || !is_array($venta["items"]) || count($venta["items"]) < 1 || count($venta["items"]) > 100) throw new InvalidArgumentException("Agrega entre 1 y 100 artículos.");
 
 
-        $ctx = $this->contextoComercialVenta($venta,true);
+        /*$ctx = $this->contextoComercialVenta($venta,true);
 
 $preparacion = $this->prepararArticulosVenta($venta,$ctx);
 $items = $preparacion["items"];
+$totalCentavos = $preparacion["totalCentavos"];*/
+
+$ctx = $this->contextoComercialVenta($venta, true);
+
+$preparacion = $this->prepararArticulosVenta(
+    $venta,
+    $ctx
+);
+
+$items = $preparacion["items"];
+
 $totalCentavos = $preparacion["totalCentavos"];
+
+// APLICAR COMISIÓN DE VENTA
+
+$comision = $this->calcularComisionVenta(
+    $venta,
+    $totalCentavos,
+    $ctx["corp"]
+);
+
+$totalCentavos += $comision["recargo_centavos"];
         /*$items = [];
         $totalCentavos = 0;
 
@@ -2174,7 +2446,12 @@ $stmt = $this->ejecutarSqlVenta(
             $stmt->close();
 
             $idVenta = (int)$this->conn->insert_id;
-            $this->guardarContextoVenta($idVenta,$ctx,$hash);
+            $this->guardarContextoVenta(
+    $idVenta,
+    $ctx,
+    $hash,
+    $comision["id"]
+);
             $numero = "VR-" . str_pad((string)$idVenta, 8, "0", STR_PAD_LEFT);
 
             $stmt = $this->ejecutarSqlVenta(
@@ -6661,23 +6938,35 @@ private function ventaRegistradaComercial(
 }
 
 private function guardarContextoVenta(
-    int $idVenta, array $ctx, string $hash
+    int $idVenta,
+    array $ctx,
+    string $hash,
+    ?int $comisionId = null
 ): void {
+
     $stmt = $this->ejecutarSqlVenta(
         "UPDATE sales
-         SET destino_id=?,destino_nombre=?,tipo_precio_id=?,solicitud_hash=?
-         WHERE corp_id=? AND id=?",
-        "isissi",
+         SET destino_id = ?,
+             destino_nombre = ?,
+             tipo_precio_id = ?,
+             solicitud_hash = ?,
+             comision_id = ?
+         WHERE corp_id = ?
+           AND id = ?",
+        "isisisi",
         [
             $ctx["destino_id"] ?: null,
             $ctx["destino_nombre"],
             $ctx["tipo_precio_id"],
             $hash,
+            $comisionId,
             $ctx["corp"],
             $idVenta
         ]
     );
+
     $stmt->close();
+
 }
 
 public function getCatalogosCosteo(array $data = []): array {
@@ -10943,10 +11232,6 @@ public function getTasasFinanciamiento(array $data = []): array {
     }
 }
 
-/* ============================================
-   ADMINISTRACIÓN DE COMISIONES
-============================================ */
-
 public function getComisiones(array $data = []): array {
 
     try {
@@ -10966,7 +11251,7 @@ public function getComisiones(array $data = []): array {
             4294967295
         );
 
-        $campos = "id, nombre, porcentaje, monto_extra, fecha_alta";
+        $campos = "id, nombre, porcentaje, monto_extra, tipo_aplicacion, fecha_alta";
 
         $where = " WHERE corp_id = ?
                    AND tipo = 1
@@ -11111,6 +11396,12 @@ public function guardarComision(array $data = []): array {
             4
         );
 
+        $tipoAplicacion = $data["tipo_aplicacion"] ?? "";
+        
+        if (!in_array($tipoAplicacion, ["RECARGO", "GASTO"], true)) {
+            throw new InvalidArgumentException("Selecciona un tipo de aplicación válido.");
+        }
+
         $montoExtra = $this->decimalProducto(
             $data["monto_extra"] ?? "",
             "monto_extra",
@@ -11177,24 +11468,26 @@ public function guardarComision(array $data = []): array {
 
         if ($id > 0) {
 
-            $stmt = $this->ejecutarSqlVenta(
-                "UPDATE comisiones
-                 SET nombre = ?,
-                     porcentaje = ?,
-                     monto_extra = ?
-                 WHERE corp_id = ?
-                   AND id = ?
-                   AND tipo = 1
-                   AND eliminado = 0",
-                "ssssi",
-                [
-                    $nombre,
-                    $porcentaje,
-                    $montoExtra,
-                    $corp,
-                    $id
-                ]
-            );
+           $stmt = $this->ejecutarSqlVenta(
+    "UPDATE comisiones
+     SET nombre = ?,
+         porcentaje = ?,
+         monto_extra = ?,
+         tipo_aplicacion = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND tipo = 1
+       AND eliminado = 0",
+    "sssssi",
+    [
+        $nombre,
+        $porcentaje,
+        $montoExtra,
+        $tipoAplicacion,
+        $corp,
+        $id
+    ]
+);
 
             $afectadas = $stmt->affected_rows;
             $stmt->close();
@@ -11225,23 +11518,25 @@ public function guardarComision(array $data = []): array {
             // CREAR COMISIÓN
 
             $stmt = $this->ejecutarSqlVenta(
-                "INSERT INTO comisiones (
-                    corp_id,
-                    tipo,
-                    nombre,
-                    porcentaje,
-                    monto_extra,
-                    fecha_alta,
-                    eliminado
-                 ) VALUES (?, 1, ?, ?, ?, NOW(), 0)",
-                "ssss",
-                [
-                    $corp,
-                    $nombre,
-                    $porcentaje,
-                    $montoExtra
-                ]
-            );
+    "INSERT INTO comisiones (
+        corp_id,
+        tipo,
+        nombre,
+        porcentaje,
+        monto_extra,
+        tipo_aplicacion,
+        fecha_alta,
+        eliminado
+     ) VALUES (?, 1, ?, ?, ?, ?, NOW(), 0)",
+    "sssss",
+    [
+        $corp,
+        $nombre,
+        $porcentaje,
+        $montoExtra,
+        $tipoAplicacion
+    ]
+);
 
             $id = (int)$this->conn->insert_id;
 

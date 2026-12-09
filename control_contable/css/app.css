@@ -2597,3 +2597,13 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     }
 
 }
+
+#cmModal .form-select {
+    min-height: 46px;
+    border-color: var(--cm-borde);
+}
+
+#cmModal .form-select:focus {
+    border-color: #83bca0;
+    box-shadow: 0 0 0 3px rgba(8, 107, 71, .09);
+}

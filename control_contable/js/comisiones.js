@@ -22,6 +22,7 @@ function bindComisiones() {
     let consultado = false;
     let ocupado = false;
     let comisionEliminar = null;
+    let catalogoModificado = false;
 
     const formatoPorcentaje = new Intl.NumberFormat("es-MX", {
         minimumFractionDigits: 0,
@@ -61,15 +62,47 @@ function bindComisiones() {
 
     function mostrarMensaje(texto = "", tipo = "danger") {
 
-        $("#cmMensaje")
-            .removeClass(
-                "alert-danger alert-success alert-warning alert-info"
-            )
-            .addClass("alert-" + tipo)
-            .text(texto)
-            .toggleClass("d-none", !texto);
+    if (!texto) return;
 
-    }
+    const configuraciones = {
+        success: {
+            icon: "success",
+            title: "¡Operación exitosa!"
+        },
+        danger: {
+            icon: "error",
+            title: "Ocurrió un error"
+        },
+        warning: {
+            icon: "warning",
+            title: "Aviso"
+        },
+        info: {
+            icon: "info",
+            title: "Información"
+        }
+    };
+
+    const config = configuraciones[tipo] ||
+                   configuraciones.danger;
+
+    return Swal.fire({
+
+        icon: config.icon,
+        title: config.title,
+        text: texto,
+
+        target: $modal[0],
+
+        confirmButtonText: "Aceptar",
+        confirmButtonColor: "#086b47",
+
+        allowOutsideClick: false,
+        keydownListenerCapture: true
+
+    });
+
+}
 
 
     /* ==========================================
@@ -125,18 +158,11 @@ function bindComisiones() {
 
     }
 
-
-    /* ==========================================
-       CONTROL DE OPERACIONES
-    ========================================== */
-
     async function ejecutar(tarea) {
 
         if (ocupado || !window.CSM_ES_ADMIN) return;
 
         ocupado = true;
-
-        mostrarMensaje();
 
         $modal.find(".js-cm-control")
             .prop("disabled", true);
@@ -152,9 +178,10 @@ function bindComisiones() {
 
         } catch (error) {
 
-            mostrarMensaje(
-                error.message || "Ocurrió un error inesperado."
-            );
+             await mostrarMensaje(
+        error.message || "Ocurrió un error inesperado.",
+        "danger"
+    );
 
         } finally {
 
@@ -288,9 +315,24 @@ function bindComisiones() {
                 );
 
                 $nombre.append(
-                    $icono,
-                    $("<strong>").text(item.nombre)
-                );
+
+    $icono,
+
+    $("<div>").append(
+
+        $("<strong>").text(item.nombre),
+
+        $("<small>", {
+            class: "d-block text-secondary mt-1"
+        }).text(
+            item.tipo_aplicacion === "RECARGO"
+                ? "Recargo al cliente"
+                : "Gasto de la empresa"
+        )
+
+    )
+
+);
 
                 const $acciones = $("<div>", {
                     class: "cm-acciones"
@@ -448,10 +490,10 @@ function bindComisiones() {
 
             if (mensajeExito) {
 
-                mostrarMensaje(
-                    mensajeExito,
-                    "success"
-                );
+                await mostrarMensaje(
+        mensajeExito,
+        "success"
+    );
 
             }
 
@@ -459,25 +501,20 @@ function bindComisiones() {
 
             renderComisiones();
 
-            mostrarMensaje(
+            await mostrarMensaje(
 
-                mensajeExito
-                    ? mensajeExito + " " +
-                      "No fue posible actualizar el listado."
-                    : error.message,
+    mensajeExito
+        ? mensajeExito + " " +
+          "No fue posible actualizar el listado."
+        : error.message,
 
-                mensajeExito ? "warning" : "danger"
+    mensajeExito ? "warning" : "danger"
 
-            );
+);
 
         }
 
     }
-
-
-    /* ==========================================
-       PREPARAR FORMULARIO
-    ========================================== */
 
     function abrirFormulario(comision = null) {
 
@@ -499,9 +536,9 @@ function bindComisiones() {
             editar ? comision.porcentaje : "0"
         );
 
-        $("#cmMontoExtra").val(
-            editar ? comision.monto_extra : "0.00"
-        );
+        $("#cmMontoExtra").val(editar ? comision.monto_extra : "0.00");
+
+        $("#cmTipoAplicacion").val(editar ? comision.tipo_aplicacion : "GASTO").trigger("change");
 
         $("#cmTituloFormulario").text(
             editar ? "Editar comisión" : "Nueva comisión"
@@ -519,7 +556,6 @@ function bindComisiones() {
             editar ? "Guardar cambios" : "Guardar comisión"
         );
 
-        mostrarMensaje();
         mostrarPanel("formulario");
 
         if (!ocupado) {
@@ -540,7 +576,7 @@ function bindComisiones() {
         $("#cmBuscar").val("");
 
         comisionEliminar = null;
-
+        
         mostrarPanel("listado");
 
         modal.show();
@@ -548,11 +584,6 @@ function bindComisiones() {
         ejecutar(cargarComisiones);
 
     });
-
-
-    /* ==========================================
-       BÚSQUEDA INMEDIATA
-    ========================================== */
 
     $("#cmBuscar").on("input", function() {
 
@@ -562,21 +593,11 @@ function bindComisiones() {
 
     });
 
-
-    /* ==========================================
-       ACTUALIZAR LISTADO
-    ========================================== */
-
     $("#cmActualizar").on("click", function() {
 
         ejecutar(cargarComisiones);
 
     });
-
-
-    /* ==========================================
-       NUEVA COMISIÓN
-    ========================================== */
 
     $("#cmNuevo").on("click", function() {
 
@@ -587,11 +608,6 @@ function bindComisiones() {
         }
 
     });
-
-
-    /* ==========================================
-       EDITAR COMISIÓN
-    ========================================== */
 
     $modal.on("click", ".js-cm-editar", function() {
 
@@ -627,15 +643,23 @@ function bindComisiones() {
     });
 
 
-    /* ==========================================
-       GUARDAR COMISIÓN
-    ========================================== */
-
     $("#cmPorcentaje").on("input", function() {
 
         this.setCustomValidity("");
 
     });
+
+    $("#cmTipoAplicacion").on("change", function() {
+
+    const recargo = this.value === "RECARGO";
+
+    $("#cmAyudaAplicacion").text(
+        recargo
+            ? "La comisión se sumará automáticamente al total de la venta."
+            : "La empresa absorbe la comisión. El total de la venta no cambia."
+    );
+
+});
 
 
     $form.on("submit", function(e) {
@@ -666,15 +690,18 @@ function bindComisiones() {
 
         if (!nombre) {
 
-            mostrarMensaje(
-                "Escribe el nombre de la comisión."
-            );
+    mostrarMensaje(
+        "Escribe el nombre de la comisión.",
+        "warning"
+    ).then(function() {
 
-            $("#cmNombre").trigger("focus");
+        $("#cmNombre").trigger("focus");
 
-            return;
+    });
 
-        }
+    return;
+
+}
 
         if (
             !Number.isFinite(Number(porcentaje)) ||
@@ -695,11 +722,12 @@ function bindComisiones() {
         if (!$form[0].reportValidity()) return;
 
         const datos = {
-            id: id,
-            nombre: nombre,
-            porcentaje: porcentaje,
-            monto_extra: extra || "0"
-        };
+    id: id,
+    nombre: nombre,
+    porcentaje: porcentaje,
+    monto_extra: extra || "0",
+    tipo_aplicacion: $("#cmTipoAplicacion").val()
+};
 
         ejecutar(async function() {
 
@@ -707,6 +735,8 @@ function bindComisiones() {
                 "guardarComision",
                 datos
             );
+
+            catalogoModificado = true;
 
             // Mostrar la comisión guardada aunque
             // existiera una búsqueda previa.
@@ -748,8 +778,6 @@ function bindComisiones() {
             comision.nombre
         );
 
-        mostrarMensaje();
-
         mostrarPanel("eliminar");
 
         $("#cmCancelarEliminar").trigger("focus");
@@ -778,6 +806,8 @@ function bindComisiones() {
                 { id: id }
             );
 
+            catalogoModificado = true;
+
             comisionEliminar = null;
 
             mostrarPanel("listado");
@@ -790,29 +820,17 @@ function bindComisiones() {
 
     });
 
-
-    /* ==========================================
-       VOLVER / CANCELAR
-    ========================================== */
-
     $modal.on("click", ".js-cm-volver", function() {
 
         if (ocupado) return;
 
         comisionEliminar = null;
 
-        mostrarMensaje();
-
         mostrarPanel("listado");
 
         $("#cmBuscar").trigger("focus");
 
     });
-
-
-    /* ==========================================
-       CICLO DE VIDA DEL MODAL
-    ========================================== */
 
     $modal.on("shown.bs.modal", function() {
 
@@ -827,9 +845,6 @@ function bindComisiones() {
 
     $modal.on("hide.bs.modal", function(e) {
 
-        // Evitar cerrar mientras se guarda,
-        // elimina o consulta información.
-
         if (ocupado) {
 
             e.preventDefault();
@@ -841,24 +856,43 @@ function bindComisiones() {
 
     $modal.on("hidden.bs.modal", function() {
 
-        $form[0].reset();
+    $form[0].reset();
 
-        $("#cmPorcentaje")[0].setCustomValidity("");
+    $("#cmPorcentaje")[0].setCustomValidity("");
 
-        $("#cmBuscar").val("");
+    $("#cmBuscar").val("");
 
-        $("#cmTabla").empty();
+    $("#cmTabla").empty();
 
-        $("#cmConteo").text("");
+    $("#cmConteo").text("");
 
-        comisiones = [];
-        consultado = false;
-        comisionEliminar = null;
+    comisiones = [];
+    consultado = false;
+    comisionEliminar = null;
 
-        mostrarMensaje();
+    mostrarPanel("listado");
 
-        mostrarPanel("listado");
+    // ACTUALIZAR CATÁLOGO DE UNA VENTA ABIERTA
 
-    });
+    if (catalogoModificado) {
+
+        catalogoModificado = false;
+
+        if (
+            state.moduloActual === "ventas" &&
+            state.submoduloActual === "captura" &&
+            $("#formVentaNota").length &&
+            !state.ventaNota.tipoBloqueado &&
+            !state.guardandoVentaNota &&
+            !state.guardandoVentaRapida
+        ) {
+
+            cargarContextoComercialVenta();
+
+        }
+
+    }
+
+});
 
 }

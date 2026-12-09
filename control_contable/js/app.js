@@ -496,6 +496,9 @@ function crearBorradorVentaNota(tipo = "rapida") {
         vendedor: "",
         observaciones: "",
         forma_pago: "EFECTIVO",
+        comision_id: "0",
+        comisionesVenta: null,
+        contextoSolicitud: 0,
         referencia: "",
         abono: "",
         metodo_abono: "EFECTIVO",
@@ -984,6 +987,23 @@ function bindVentaNota() {
 
     }
 );
+
+$(document).on(
+    "click",
+    "#btnActualizarComisionesVenta",
+    function() {
+
+        if (
+            state.ventaNota.tipoBloqueado ||
+            state.guardandoVentaNota ||
+            state.guardandoVentaRapida
+        ) return;
+
+        cargarContextoComercialVenta();
+
+    }
+);
+
     $(document).on("click", ".js-tipo-venta", function() {
 
     const tipo = $(this).attr("data-tipo");
@@ -1460,22 +1480,254 @@ function importeItemVentaNota(item) {
 }
 
 function obtenerImportesVentaNota() {
-    let totalCentavos = 0;
-    state.ventaNota.items.forEach(function(item){
+
+    const venta = state.ventaNota;
+
+    let subtotalCentavos = 0;
+
+    venta.items.forEach(function(item) {
+
         const importe = importeItemVentaNota(item);
-        if (importe !== null) totalCentavos += importe;
+
+        if (importe !== null) {
+            subtotalCentavos += importe;
+        }
+
     });
 
-    const forma = state.ventaNota.forma_pago;
-    let abonadoCentavos = 0;
-    if (forma === "EFECTIVO" || forma === "TRANSFERENCIA") abonadoCentavos = totalCentavos;
+    // BUSCAR COMISIÓN SELECCIONADA
 
-    if (forma === "PARCIALIDADES") {
-        const abono = numeroNotaValido(state.ventaNota.abono,0,99999999.99);
-        abonadoCentavos = abono === null ? 0 : Math.min(Math.round(abono * 100),totalCentavos);
+    const comision = venta.forma_pago === "TRANSFERENCIA"
+
+        ? (venta.comisionesVenta || []).find(function(item) {
+
+            return String(item.id) ===
+                String(venta.comision_id);
+
+        }) || null
+
+        : null;
+
+    let comisionCentavos = 0;
+
+    // CALCULAR COMISIÓN
+
+    if (
+        comision &&
+        subtotalCentavos > 0 &&
+        subtotalCentavos <= 9999999999
+    ) {
+
+        const tasa = Math.round(
+            Number(comision.porcentaje) * 10000
+        );
+
+        const fijo = Math.round(
+            Number(comision.monto_extra) * 10000
+        );
+
+        const divisor = 1000000;
+
+        comisionCentavos =
+
+            Math.floor(subtotalCentavos / divisor) * tasa +
+
+            Math.floor(fijo / 100) +
+
+            Math.floor(
+                (
+                    (subtotalCentavos % divisor) * tasa +
+                    (fijo % 100) * 10000 +
+                    500000
+                ) / divisor
+            );
+
     }
 
-    return {totalCentavos:totalCentavos,abonadoCentavos:abonadoCentavos,saldoCentavos:totalCentavos-abonadoCentavos};
+    // SUMAR ÚNICAMENTE SI ES RECARGO
+
+    const recargoCentavos =
+
+        comision &&
+        comision.tipo_aplicacion === "RECARGO"
+
+            ? comisionCentavos
+
+            : 0;
+
+    const totalCentavos = subtotalCentavos + recargoCentavos;
+
+    // CALCULAR IMPORTE PAGADO
+
+    let abonadoCentavos = 0;
+
+    if (["EFECTIVO", "TRANSFERENCIA"].includes(
+        venta.forma_pago
+    )) {
+
+        abonadoCentavos = totalCentavos;
+
+    }
+
+    if (venta.forma_pago === "PARCIALIDADES") {
+
+        const abono = numeroNotaValido(
+            venta.abono,
+            0,
+            99999999.99
+        );
+
+        abonadoCentavos = abono === null
+
+            ? 0
+
+            : Math.min(
+                Math.round(abono * 100),
+                totalCentavos
+            );
+
+    }
+
+    // VALIDACIÓN DE TARIFA PARA EL BACKEND
+
+    const comisionCotizacion = comision ? {
+
+        nombre: String(comision.nombre),
+        porcentaje: String(comision.porcentaje),
+        monto_extra: String(comision.monto_extra),
+        tipo_aplicacion: comision.tipo_aplicacion,
+        subtotal_centavos: subtotalCentavos,
+        importe_centavos: comisionCentavos
+
+    } : null;
+
+    return {
+        subtotalCentavos,
+        comision,
+        comisionCentavos,
+        comisionCotizacion,
+        totalCentavos,
+        abonadoCentavos,
+        saldoCentavos: totalCentavos - abonadoCentavos
+    };
+
+}
+
+function actualizarSelectorComisionVenta() {
+
+    const venta = state.ventaNota;
+    const $select = $("#notaComision");
+
+    if (!$select.length) return;
+
+    const aplica = venta.forma_pago === "TRANSFERENCIA";
+    const bloqueado = Boolean(venta.tipoBloqueado);
+
+    $("#ventaComisionBox").toggleClass(
+        "d-none",
+        !aplica
+    );
+
+    $("#btnActualizarComisionesVenta").prop(
+        "disabled",
+        bloqueado
+    );
+
+    // EFECTIVO Y OTRAS MODALIDADES
+
+    if (!aplica) {
+
+        if (!bloqueado) {
+            venta.comision_id = "0";
+        }
+
+        $select.val("0").prop("disabled", true);
+
+        return;
+
+    }
+
+    // RECONSTRUIR OPCIONES
+
+    $select.empty().append(
+        new Option("Sin comisión", "0")
+    );
+
+    if (!Array.isArray(venta.comisionesVenta)) {
+
+    $select.empty().append(
+        new Option("Comisiones no disponibles", "")
+    ).prop("disabled", true);
+
+    return;
+
+}
+
+    const formato = new Intl.NumberFormat("es-MX", {
+        maximumFractionDigits: 4
+    });
+
+    const moneda = new Intl.NumberFormat("es-MX", {
+        style: "currency",
+        currency: "MXN",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4
+    });
+
+    venta.comisionesVenta.forEach(function(item) {
+
+        const partes = [];
+
+        if (Number(item.porcentaje) > 0) {
+
+            partes.push(
+                formato.format(item.porcentaje) + "%"
+            );
+
+        }
+
+        if (
+            Number(item.monto_extra) > 0 ||
+            !partes.length
+        ) {
+
+            partes.push(
+                moneda.format(item.monto_extra)
+            );
+
+        }
+
+        $select.append(
+            new Option(
+                item.nombre + " · " + partes.join(" + "),
+                String(item.id)
+            )
+        );
+
+    });
+
+    const id = String(venta.comision_id || "0");
+
+    const disponible = id === "0" ||
+        venta.comisionesVenta.some(function(item) {
+
+            return String(item.id) === id;
+
+        });
+
+    if (!disponible) {
+
+        $select.append(
+    new Option(
+        "Comisión no disponible — selecciona otra",
+        id
+    )
+);
+
+    }
+
+    $select.val(id).prop("disabled", bloqueado);
+
 }
 
 function alternarCamposPagoNota() {
@@ -1518,66 +1770,178 @@ function alternarCamposPagoNota() {
         credito || parcial ? "true" : "false"
     );
 
+    actualizarSelectorComisionVenta();
 }
 
 function actualizarTotalesVentaNota() {
+
     if (!$("#formVentaNota").length) return;
-    $("#detalleVentaNota tr").each(function(){
-        const id = Number($(this).attr("data-item-id"));
-        const item = state.ventaNota.items.find(function(fila){return fila.id === id;});
-        const importe = item ? importeItemVentaNota(item) : null;
-        $(this).find(".nota-importe-fila").text(importe === null ? "—" : monedaMXN(importe / 100));
+
+    $("#detalleVentaNota tr").each(function() {
+
+        const id = Number(
+            $(this).attr("data-item-id")
+        );
+
+        const item = state.ventaNota.items.find(
+            fila => fila.id === id
+        );
+
+        const importe = item
+            ? importeItemVentaNota(item)
+            : null;
+
+        $(this).find(".nota-importe-fila").text(
+
+            importe === null
+                ? "—"
+                : monedaMXN(importe / 100)
+
+        );
+
     });
 
     const total = obtenerImportesVentaNota();
     const venta = state.ventaNota;
 
-const fleteCentavos = venta.comercialPendiente || venta.errorContexto
-    ? 0
-    : venta.items.reduce(function(suma,item) {
-        return suma + (
-            item.product_id && item.cotizacion && !item.cotizacion.error
-                ? Math.round(Number(item.cotizacion.flete || 0) * 100)
-                : 0
-        );
-    },0);
+    // FLETES EXISTENTES
 
-$("#ventaResumenFleteBox").toggleClass("d-none", fleteCentavos <= 0);
-$("#ventaResumenFlete").text(monedaMXN(fleteCentavos / 100));
-    $("#notaTotal").text(monedaMXN(total.totalCentavos / 100));
-    $("#notaAbonado").text(monedaMXN(total.abonadoCentavos / 100));
-    $("#notaSaldo").text(monedaMXN(total.saldoCentavos / 100));
+    const fleteCentavos =
+        venta.comercialPendiente || venta.errorContexto
+
+            ? 0
+
+            : venta.items.reduce(function(suma, item) {
+
+                return suma + (
+
+                    item.product_id &&
+                    item.cotizacion &&
+                    !item.cotizacion.error
+
+                        ? Math.round(
+                            Number(item.cotizacion.flete || 0) * 100
+                        )
+
+                        : 0
+
+                );
+
+            }, 0);
+
+    $("#ventaResumenFleteBox").toggleClass(
+        "d-none",
+        fleteCentavos <= 0
+    );
+
+    $("#ventaResumenFlete").text(
+        monedaMXN(fleteCentavos / 100)
+    );
+
+    // ACTUALIZAR TOTAL FINAL
+
+    $("#notaTotal").text(
+        monedaMXN(total.totalCentavos / 100)
+    );
+
+    $("#notaAbonado").text(
+        monedaMXN(total.abonadoCentavos / 100)
+    );
+
+    $("#notaSaldo").text(
+        monedaMXN(total.saldoCentavos / 100)
+    );
+
+    // INFORMACIÓN DE PAGO
 
     const nombresPago = {
-    EFECTIVO: "Efectivo",
-    TRANSFERENCIA: "Transferencia",
-    CREDITO: "Crédito",
-    PARCIALIDADES: "Parcialidades"
-};
+        EFECTIVO: "Efectivo",
+        TRANSFERENCIA: "Transferencia",
+        CREDITO: "Crédito",
+        PARCIALIDADES: "Parcialidades"
+    };
 
-const conceptos = state.ventaNota.items.filter(function(item) {
-    return String(item.nombre || "").trim() !== "";
-}).length;
+    const conceptos = venta.items.filter(function(item) {
 
-$("#ventaCantidadArticulos").text(conceptos);
+        return String(item.nombre || "").trim() !== "";
 
-$("#ventaMetodoResumen").text(
-    nombresPago[state.ventaNota.forma_pago] || "Sin definir"
-);
+    }).length;
 
-$("#notaSaldo").toggleClass(
-    "venta-saldo-pendiente",
-    total.saldoCentavos > 0
-);
+    $("#ventaCantidadArticulos").text(conceptos);
 
-const preciosPendientes = venta.comercialPendiente ||
-    Boolean(venta.errorContexto) ||
-    venta.items.some(i => i.product_id && (!i.cotizacion || i.cotizacion.error));
+    $("#ventaMetodoResumen").text(
+        nombresPago[venta.forma_pago] || "Sin definir"
+    );
 
-if (preciosPendientes) {
-    $("#notaTotal, #notaAbonado, #notaSaldo").text("—");
-}
-actualizarVistaTicketVenta(preciosPendientes);
+    $("#notaSaldo").toggleClass(
+        "venta-saldo-pendiente",
+        total.saldoCentavos > 0
+    );
+
+    // INFORMACIÓN DEL SELECTOR DE COMISIÓN
+
+    let comisionPendiente = false;
+
+    if (venta.forma_pago === "TRANSFERENCIA") {
+
+        let mensaje = "Sin comisión seleccionada.";
+
+        if (!Array.isArray(venta.comisionesVenta)) {
+
+            comisionPendiente = true;
+
+            mensaje = "Actualiza el catálogo de comisiones.";
+
+        } else if (
+            String(venta.comision_id || "0") !== "0" &&
+            !total.comision
+        ) {
+
+            comisionPendiente = true;
+
+            mensaje = "La comisión ya no está disponible.";
+
+        } else if (total.comision) {
+
+            mensaje =
+                total.comision.tipo_aplicacion === "RECARGO"
+
+                    ? "La comisión se aplica al total."
+
+                    : "La comisión no modifica el total.";
+
+        }
+
+        $("#ventaAyudaComision").text(mensaje);
+
+    }
+
+    // VALIDAR QUE LOS PRECIOS ESTÉN DISPONIBLES
+
+    const preciosPendientes =
+        venta.comercialPendiente ||
+        Boolean(venta.errorContexto) ||
+        venta.items.some(function(item) {
+
+            return item.product_id &&
+                (
+                    !item.cotizacion ||
+                    item.cotizacion.error
+                );
+
+        });
+
+    if (preciosPendientes || comisionPendiente) {
+
+        $("#notaTotal, #notaAbonado, #notaSaldo")
+            .text("—");
+
+    }
+
+    actualizarVistaTicketVenta(
+        preciosPendientes || comisionPendiente
+    );
+
 }
 
 function errorVentaNota(mensaje,selector) {
@@ -1759,14 +2123,57 @@ if (esNota) {
 
     const importes = obtenerImportesVentaNota();
 
-    if (
-        importes.totalCentavos <= 0 ||
-        importes.totalCentavos > 9999999999
-    ) {
+    if (venta.forma_pago === "TRANSFERENCIA") {
+
+    if (!Array.isArray(venta.comisionesVenta)) {
+
         return errorVentaNota(
-            "El total de la venta no es válido."
+            "Actualiza el catálogo de comisiones."
         );
+
     }
+
+    if (
+        String(venta.comision_id || "0") !== "0" &&
+        !importes.comision
+    ) {
+
+        return errorVentaNota(
+            "Selecciona una comisión disponible o Sin comisión.",
+            "#notaComision"
+        );
+
+    }
+
+    if (
+        importes.comision &&
+        (
+            !Number.isSafeInteger(importes.comisionCentavos) ||
+            importes.comisionCentavos < 0
+        )
+    ) {
+
+        return errorVentaNota(
+            "El importe de la comisión no es válido.",
+            "#notaComision"
+        );
+
+    }
+
+}
+
+    if (
+    importes.subtotalCentavos <= 0 ||
+    !Number.isSafeInteger(importes.totalCentavos) ||
+    importes.totalCentavos <= 0 ||
+    importes.totalCentavos > 9999999999
+) {
+
+    return errorVentaNota(
+        "El total de la venta no es válido."
+    );
+
+}
 
     // VALIDAR PARCIALIDADES
 
@@ -2340,11 +2747,18 @@ if (state.ventaNota.tipo !== "rapida") return;
 if (!validarVentaNota()) return;
 
 const venta = state.ventaNota;
-    const datos = {
+const importes = obtenerImportesVentaNota();
+
+const datos = {
         solicitud_id:venta.solicitud_id,
         //caja_id:venta.caja_id,
         caja_id: venta.forma_pago === "EFECTIVO" ? venta.caja_id : "",
         forma_pago:venta.forma_pago,
+        comision_id: importes.comision
+    ? Number(importes.comision.id)
+    : 0,
+
+comision_cotizacion: importes.comisionCotizacion,
         referencia:venta.forma_pago === "TRANSFERENCIA" ? venta.referencia : "",
         observaciones:venta.observaciones,
         
@@ -2439,17 +2853,29 @@ actualizarModoVenta();
         const data = xhr.responseJSON || {};
 
         if (xhr.status === 409 && data.recalcular === true) {
+
     venta.tipoBloqueado = false;
     venta.datosEnviados = null;
 
-    actualizarModoVenta();
+    if (
+        state.ventaNota === venta &&
+        state.moduloActual === "ventas" &&
+        state.submoduloActual === "captura"
+    ) {
+
+        actualizarModoVenta();
+        cargarContextoComercialVenta();
+
+    }
 
     return Swal.fire({
         icon: "warning",
-        title: "Precios actualizados",
-        text: data.answer + " Revisa nuevamente el total de la venta.",
+        title: "Revisa los importes",
+        text: data.answer +
+              " Verifica nuevamente el total de la venta.",
         confirmButtonColor: "#086b47"
     });
+
 }
 
         Swal.fire({
@@ -2675,7 +3101,9 @@ function guardarVentaNota(fechaSeleccionada = "", modo = "REVISAR") {
 
 
     const venta = state.ventaNota;
-    const datos = {
+const importes = obtenerImportesVentaNota();
+
+const datos = {
     solicitud_id: venta.solicitud_id,
     cliente_id: venta.cliente_id || null,
     destino_id: String(venta.destino_id) === "LIBRE"
@@ -2690,6 +3118,11 @@ tipo_precio_manual: Number(venta.tipo_precio_manual || 0),
     vendedor: venta.vendedor,
     observaciones: venta.observaciones,
     forma_pago: venta.forma_pago,
+    comision_id: importes.comision
+    ? Number(importes.comision.id)
+    : 0,
+
+comision_cotizacion: importes.comisionCotizacion,
 
     referencia: venta.forma_pago === "TRANSFERENCIA"
         ? venta.referencia
@@ -2812,17 +3245,29 @@ Swal.fire({
     }).fail(function(xhr) {
         const data = xhr.responseJSON || {};
         if (xhr.status === 409 && data.recalcular === true) {
+
     venta.tipoBloqueado = false;
     venta.datosEnviados = null;
 
-    actualizarModoVenta();
+    if (
+        state.ventaNota === venta &&
+        state.moduloActual === "ventas" &&
+        state.submoduloActual === "captura"
+    ) {
+
+        actualizarModoVenta();
+        cargarContextoComercialVenta();
+
+    }
 
     return Swal.fire({
         icon: "warning",
-        title: "Precios actualizados",
-        text: data.answer + " Revisa nuevamente el total de la venta.",
+        title: "Revisa los importes",
+        text: data.answer +
+              " Verifica nuevamente el total de la venta.",
         confirmButtonColor: "#086b47"
     });
+
 }
         Swal.fire({
             icon:data.status === "warning" ? "warning" : "error",
@@ -6126,8 +6571,17 @@ $("#ventaAvisoFleteLibre").toggleClass("d-none", !libre);
 
 function cargarContextoComercialVenta() {
     const venta = state.ventaNota;
-    const versionVista = state.versionVista;
-    venta.contextoCatalogos = null;
+const versionVista = state.versionVista;
+const solicitud = ++venta.contextoSolicitud;
+
+venta.contextoCatalogos = null;
+
+if (!venta.tipoBloqueado) {
+    venta.comisionesVenta = null;
+}
+
+actualizarSelectorComisionVenta();
+actualizarTotalesVentaNota();
 
     $("#ventaDestino, #ventaTipoPrecioManual").prop("disabled", true);
     $("#ventaErrorCatalogos").addClass("d-none");
@@ -6138,7 +6592,11 @@ function cargarContextoComercialVenta() {
         dataType: "json",
         data: {action: "getContextoVenta"}
     }).done(function(r) {
-        if (state.ventaNota !== venta || state.versionVista !== versionVista) return;
+        if (
+    state.ventaNota !== venta ||
+    state.versionVista !== versionVista ||
+    venta.contextoSolicitud !== solicitud
+) return;
 
         if (r.status !== "ok" || !r.results) {
             $("#ventaErrorCatalogos").removeClass("d-none");
@@ -6146,6 +6604,19 @@ function cargarContextoComercialVenta() {
         }
 
         venta.contextoCatalogos = r.results;
+
+        if (!venta.tipoBloqueado) {
+
+    venta.comisionesVenta = Array.isArray(
+        r.results.comisiones
+    )
+        ? r.results.comisiones
+        : null;
+
+}
+
+actualizarSelectorComisionVenta();
+actualizarTotalesVentaNota();
 
        const $destinos = $("#ventaDestino").empty()
     .append(
@@ -6184,7 +6655,11 @@ function cargarContextoComercialVenta() {
         actualizarPreciosVenta();
 
     }).fail(function() {
-        if (state.ventaNota !== venta || state.versionVista !== versionVista) return;
+        if (
+    state.ventaNota !== venta ||
+    state.versionVista !== versionVista ||
+    venta.contextoSolicitud !== solicitud
+) return;
         $("#ventaErrorCatalogos").removeClass("d-none");
     });
 }

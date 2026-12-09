@@ -83,10 +83,8 @@
     <i class="bi bi-calculator"></i>
     <span>Costos y precios</span>
 
-</button>
-
-        <button type="button"
-        class="dropdown-item menu-config-item d-none
+<button type="button"
+        class="dropdown-item menu-config-item d-none"
         id="btnCatalogosCosteo">
     <i class="bi bi-database-gear"></i>
     <span>Destinos, vehículos y catálogos</span>
@@ -984,6 +982,53 @@
         <option value="">Consultando cajas...</option>
     </select>
     <div class="form-text">El cobro se agregará al saldo de la caja seleccionada.</div>
+</div>
+
+<!-- COMISIÓN DE VENTA -->
+
+<div class="col-md-6 d-none"
+     id="ventaComisionBox">
+
+    <label for="notaComision"
+           class="form-label">
+
+        Comisión de venta
+
+    </label>
+
+    <div class="input-group">
+
+        <select id="notaComision"
+                data-campo-nota="comision_id"
+                class="form-select"
+                aria-describedby="ventaAyudaComision">
+
+            <option value="0">
+                Sin comisión
+            </option>
+
+        </select>
+
+        <button type="button"
+                id="btnActualizarComisionesVenta"
+                class="btn btn-outline-success"
+                title="Actualizar comisiones"
+                aria-label="Actualizar comisiones">
+
+            <i class="bi bi-arrow-clockwise"></i>
+
+        </button>
+
+    </div>
+
+    <div class="form-text"
+         id="ventaAyudaComision"
+         aria-live="polite">
+
+        Selecciona una comisión si corresponde.
+
+    </div>
+
 </div>
 
                     <div class="col-md-6 d-none" id="notaReferenciaBox">
@@ -2765,12 +2810,6 @@
 
             <div class="modal-body cm-contenido">
 
-                <!-- MENSAJES -->
-
-                <div id="cmMensaje"
-                     class="alert d-none mb-3"
-                     role="alert">
-                </div>
 
                 <!-- =================================
                      LISTADO DE COMISIONES
@@ -3021,6 +3060,37 @@
                                         </small>
 
                                     </div>
+
+                                    <div class="col-12">
+
+    <label for="cmTipoAplicacion"
+           class="form-label">
+        Tipo de aplicación *
+    </label>
+
+    <select id="cmTipoAplicacion"
+            class="form-select js-cm-control"
+            aria-describedby="cmAyudaAplicacion"
+            required>
+
+        <option value="GASTO">
+            Gasto de la empresa
+        </option>
+
+        <option value="RECARGO">
+            Recargo al cliente
+        </option>
+
+    </select>
+
+    <div class="form-text"
+         id="cmAyudaAplicacion">
+
+        La comisión no incrementará el total de la venta.
+
+    </div>
+
+</div>
 
                                 </div>
 
