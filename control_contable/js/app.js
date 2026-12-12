@@ -5664,7 +5664,7 @@ $menu.prepend(
 
 // IMPRESIÓN BLUETOOTH MEDIANTE PLUGIN
 
-$menu.prepend(
+/*$menu.prepend(
     $("<li>").append(
         $('<button type="button" class="dropdown-item js-ticket-bluetooth text-success fw-semibold"></button>')
             .attr("data-id", v.id)
@@ -5673,7 +5673,7 @@ $menu.prepend(
                 document.createTextNode("Impresión Bluetooth")
             )
     )
-);
+);*/
 
 // CONSERVAR GENERACIÓN DE PDF
 
