@@ -658,6 +658,7 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
         6.3, '', 'C'
     );
 
+    // SELLO DIGITAL DE PAGADO
     if (!empty($venta["pagada"])) {
 
         $this->SetDrawColor(177, 38, 49);
@@ -665,15 +666,14 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
         $this->SetFillColor(255, 247, 247);
         $this->SetLineWidth(0.25);
 
-        // Caja centrada debajo de la firma
-        $this->Rect(18, 120.2, 32, 8.2, 'DF');
-        $this->Rect(18, 120.2, 32, 8.2);
+        // Sello compacto centrado debajo de la firma
+        $this->Rect(22, 120, 24, 5, 'DF');
 
-        $this->SetFont('Arial', 'B', 12);
-        $this->SetXY(18, 121.7);
-        $this->Cell(32, 4.5, 'PAGADO', 0, 0, 'C');
+        $this->SetFont('Arial', 'B', 9);
+        $this->SetXY(22, 120);
+        $this->Cell(24, 5, 'PAGADO', 0, 0, 'C');
 
-        // Restaurar colores para el resto del documento
+        // Restaurar colores
         $this->SetDrawColor(72, 150, 116);
         $this->SetTextColor(35, 45, 39);
         $this->SetLineWidth(0.2);
@@ -779,19 +779,19 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
     $this->SetTextColor(37, 95, 67);
 
     $this->escribirNota(
-        4, 127, 97,
+        4, 128, 97,
         'CONSERVE SU NOTA PARA PODER RECOGER SU PEDIDO.',
         6.1, 'B', 'C'
     );
 
     $this->escribirNota(
-        4, 129.8, 97,
+        4, 131, 97,
         'No se entregará el pedido sin presentar esta nota en mostrador.',
         5.4, '', 'C'
     );
 
     $this->escribirNota(
-        4, 132.4, 97,
+        4, 134, 97,
         'Documento de venta. I.V.A. no desglosado.',
         5.2, '', 'C'
     );
