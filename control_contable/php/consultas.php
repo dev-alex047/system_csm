@@ -6181,8 +6181,69 @@ if (!$this->presentacionPermitida($perfil, $r["codigo"])) {
                 if (!$this->filaCosteo('SELECT id FROM destinos_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$destino])) throw new InvalidArgumentException('Destino no disponible.');
                 $grupo = $d['grupo_flete'] ?? '';
                 $presentacion = $d['presentacion'] ?? '';
-                $unidad = $d['unidad_cobro'] ?? '';
-                if (!in_array($grupo,['PETREO','BLOCK','BLOCK_PESADO','TABIQUE_LIGERO','LADRILLO','CEMENTO','OTRO'],true) || !is_string($presentacion) || !preg_match('/^[A-Z0-9_]{1,25}$/D',$presentacion) || !in_array($unidad,['VIAJE','M3','MILLAR','TON','PZA','ENTREGA'],true)) throw new InvalidArgumentException('Selecciona grupo, presentación y unidad de cobro válidos.');
+                $unidad = $d['unidad_cobro'] ?? '';                
+                
+                if (
+                    !in_array($grupo, [
+                        'PETREO',
+                        'BLOCK',
+                        'BLOCK_PESADO',
+                        'TABIQUE_LIGERO',
+                        'LADRILLO',
+                        'CEMENTO',
+                        'OTRO'
+                    ], true) ||
+
+                    !is_string($presentacion) ||
+
+                    !preg_match('/^[A-Z0-9_]{1,25}$/D', $presentacion) ||
+
+                    !in_array($unidad, [
+                        'VIAJE',
+                        'M3',
+                        'MILLAR',
+                        'TON',
+                        'PZA',
+                        'ENTREGA',
+                        'BOTE'
+                    ], true)
+                ) {
+
+                    throw new InvalidArgumentException(
+                        'Selecciona grupo, presentación y unidad de cobro válidos.'
+                    );
+
+                }
+
+                // VALIDAR COMPATIBILIDAD DEL COBRO POR BOTE
+
+                if (
+                    $unidad === 'BOTE' &&
+                    (
+                        $grupo !== 'PETREO' ||
+                        $presentacion !== 'BOTE'
+                    )
+                ) {
+
+                    throw new InvalidArgumentException(
+                        'El flete por bote debe corresponder a la presentación BOTE de un material pétreo.'
+                    );
+
+                }
+
+                // VALIDAR COBRO POR VIAJE
+
+                if (
+                    $unidad === 'VIAJE' &&
+                    $presentacion === 'TODAS'
+                ) {
+
+                    throw new InvalidArgumentException(
+                        'Selecciona una presentación específica para el cobro por viaje.'
+                    );
+
+                }
+                
                 if ($presentacion !== 'TODAS' && !$this->filaCosteo('SELECT p.id FROM materiales_presentaciones p JOIN materiales_costeo m ON m.corp_id=p.corp_id AND m.id=p.material_id WHERE p.corp_id=? AND p.codigo=? AND m.grupo_flete=? AND p.activo=1 AND p.eliminado=0 AND p.permite_venta=1 AND m.activo=1 AND m.eliminado=0 LIMIT 1',[$corp,$presentacion,$grupo])) throw new InvalidArgumentException('No existe esa presentación para el grupo seleccionado.');
                 if (!is_array($d['conceptos'] ?? null) || count($d['conceptos']) < 1 || count($d['conceptos']) > 30) throw new InvalidArgumentException('Agrega de 1 a 30 conceptos.');
                 $conceptos = []; $total = 0;
@@ -6229,6 +6290,458 @@ if (!$this->presentacionPermitida($perfil, $r["codigo"])) {
         error_log('Costeo comercial: '.$e->getMessage());
         return ['status'=>'error','answer'=>'No fue posible procesar la operación comercial.','code'=>500];
     }
+}
+
+private function planificarVehiculoVenta(
+    string $corp,
+    int $destino,
+    array $p,
+    int $cantidad100,
+    int $vehiculoManual = 0
+): array {
+
+    $resultado = [
+        "vehiculo_id" => 0,
+        "recomendado_id" => 0,
+        "modo" => $vehiculoManual > 0 ? "MANUAL" : "AUTO",
+        "viajes" => null,
+        "peso_kg" => null,
+        "opciones" => [],
+        "seleccion" => null,
+        "error" => ""
+    ];
+
+    $num = (int)$p["factor_numerador"];
+    $den = (int)$p["factor_denominador"];
+    $unidad = $p["unidad"];
+
+    if ($num <= 0 || $den <= 0 || $cantidad100 <= 0) {
+        throw new InvalidArgumentException(
+            "La presentación o cantidad del material no es válida."
+        );
+    }
+
+    // Multiplicación entera protegida contra desbordamientos.
+
+    $multiplicar = static function(int $a, int $b): int {
+
+        if ($a < 0 || $b < 0 ||
+            ($b > 0 && $a > intdiv(PHP_INT_MAX, $b))) {
+
+            throw new InvalidArgumentException(
+                "La capacidad o cantidad supera el rango permitido."
+            );
+
+        }
+
+        return $a * $b;
+
+    };
+
+    // Conversión física del material.
+    // Peso expresado en unidades de 0.0001 kg.
+
+    if ($unidad === "KG") {
+
+        $peso4 = 10000;
+
+    } elseif ($unidad === "TON") {
+
+        $peso4 = 10000000;
+
+    } else {
+
+        $peso4 = $this->enteroCosteo(
+            $p["peso_unitario_kg"] ?? "0",
+            4
+        );
+
+    }
+
+    if ($peso4 <= 0) {
+
+        $resultado["error"] =
+            "Configura el peso por unidad base del material.";
+
+        return $resultado;
+
+    }
+
+    $base = ($cantidad100 / 100) * ($num / $den);
+
+    $resultado["peso_kg"] = round(
+        $base * ($peso4 / 10000),
+        4
+    );
+
+    // Respetar presentaciones enteras y cargas completas.
+
+    $cargaCompleta = (bool)preg_match(
+        '/^(VOLTEO_[2-7]|TORTON_14|GONDOLA_30)$/D',
+        $p["codigo"]
+    );
+
+    $paso100 = (
+        (int)$p["cantidad_entera"] === 1 ||
+        $cargaCompleta
+    ) ? 100 : 1;
+
+    // Para materiales vendidos por pieza, cada viaje
+    // debe representar un número entero de piezas.
+
+    if ($unidad === "PZA") {
+
+        $mcd = static function(int $a, int $b): int {
+
+            while ($b !== 0) {
+                $resto = $a % $b;
+                $a = $b;
+                $b = $resto;
+            }
+
+            return $a;
+
+        };
+
+        $divisor = $multiplicar(100, $den);
+
+        $pasoPiezas = intdiv(
+            $divisor,
+            $mcd($num, $divisor)
+        );
+
+        $paso100 = $multiplicar(
+            intdiv($paso100, $mcd($paso100, $pasoPiezas)),
+            $pasoPiezas
+        );
+
+    }
+
+    if ($cantidad100 % $paso100 !== 0) {
+
+        $resultado["error"] =
+            "La cantidad no corresponde a una presentación válida.";
+
+        return $resultado;
+
+    }
+
+    // Obtener datos reales del destino.
+
+    $zona = $this->filaCosteo(
+        "SELECT distancia_ida_km, casetas_por_viaje
+         FROM destinos_costeo
+         WHERE corp_id = ?
+           AND id = ?
+           AND activo = 1
+           AND eliminado = 0
+         LIMIT 1",
+        [$corp, $destino]
+    );
+
+    if (!$zona) {
+
+        throw new InvalidArgumentException(
+            "El destino de entrega no está disponible."
+        );
+
+    }
+
+    $distancia = (float)$zona["distancia_ida_km"];
+    $casetas = (float)$zona["casetas_por_viaje"];
+
+    // Consultar únicamente vehículos activos del corporativo.
+
+    $vehiculos = $this->filasCosteo(
+        "SELECT
+            id,
+            nombre,
+            tipo,
+            unidad_capacidad,
+            capacidad,
+            carga_util_kg,
+            rendimiento_km_litro,
+            precio_combustible_litro,
+            costo_fijo_viaje,
+            combustible
+         FROM vehiculos_costeo
+         WHERE corp_id = ?
+           AND activo = 1
+           AND eliminado = 0
+           AND tipo_transporte = 'TERRESTRE'
+         ORDER BY id",
+        [$corp]
+    );
+
+    $opciones = [];
+
+    foreach ($vehiculos as $v) {
+
+        $unidadVehiculo = $v["unidad_capacidad"];
+
+        $capacidad2 = $this->enteroCosteo(
+            $v["capacidad"] ?? "0",
+            2
+        );
+
+        $cargaUtil2 = $this->enteroCosteo(
+            $v["carga_util_kg"] ?? "0",
+            2
+        );
+
+        // No recomendar vehículos con capacidades desconocidas.
+
+        if ($capacidad2 <= 0 || $cargaUtil2 <= 0) {
+            continue;
+        }
+
+        // Capacidad por unidad física del material.
+
+        if ($unidadVehiculo === $unidad) {
+
+            $maxUnidad100 = intdiv(
+                $multiplicar($capacidad2, $den),
+                $num
+            );
+
+        } elseif (
+            $unidad === "KG" &&
+            $unidadVehiculo === "TON"
+        ) {
+
+            $maxUnidad100 = intdiv(
+                $multiplicar(
+                    $multiplicar($capacidad2, 1000),
+                    $den
+                ),
+                $num
+            );
+
+        } elseif (
+            $unidad === "TON" &&
+            $unidadVehiculo === "KG"
+        ) {
+
+            $maxUnidad100 = intdiv(
+                $multiplicar($capacidad2, $den),
+                $multiplicar($num, 1000)
+            );
+
+        } else {
+
+            continue;
+
+        }
+
+        // Capacidad máxima considerando carga útil en kg.
+
+        $maxPeso100 = intdiv(
+
+            $multiplicar(
+                $multiplicar($cargaUtil2, 10000),
+                $den
+            ),
+
+            $multiplicar($num, $peso4)
+
+        );
+
+        $capacidadEfectiva100 = min(
+            $maxUnidad100,
+            $maxPeso100
+        );
+
+        // Redondear hacia abajo para nunca superar la capacidad.
+
+        $maxViaje100 = intdiv(
+            $capacidadEfectiva100,
+            $paso100
+        ) * $paso100;
+
+        if ($maxViaje100 < $paso100) {
+            continue;
+        }
+
+        // Una presentación de carga completa representa un viaje.
+
+        if ($cargaCompleta) {
+            $maxViaje100 = 100;
+        }
+
+        $viajes = intdiv(
+            $cantidad100 - 1,
+            $maxViaje100
+        ) + 1;
+
+        if ($viajes > 500) {
+            continue;
+        }
+
+        $cantidadViaje = min(
+            $cantidad100,
+            $maxViaje100
+        ) / 100;
+
+        $baseViaje = $cantidadViaje * ($num / $den);
+
+        $pesoViaje = $baseViaje * ($peso4 / 10000);
+
+        // ESTIMACIÓN OPERATIVA
+
+        $kmTotales = $distancia > 0
+            ? $distancia * 2 * $viajes
+            : null;
+
+        $litros = null;
+        $costoCombustible = null;
+        $costoEstimado = null;
+
+        $rendimiento = (float)$v["rendimiento_km_litro"];
+        $precioLitro = (float)$v["precio_combustible_litro"];
+        $costoFijo = (float)$v["costo_fijo_viaje"];
+
+        if (
+            $v["tipo"] === "PROPIO" &&
+            in_array(
+                $v["combustible"],
+                ["GASOLINA", "DIESEL"],
+                true
+            ) &&
+            $kmTotales !== null &&
+            $rendimiento > 0
+        ) {
+
+            $litros = $kmTotales / $rendimiento;
+
+            if ($precioLitro > 0) {
+
+                $costoCombustible = round(
+                    $litros * $precioLitro,
+                    2,
+                    PHP_ROUND_HALF_UP
+                );
+
+                $costoEstimado = round(
+                    $costoCombustible +
+                    (($costoFijo + $casetas) * $viajes),
+                    2,
+                    PHP_ROUND_HALF_UP
+                );
+
+            }
+
+        } elseif (
+            $v["tipo"] === "CONTRATADO" &&
+            $costoFijo > 0
+        ) {
+
+            $costoEstimado = round(
+                ($costoFijo + $casetas) * $viajes,
+                2,
+                PHP_ROUND_HALF_UP
+            );
+
+        }
+
+        $opciones[] = [
+
+            "id" => (int)$v["id"],
+
+            "nombre" => $v["nombre"],
+
+            "capacidad" => $v["capacidad"],
+
+            "unidad_capacidad" => $unidadVehiculo,
+
+            "carga_util_kg" => $v["carga_util_kg"],
+
+            "capacidad_efectiva100" => $capacidadEfectiva100,
+
+            "cantidad_maxima_viaje" => $maxViaje100 / 100,
+
+            "cantidad_base_viaje" => round($baseViaje, 4),
+
+            "peso_maximo_viaje_kg" => round($pesoViaje, 4),
+
+            "viajes" => $viajes,
+
+            "km_totales" => $kmTotales,
+
+            "combustible" => $v["combustible"],
+
+            "litros_estimados" => $litros === null
+                ? null
+                : round($litros, 2),
+
+            "costo_combustible" => $costoCombustible,
+
+            "costo_operativo_estimado" => $costoEstimado
+
+        ];
+
+    }
+
+    // Priorizar menos viajes y menor capacidad efectiva.
+
+    usort($opciones, static function($a, $b) {
+
+        return
+            ($a["viajes"] <=> $b["viajes"]) ?:
+            ($a["capacidad_efectiva100"] <=>
+             $b["capacidad_efectiva100"]) ?:
+            ($a["id"] <=> $b["id"]);
+
+    });
+
+    $resultado["opciones"] = $opciones;
+
+    if (!$opciones) {
+
+        $resultado["error"] =
+            "No existe un vehículo compatible con la carga. " .
+            "Revisa las capacidades y pesos registrados.";
+
+        return $resultado;
+
+    }
+
+    $resultado["recomendado_id"] = $opciones[0]["id"];
+
+    $seleccion = $opciones[0];
+
+    // Conservar la elección manual del operador.
+
+    if ($vehiculoManual > 0) {
+
+        $seleccion = null;
+
+        foreach ($opciones as $opcion) {
+
+            if ($opcion["id"] === $vehiculoManual) {
+                $seleccion = $opcion;
+                break;
+            }
+
+        }
+
+        if (!$seleccion) {
+
+            $resultado["error"] =
+                "El vehículo seleccionado no admite esta carga. " .
+                "Selecciona otro vehículo o utiliza el automático.";
+
+            return $resultado;
+
+        }
+
+    }
+
+    $resultado["seleccion"] = $seleccion;
+    $resultado["vehiculo_id"] = $seleccion["id"];
+    $resultado["viajes"] = $seleccion["viajes"];
+
+    return $resultado;
+
 }
 
 private function calcularComercialCosteo(string $corp, array $d, ?array $productoVenta = null): array {
@@ -6358,7 +6871,12 @@ $detalle[] = [
 
 if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; else $pesoCompleto=false;
     }
-    $flete = 0; $tarifa = null; $viajes = null; $avisos = [];
+    $flete = 0;
+    $tarifa = null;
+    $viajes = null;
+    $avisos = [];
+
+    $plan = $productoVenta["logistica"] ?? null;
     if ($destino && !$directo) {
         $tarifa = $this->filaCosteo("SELECT * FROM destinos_tarifas_costeo WHERE corp_id=? AND destino_id=? AND grupo_flete=? AND presentacion IN (?, 'TODAS') AND activo=1 AND eliminado=0 AND fecha_vigencia<=NOW() ORDER BY (presentacion=?) DESC,fecha_vigencia DESC,id DESC LIMIT 1",[$corp,$destino,$p['grupo_flete'],$p['codigo'],$p['codigo']]);
         if (!$tarifa) {
@@ -6368,7 +6886,7 @@ if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; 
     );
 }
 
-        if ($tarifa["unidad_cobro"] === "VIAJE" && !$vehiculo) {
+if ($tarifa["unidad_cobro"] === "VIAJE" && !$vehiculo) {
     $cargaCompleta =
         $productoVenta !== null &&
         $p["grupo_flete"] === "PETREO" &&
@@ -6391,7 +6909,23 @@ if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; 
 }
         
     }
-    if ($destino && $vehiculo) {
+    if ($plan !== null) {
+
+        $viajes = (int)$plan["viajes"];
+
+        if (
+            $viajes < 1 ||
+            $viajes > 500 ||
+            (int)$plan["vehiculo_id"] !== $vehiculo
+        ) {
+
+            throw new InvalidArgumentException(
+                "La planificación del transporte no es válida."
+            );
+
+        }
+
+    } elseif ($destino && $vehiculo) {
         $v = $this->filaCosteo('SELECT unidad_capacidad,capacidad,carga_util_kg FROM vehiculos_costeo WHERE corp_id=? AND id=? AND activo=1 AND eliminado=0',[$corp,$vehiculo]);
         if (!$v || $v['unidad_capacidad'] !== $p['unidad'] || (float)$v['capacidad'] <= 0) throw new InvalidArgumentException('El vehículo debe tener capacidad en la unidad base del material.');
         $cap = (float)$v['capacidad'];
@@ -6408,6 +6942,7 @@ if ((float)$p['peso_unitario_kg']>0) $peso=(float)$p['peso_unitario_kg']*$base; 
     } elseif ($destino) $avisos[] = 'Vehículo y capacidad pendientes de asignar.';
     if ($tarifa) {
         $multiplicador = match ($tarifa['unidad_cobro']) {
+            'BOTE' => $p['codigo'] === 'BOTE' ? $cantidad : null,
             'VIAJE' => $viajes,
             'ENTREGA' => 1,
             'M3' => $p['unidad']==='M3' ? $base : null,
@@ -6456,6 +6991,7 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
         "presentaciones" => [],
         "presentacion" => null,
         "vehiculo_id" => 0,
+        "logistica" => null,
         "tipo_precio_id" => $ctx["tipo_precio_id"],
         "destino_id" => $ctx["destino_id"],
         "destino_nombre" => $ctx["destino_nombre"],
@@ -6471,7 +7007,7 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
 
         if ($especial) {
             $m = $this->filaCosteo(
-                "SELECT id,unidad,grupo_flete FROM materiales_costeo
+                "SELECT id,unidad,grupo_flete,peso_unitario_kg FROM materiales_costeo
                  WHERE corp_id=? AND producto_id=?
                    AND activo=1 AND eliminado=0 LIMIT 1",
                 [$corp,$id]
@@ -6558,10 +7094,50 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
                 throw new InvalidArgumentException("Indica una cantidad válida.");
             }
 
-            $vehiculoId = $ctx["destino_id"] > 0
-                ? $this->idCosteo([
-                    "id" => $item["vehiculo_id"] ?? 0
-                ],"id",true) : 0;
+            $vehiculoId = 0;
+            $logistica = null;
+
+            // SOLAMENTE PARA ENTREGAS REGISTRADAS
+
+            if ($ctx["destino_id"] > 0) {
+
+                $vehiculoManual = $this->idCosteo(
+                    [
+                        "id" => $item["vehiculo_id"] ?? 0
+                    ],
+                    "id",
+                    true
+                );
+
+                $presentacionLogistica = array_merge(
+                    $p,
+                    [
+                        "unidad" => $m["unidad"],
+                        "peso_unitario_kg" => $m["peso_unitario_kg"]
+                    ]
+                );
+
+                $logistica = $this->planificarVehiculoVenta(
+                    $corp,
+                    $ctx["destino_id"],
+                    $presentacionLogistica,
+                    $cantidad100,
+                    $vehiculoManual
+                );
+
+                $r["logistica"] = $logistica;
+
+                if ($logistica["error"] !== "") {
+
+                    throw new InvalidArgumentException(
+                        $logistica["error"]
+                    );
+
+                }
+
+                $vehiculoId = $logistica["vehiculo_id"];
+
+            }
 
             $r["vehiculo_id"] = $vehiculoId;
 
@@ -6574,7 +7150,8 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
                 "cantidad" => $mxn($cantidad100)
             ], [
                 "producto" => $producto,
-                "tipo_precio_id" => $ctx["tipo_precio_id"]
+                "tipo_precio_id" => $ctx["tipo_precio_id"],
+                "logistica" => $logistica
             ]);
 
             $r["precio"] = $calculo["componentes"][0]["precio"];
@@ -6601,18 +7178,70 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
                     throw new InvalidArgumentException("Captura un precio variable válido.");
                 }
 
-            } else {
+                        } else {
+
                 $resultado = $this->precioCatalogoVenta(
-                    $producto, $ctx["tipo_precio_id"],
-                    $cantidad100, $ctx["precio_por_cantidad"]
+                    $producto,
+                    $ctx["tipo_precio_id"],
+                    $cantidad100,
+                    $ctx["precio_por_cantidad"]
                 );
 
                 $precio = $resultado["centavos"];
+
                 $r["tipo_precio_id"] = $resultado["tipo_precio_id"];
 
-                if ($precio === null || $precio <= 0 || $precio > 100000000) {
-                    throw new InvalidArgumentException("El producto no tiene un precio válido.");
+                // VALIDAR PRECIO AUTOMÁTICO DEL CATÁLOGO
+
+                if (
+                    $precio === null ||
+                    $precio <= 0 ||
+                    $precio > 100000000
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "El producto no tiene un precio válido."
+                    );
+
                 }
+
+                $r["precio_catalogo"] = $mxn($precio);
+                $r["precio_editado"] = false;
+
+                // PRECIO MANUAL EXCLUSIVO DE LA VENTA
+
+                if (
+                    array_key_exists("precio_manual_venta", $item) &&
+                    $item["precio_manual_venta"] !== null
+                ) {
+
+                    $precioManual = $this->centavosVenta(
+                        $item["precio_manual_venta"]
+                    );
+
+                    $minimo = $this->centavosVenta(
+                        $producto["min_price"] ?? ""
+                    ) ?? 0;
+
+                    if (
+                        $precioManual === null ||
+                        $precioManual <= 0 ||
+                        $precioManual < $minimo ||
+                        $precioManual > 100000000
+                    ) {
+
+                        throw new InvalidArgumentException(
+                            "El precio manual no es válido o es menor al permitido."
+                        );
+
+                    }
+
+                    $r["precio_editado"] = $precioManual !== $precio;
+
+                    $precio = $precioManual;
+
+                }
+
             }
 
             if ($r["unidad"] === "") {
@@ -6736,6 +7365,47 @@ private function prepararArticulosVenta(array $venta, array $ctx): array {
             $importe = $this->centavosVenta($r["subtotal"]);
             $flete = $this->centavosVenta($r["flete"]);
 
+            // COMPROBAR LA PLANIFICACIÓN ACEPTADA POR EL OPERADOR
+
+            if (!empty($r["logistica"])) {
+
+                $vehiculoCotizado = $this->idCosteo(
+                    [
+                        "id" => $item["vehiculo_cotizado_id"] ?? 0
+                    ],
+                    "id",
+                    true
+                );
+
+                $viajesCotizados = $this->enteroProducto(
+                    $item["viajes_cotizados"] ?? 0,
+                    "viajes_cotizados",
+                    0,
+                    500
+                );
+
+                if (
+
+                    $vehiculoCotizado !== (int)$r["vehiculo_id"] ||
+
+                    $viajesCotizados !== (int)$r["logistica"]["viajes"]
+
+                ) {
+
+                    throw new InvalidArgumentException(
+
+                        "Cambió la planificación del transporte de " .
+                        $r["nombre"] .
+                        ". Revisa el vehículo y los importes.",
+
+                        409
+
+                    );
+
+                }
+
+            }
+
             // Comprobar exactamente el precio aceptado por el vendedor.
             if (
                 $this->centavosVenta($item["precio"] ?? "") !== $precio ||
@@ -6763,7 +7433,22 @@ private function prepararArticulosVenta(array $venta, array $ctx): array {
             }
 
             $detalle = $r;
-            unset($detalle["presentaciones"],$detalle["error"]);
+
+            unset(
+                $detalle["presentaciones"],
+                $detalle["error"]
+            );
+
+            // No necesitamos guardar todas las alternativas evaluadas.
+
+            if (isset($detalle["logistica"]["opciones"])) {
+
+                unset(
+                    $detalle["logistica"]["opciones"]
+                );
+
+            }
+
             $detalle["cantidad"] = $mxn($cantidad100);
 
         } else {
@@ -7010,7 +7695,8 @@ $sqls = [
         nombre",
 
     'vehiculos' => "SELECT id,nombre,tipo,unidad_capacidad,capacidad,
-        rendimiento_km_litro,costo_fijo_viaje,vin,tipo_transporte,
+        rendimiento_km_litro,precio_combustible_litro,
+costo_fijo_viaje,vin,tipo_transporte,
         configuracion_vehicular,peso_bruto_kg,carga_util_kg,
         tanque_litros,combustible,activo,eliminado
         FROM vehiculos_costeo WHERE corp_id=? AND activo=1 {$filtro} ORDER BY nombre",
@@ -7822,9 +8508,14 @@ case 'vehiculo':
     ];
 
     $adicionales = [
-        'vin', 'tipo_transporte', 'configuracion_vehicular',
-        'peso_bruto_kg', 'carga_util_kg',
-        'tanque_litros', 'combustible'
+        'vin',
+        'tipo_transporte',
+        'configuracion_vehicular',
+        'peso_bruto_kg',
+        'carga_util_kg',
+        'tanque_litros',
+        'combustible',
+        'precio_combustible_litro'
     ];
 
     $extras = [];
@@ -7887,9 +8578,16 @@ if ($campo === 'tipo_transporte') {
         }
 
         if (in_array($campo, [
-            'peso_bruto_kg', 'carga_util_kg', 'tanque_litros'
+            'peso_bruto_kg',
+            'carga_util_kg',
+            'tanque_litros',
+            'precio_combustible_litro'
         ], true) && $valor !== null) {
             $numero = $this->enteroCosteo($valor, 2);
+
+            if ($campo === 'precio_combustible_litro' && $numero > 99999999) {
+                throw new InvalidArgumentException("El precio del combustible está fuera de rango.");
+             }
 
             if ($numero <= 0) {
                 throw new InvalidArgumentException(
@@ -7913,11 +8611,14 @@ if ($id > 0 && (
     array_key_exists('carga_util_kg', $extras)
 )) {
     $stmt = $this->ejecutarSqlVenta(
-        "SELECT peso_bruto_kg,carga_util_kg
+        "SELECT peso_bruto_kg, carga_util_kg
          FROM vehiculos_costeo
-         WHERE id=? AND eliminado=0 LIMIT 1",
-        'i',
-        [$id]
+         WHERE corp_id = ?
+           AND id = ?
+           AND eliminado = 0
+         LIMIT 1",
+        'si',
+        [$corp, $id]
     );
 
     $anteriores = $stmt->get_result()->fetch_assoc() ?: [];

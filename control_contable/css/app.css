@@ -2607,3 +2607,98 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     border-color: #83bca0;
     box-shadow: 0 0 0 3px rgba(8, 107, 71, .09);
 }
+
+/* ==========================================
+   PLANIFICACIÓN LOGÍSTICA EN VENTAS
+========================================== */
+
+.venta-logistica-panel {
+    min-width: 170px;
+    padding: 11px;
+    background: #f5f9f6;
+    border: 1px solid #dce9e0;
+    border-radius: 12px;
+}
+
+.venta-logistica-titulo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: #086b47;
+    font-size: .78rem;
+    font-weight: 700;
+    margin-bottom: 8px;
+}
+
+.venta-logistica-titulo i {
+    font-size: 1rem;
+}
+
+.venta-logistica-panel .form-select {
+    min-height: 36px;
+    font-size: .78rem;
+    border-color: #ccdfd2;
+    background-color: #fff;
+}
+
+.venta-logistica-info {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.venta-logistica-info strong {
+    color: #086b47;
+    font-size: .79rem;
+    overflow-wrap: anywhere;
+}
+
+.venta-logistica-info small {
+    color: #63766a;
+    font-size: .72rem;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+}
+
+.venta-logistica-capacidad {
+    height: 6px;
+    margin-top: 6px;
+    border-radius: 20px;
+    background: #e0ebe3;
+    overflow: hidden;
+}
+
+.js-vehiculo-capacidad-barra {
+    height: 100%;
+    width: 0;
+    background: #198754;
+    border-radius: inherit;
+    transition: width .2s ease;
+}
+
+.js-vehiculo-capacidad-barra.venta-logistica-casi-lleno {
+    background: #c39331;
+}
+
+@media (max-width: 767.98px) {
+
+    .venta-logistica-panel {
+        min-width: 0;
+        width: 100%;
+        padding: 12px;
+    }
+
+    .venta-logistica-panel .form-select {
+        min-height: 42px;
+        font-size: .85rem;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .js-vehiculo-capacidad-barra {
+        transition: none;
+    }
+
+}

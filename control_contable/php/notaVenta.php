@@ -4,14 +4,15 @@ require_once __DIR__ . "/libs/fpdf/fpdf.php";
 
 class notaVenta extends FPDF
 {
-    private $anchoNota = 140;
-    private $altoNota = 216;
+    private $anchoNota = 105;
+    private $altoNota = 140;
 
     public function __construct()
     {
-        parent::__construct("P", "mm", array(140, 216));
-        $this->SetAutoPageBreak(true, 8);
-        $this->SetMargins(7, 7, 7);
+       parent::__construct("P", "mm", array($this->anchoNota, $this->altoNota));
+       $this->SetAutoPageBreak(false);
+       $this->SetMargins(4, 4, 4);
+       $this->SetDisplayMode("fullpage");
     }
 
     private function moneda($valor)
@@ -33,89 +34,140 @@ class notaVenta extends FPDF
         return trim($texto, '_');
     }
 
-    
 public function generarArchivo($venta, $firmaRuta = '') {
+
     $this->SetAutoPageBreak(false);
-    //$this->SetAutoPageBreak(true,50);
-    $this->SetMargins(7, 7, 7);
+    $this->SetMargins(4, 4, 4);
     $this->AddPage();
 
     $y = $this->encabezadoNotaFisica($venta);
     $this->marcaAguaNota();
-    $items = isset($venta['items']) && is_array($venta['items']) ? $venta['items'] : [];
+
+    $items = isset($venta['items']) && is_array($venta['items'])
+        ? $venta['items']
+        : [];
+
+    // DISTRIBUCIÓN DE LAS COLUMNAS
+    $columnas = [
+        [4, 10],
+        [14, 11],
+        [25, 35],
+        [60, 19],
+        [79, 22]
+    ];
+
+    $limiteTabla = 91;
 
     foreach ($items as $item) {
-        $this->SetFont('Arial', '', 7.1);
+
+        $this->SetFont('Arial', '', 6.5);
+
         $descripcion = trim((string)($item['manual_name'] ?? ''));
-        if (!empty($item['manual_code'])) $descripcion .= ' [' . $item['manual_code'] . ']';
 
-        //$lineas = $this->lineasArticuloNota($descripcion, 61);
+        if (!empty($item['manual_code'])) {
+            $descripcion .= ' [' . $item['manual_code'] . ']';
+        }
+
         $unidad = trim((string)($item['unidad'] ?? '-'));
-        $lineas = $this->lineasArticuloNota($descripcion, 47);
-        $alto = max(8, count($lineas) * 3.8 + 2);
 
-        if ($y + $alto > 147) {
-            $this->AddPage();
-            $y = $this->encabezadoNotaFisica($venta);
-            $this->marcaAguaNota();
-        }
-
-        $this->SetDrawColor(126, 169, 140);
-        //foreach ([[7,13],[20,65],[85,23],[108,25]] as $celda) {
-        foreach ([[7,13],[20,15],[35,50],[85,23],[108,25]] as $celda) {
-            $this->Rect($celda[0], $y, $celda[1], $alto);
-        }
-
-        $this->SetTextColor(35, 45, 39);
         $cant = (float)($item['quantity'] ?? 0);
-        $cantidad = rtrim(rtrim(number_format($cant, 2, '.', ''), '0'), '.');
 
-        
-$this->escribirNota(7.5, $y + 2, 12, $cantidad, 7.7, '', 'C');
-$this->escribirNota(20.4, $y + 2, 14.2, $unidad, 6.4, '', 'C');
+        $cantidad = rtrim(
+            rtrim(number_format($cant, 2, '.', ''), '0'),
+            '.'
+        );
 
-foreach ($lineas as $i => $linea) {
-    $this->escribirNota(36, $y + 1.1 + $i * 3.8, 47, $linea, 7.1);
-}
+        $lineas = $this->lineasArticuloNota($descripcion, 31.5);
 
+        // PERMITIR DESCRIPCIONES EXTENSAS SIN CORTARLAS
+        $bloques = array_chunk($lineas, 11);
 
-        $this->escribirNota(86, $y + 2, 21, $this->moneda($item['price'] ?? 0), 7.6, '', 'R');
-        $this->escribirNota(109, $y + 2, 23, $this->moneda($item['total'] ?? 0), 7.6, 'B', 'R');
+        foreach ($bloques as $indice => $bloque) {
 
-        $y += $alto;
+            $alto = max(5.4, count($bloque) * 3.1 + 1.3);
+
+            // GENERAR OTRA HOJA SI NO HAY ESPACIO
+            if ($y + $alto > $limiteTabla) {
+
+                $this->SetTextColor(35, 95, 65);
+
+                $this->escribirNota(
+                    4, 94, 97,
+                    'Continúa en la siguiente hoja...',
+                    7, 'B', 'C'
+                );
+
+                $this->AddPage();
+
+                $y = $this->encabezadoNotaFisica($venta);
+
+                $this->marcaAguaNota();
+            }
+
+            $this->SetDrawColor(126, 169, 140);
+
+            foreach ($columnas as $celda) {
+                $this->Rect($celda[0], $y, $celda[1], $alto);
+            }
+
+            $this->SetTextColor(35, 45, 39);
+
+            if ($indice === 0) {
+
+                $this->escribirNota(
+                    4, $y + 0.8, 10,
+                    $cantidad, 6.7, '', 'C'
+                );
+
+                $this->escribirNota(
+                    14, $y + 0.8, 11,
+                    $unidad, 6, '', 'C'
+                );
+
+                $this->escribirNota(
+                    60, $y + 0.8, 19,
+                    $this->moneda($item['price'] ?? 0),
+                    6.7, '', 'R'
+                );
+
+                $this->escribirNota(
+                    79, $y + 0.8, 22,
+                    $this->moneda($item['total'] ?? 0),
+                    6.7, 'B', 'R'
+                );
+            }
+
+            foreach ($bloque as $i => $linea) {
+
+                $this->escribirNota(
+                    26,
+                    $y + 0.4 + $i * 3.1,
+                    33,
+                    $linea,
+                    6.5
+                );
+            }
+
+            $y += $alto;
+        }
     }
 
-    $finArticulos = $y;
+    // COMPLETAR LOS RENGLONES VACÍOS
+    while ($y + 5.4 <= $limiteTabla) {
 
-    while ($y + 8 <= 147) {
         $this->SetDrawColor(163, 195, 174);
-        //foreach ([[7,13],[20,65],[85,23],[108,25]] as $celda) {
-        foreach ([[7,13],[20,15],[35,50],[85,23],[108,25]] as $celda) {
-            $this->Rect($celda[0], $y, $celda[1], 8);
-        }
-       
-        $y += 8;
-    }
 
-    // SELLO DIGITAL DE PAGADO
-    if (!empty($venta["pagada"])) {
-        $selloY = max(108, $finArticulos + 3);
-        $this->SetDrawColor(177, 38, 49);
-        $this->SetTextColor(177, 38, 49);
-        $this->SetLineWidth(0.6);
+        foreach ($columnas as $celda) {
 
-        if ($selloY + 15 <= 147) {
-            $this->SetFillColor(255, 250, 250);
-            $this->Rect(39, $selloY, 43, 15, "DF");
-            $this->Rect(40, $selloY + 1, 41, 13);
-            $this->SetFont("Arial", "B", 14);
-            $this->SetXY(41, $selloY + 4.2);
-            $this->Cell(39, 6, "PAGADO", 0, 0, "C");
-        } else {
-            $this->escribirNota(108, 21, 23, "PAGADO", 7.5, "B", "C");
+            $this->Rect(
+                $celda[0],
+                $y,
+                $celda[1],
+                5.4
+            );
         }
 
-        $this->SetLineWidth(0.25);
+        $y += 5.4;
     }
 
     $this->pieNotaFisica($venta, $firmaRuta);
@@ -173,7 +225,7 @@ private function escribirNota($x, $y, $ancho, $texto, $tamano = 8, $estilo = '',
     }
 
     $this->SetXY($x, $y);
-    $this->Cell($ancho, 4, $texto, 0, 0, $alineacion);
+    $this->Cell($ancho, 3.4, $texto, 0, 0, $alineacion);
 }
 
 
@@ -221,172 +273,293 @@ private function iconoContactoNota($tipo, $x, $y) {
     $this->SetDrawColor(72, 150, 116);
 }
 
-
-
 private function encabezadoNotaFisica($venta) {
-    $x = 7; $w = 126;
-    $this->SetDrawColor(72, 150, 116);
-    $this->SetLineWidth(0.25);
 
+    $this->SetDrawColor(72, 150, 116);
+    $this->SetLineWidth(0.2);
+
+    // LOGOTIPO
     $logo = __DIR__ . '/../recursos/logo.png';
+
     if (is_file($logo)) {
+
         $info = @getimagesize($logo);
+
         if ($info && $info[0] > 0 && $info[1] > 0) {
-            $factor = min(20 / $info[0], 20 / $info[1]);
-            $lw = $info[0] * $factor; $lh = $info[1] * $factor;
-            $this->Image($logo, 8 + (20 - $lw) / 2, 7 + (20 - $lh) / 2, $lw, $lh);
+
+            $factor = min(
+                13 / $info[0],
+                13 / $info[1]
+            );
+
+            $lw = $info[0] * $factor;
+            $lh = $info[1] * $factor;
+
+            $this->Image(
+                $logo,
+                4 + (13 - $lw) / 2,
+                3 + (13 - $lh) / 2,
+                $lw,
+                $lh
+            );
         }
     }
 
+    // NOMBRE DE LA EMPRESA
     $this->SetTextColor(26, 116, 83);
-    $this->escribirNota(31, 8, 73, 'Corporativo San Martín', 13, 'B');
-    $this->SetTextColor(60, 78, 68);
-    $this->escribirNota(31, 15, 73, 'Renta de maquinaria y venta de materiales', 6.6);
-    $this->escribirNota(31, 19, 73, 'para la construcción', 6.6);
+
     $this->escribirNota(
-    31, 24, 73,
-    'Impreso: ' . date('d/m/Y H:i'),
-    5.5
-);
-
-    $this->SetFillColor(235, 247, 239);
-    $this->Rect(106, 7, 27, 19, 'DF');
-    $this->SetTextColor(24, 101, 72);
-    $this->escribirNota(108, 9, 23, 'NOTA N.º', 6.2, 'B', 'C');
-    //$this->escribirNota(107, 16, 25, $venta['note_folio'] ?? '', 8.5, 'B', 'C');
-
-    $this->escribirNota(107, 16, 25, 'DIG-' . ($venta['note_folio'] ?? ''), 8.5, 'B', 'C');
-
-
-
-// FRANJA VERDE COMPLETA
-$this->SetFillColor(25, 132, 91);
-$this->Rect(7, 30, 126, 21, 'F');
-$this->SetTextColor(255, 255, 255);
-
-// CONTACTOS
-
-// ICONOS DE CONTACTO
-$iconTelefono = __DIR__ . '/../recursos/logo_telefono.png';
-$iconWhatsapp = __DIR__ . '/../recursos/logo_whatsapp.png';
-$iconContact = __DIR__ . '/../recursos/logo_contact.png';
-$iconUbicacion = __DIR__ . '/../recursos/ubi.png';
-
-// TELÉFONO
-if (is_file($iconContact)) {
-    //$this->Image($iconTelefono, 9, 32.5, 4.5, 4.5, 'PNG');
-    $this->Image($iconContact, 9, 32.5, 4.5, 4.5, 'PNG');
-} else {
-    $this->iconoContactoNota('telefono', 9, 32.5);
-}
-$this->escribirNota(15, 32.5, 33, '220 286 2755', 8.7, 'B');
-
-// WHATSAPP
-if (is_file($iconContact)) {
-    //$this->Image($iconWhatsapp, 51, 32.5, 4.5, 4.5, 'PNG');
-    $this->Image($iconContact, 51, 32.5, 4.5, 4.5, 'PNG');
-} else {
-    $this->iconoContactoNota('whatsapp', 51, 32.5);
-}
-$this->escribirNota(57, 32.5, 41, '951 287 04 99', 8.7, 'B');
-
-// UBICACIÓN
-if (is_file($iconUbicacion)) {
-    $this->Image($iconUbicacion, 9, 40, 4.5, 5, 'PNG');
-} else {
-    $this->iconoContactoNota('ubicacion', 9, 40);
-}
-$this->escribirNota(15, 40, 82, 'CARRETERA YUCUDAA KM. 34 // SAN MARTÍN HUAMELULPAM, TLAX. OAX.', 5.5, 'B');
-$this->escribirNota(15, 45.2, 82, 'HERMINIO PÉREZ BERNABÉ', 6, 'B');
-
-
-// FECHA DENTRO DE LA FRANJA VERDE
-//$fecha = strtotime($venta['created_at'] ?? '') ?: time();
-//$valoresFecha = [date('d', $fecha), date('m', $fecha), date('Y', $fecha)];
-
-$fechaOriginal = trim((string)($venta["created_at"] ?? ""));
-$fecha = $fechaOriginal !== "" ? strtotime($fechaOriginal) : false;
-
-if ($fecha === false) {
-    throw new RuntimeException(
-        "La venta no tiene una fecha válida para generar el PDF."
+        19, 3, 56,
+        'Corporativo San Martín',
+        10, 'B'
     );
-}
 
-$valoresFecha = [
-    date("d", $fecha),
-    date("m", $fecha),
-    date("Y", $fecha)
-];
+    $this->SetTextColor(60, 78, 68);
 
+    $this->escribirNota(
+        19, 7, 56,
+        'Renta de maquinaria y venta de materiales',
+        5.8
+    );
 
+    $this->escribirNota(
+        19, 10, 56,
+        'para la construcción',
+        5.8
+    );
 
-$etiquetasFecha = ['DÍA', 'MES', 'AÑO'];
+    $this->escribirNota(
+        19, 13, 56,
+        'Impreso: ' . date('d/m/Y H:i'),
+        5
+    );
 
-foreach ($valoresFecha as $i => $valor) {
-    $fx = 100 + ($i * 10.6);
-    $this->SetFillColor(239, 248, 242);
-    $this->SetDrawColor(255, 255, 255);
-    $this->Rect($fx, 32, 10.2, 16, 'DF');
+    // FOLIO DE LA NOTA
+    $this->SetFillColor(235, 247, 239);
+    $this->Rect(76, 3, 25, 10.5, 'DF');
 
-    $this->SetTextColor(34, 112, 77);
-    $this->escribirNota($fx + 0.2, 33.5, 9.8, $etiquetasFecha[$i], 5.3, 'B', 'C');
+    $this->SetTextColor(24, 101, 72);
 
-    $this->SetTextColor(35, 52, 42);
-    $this->escribirNota($fx + 0.2, 40, 9.8, $valor, 8.3, 'B', 'C');
-}
+    $this->escribirNota(
+        76, 3.5, 25,
+        'NOTA N.º',
+        5.8, 'B', 'C'
+    );
 
-$this->SetDrawColor(72, 150, 116);
+    $this->escribirNota(
+        76, 8, 25,
+        'DIG-' . ($venta['note_folio'] ?? ''),
+        7.2, 'B', 'C'
+    );
 
+    // SELLO DIGITAL DE PAGADO
+    if (!empty($venta["pagada"])) {
 
+        $this->SetDrawColor(177, 38, 49);
+        $this->SetTextColor(177, 38, 49);
+        $this->SetFillColor(255, 247, 247);
+        $this->SetLineWidth(0.2);
+
+        $this->Rect(76, 13.8, 25, 3.8, 'DF');
+
+        $this->escribirNota(
+            76, 14, 25,
+            'PAGADO',
+            7, 'B', 'C'
+        );
+
+        $this->SetDrawColor(72, 150, 116);
+    }
+
+    // FRANJA VERDE
+    $this->SetFillColor(25, 132, 91);
+    $this->Rect(4, 18, 97, 12, 'F');
+
+    $this->SetTextColor(255, 255, 255);
+
+    // ICONOS DE CONTACTO
+    $iconContact = __DIR__ . '/../recursos/logo_contact.png';
+    $iconUbicacion = __DIR__ . '/../recursos/ubi.png';
+
+    if (is_file($iconContact)) {
+
+        $this->Image(
+            $iconContact,
+            5, 19, 2.8, 2.8, 'PNG'
+        );
+
+        $this->Image(
+            $iconContact,
+            36, 19, 2.8, 2.8, 'PNG'
+        );
+    }
+
+    $this->escribirNota(
+        8.5, 18.5, 27,
+        '220 286 2755',
+        7, 'B'
+    );
+
+    $this->escribirNota(
+        39.5, 18.5, 30,
+        '951 287 04 99',
+        7, 'B'
+    );
+
+    // DIRECCIÓN DEL NEGOCIO
+    if (is_file($iconUbicacion)) {
+
+        $this->Image(
+            $iconUbicacion,
+            5, 23, 2.8, 3, 'PNG'
+        );
+    }
+
+    $this->escribirNota(
+        8.5, 22, 65,
+        'CARRETERA YUCUDAA KM. 34 // SAN MARTÍN',
+        5.4, 'B'
+    );
+
+    $this->escribirNota(
+        8.5, 25.3, 65,
+        'HUAMELULPAM, TLAX. OAX. · HERMINIO PÉREZ BERNABÉ',
+        5.2, 'B'
+    );
+
+    // FECHA DE LA VENTA
+    $fechaOriginal = trim((string)($venta['created_at'] ?? ''));
+
+    $fecha = $fechaOriginal !== ''
+        ? strtotime($fechaOriginal)
+        : false;
+
+    if ($fecha === false) {
+
+        throw new RuntimeException(
+            "La venta no tiene una fecha válida para generar el PDF."
+        );
+    }
+
+    $valoresFecha = [
+        date('d', $fecha),
+        date('m', $fecha),
+        date('Y', $fecha)
+    ];
+
+    $etiquetasFecha = ['DÍA', 'MES', 'AÑO'];
+
+    foreach ($valoresFecha as $i => $valor) {
+
+        $fx = 75 + ($i * 8.3);
+
+        $this->SetFillColor(239, 248, 242);
+        $this->SetDrawColor(255, 255, 255);
+
+        $this->Rect($fx, 19, 8, 10, 'DF');
+
+        $this->SetTextColor(34, 112, 77);
+
+        $this->escribirNota(
+            $fx, 19, 8,
+            $etiquetasFecha[$i],
+            5.2, 'B', 'C'
+        );
+
+        $this->SetTextColor(35, 52, 42);
+
+        $this->escribirNota(
+            $fx, 24, 8,
+            $valor,
+            6.5, 'B', 'C'
+        );
+    }
+
+    // DATOS DEL CLIENTE
+    $this->SetDrawColor(72, 150, 116);
     $this->SetTextColor(37, 46, 41);
-    $this->escribirNota(8, 52, 16, 'Nombre:', 8, 'B');
-    $this->escribirNota(26, 52, 73, $venta['client_name'] ?? '', 8.5);
-    $this->Line(26, 57, 99, 57);
 
-    $this->escribirNota(8, 60, 17, 'Dirección:', 8, 'B');
-    $this->escribirNota(26, 60, 105, $venta['client_address'] ?? '', 8);
-    $this->Line(26, 65, 132, 65);
+    $this->escribirNota(4, 31, 15, 'Nombre:', 7, 'B');
 
-    $this->escribirNota(8, 68, 17, 'Vendedor:', 8, 'B');
-    $this->escribirNota(26, 68, 56, $venta['seller_name'] ?? '', 8);
-    $this->Line(26, 73, 80, 73);
-    $this->escribirNota(83, 68, 9, 'Tel.:', 8, 'B');
-    $this->escribirNota(93, 68, 39, $venta['client_phone'] ?? '', 8);
-    $this->Line(93, 73, 132, 73);
+    $this->escribirNota(
+        19, 31, 82,
+        $venta['client_name'] ?? '',
+        7
+    );
 
+    $this->Line(19, 35, 101, 35);
 
+    $this->escribirNota(4, 36, 15, 'Dirección:', 7, 'B');
+
+    $this->escribirNota(
+        19, 36, 82,
+        $venta['client_address'] ?? '',
+        6.5
+    );
+
+    $this->Line(19, 40, 101, 40);
+
+    $this->escribirNota(4, 41, 15, 'Vendedor:', 7, 'B');
+
+    $this->escribirNota(
+        19, 41, 45,
+        $venta['seller_name'] ?? '',
+        6.5
+    );
+
+    $this->Line(19, 45, 64, 45);
+
+    $this->escribirNota(65, 41, 8, 'Tel.:', 7, 'B');
+
+    $this->escribirNota(
+        73, 41, 28,
+        $venta['client_phone'] ?? '',
+        6.5
+    );
+
+    $this->Line(73, 45, 101, 45);
+
+    // ENCABEZADOS DE LA TABLA
     $this->SetFillColor(225, 243, 231);
-    $this->SetFont('Arial', 'B', 7.2);
     $this->SetTextColor(29, 80, 55);
+    $this->SetFont('Arial', 'B', 6.3);
 
-    
-$columnas = [
-    [7,13,'CANT.'],
-    [20,15,'UND.'],
-    [35,50,'DESCRIPCIÓN'],
-    [85,23,'P. UNIT.'],
-    [108,25,'IMPORTE']
-];
-
+    $columnas = [
+        [4, 10, 'CANT.'],
+        [14, 11, 'UND.'],
+        [25, 35, 'DESCRIPCIÓN'],
+        [60, 19, 'P. UNIT.'],
+        [79, 22, 'IMPORTE']
+    ];
 
     foreach ($columnas as $c) {
-        $this->Rect($c[0], 78, $c[1], 7, 'DF');
-        $this->SetXY($c[0], 79);
-        $this->Cell($c[1], 5, $this->textoNota($c[2]), 0, 0, 'C');
+
+        $this->Rect($c[0], 48, $c[1], 5, 'DF');
+
+        $this->SetXY($c[0], 48.5);
+
+        $this->Cell(
+            $c[1],
+            4,
+            $this->textoNota($c[2]),
+            0,
+            0,
+            'C'
+        );
     }
 
     $this->SetTextColor(35, 45, 39);
-    return 85;
+
+    return 53;
 }
 
 
 private function marcaAguaNota() {
     // TEXTO TENUE DETRÁS DE LOS RENGLONES
     $this->SetTextColor(231, 241, 234);
-    $this->SetFont('Arial', 'B', 29);
-    $this->SetXY(27, 116);
-    $this->Cell(103, 16, $this->textoNota('San Martín'), 0, 0, 'C');
+    $this->SetFont('Arial', 'B', 21);
+    $this->SetXY(25, 70);
+    $this->Cell(55, 10, $this->textoNota('San Martín'), 0, 0, 'C');
 
     // LOGO DESVANECIDO EN LA PARTE INFERIOR IZQUIERDA
     $ruta = __DIR__ . '/../recursos/logo.png';
@@ -427,7 +600,7 @@ private function marcaAguaNota() {
     $temporal = tempnam(sys_get_temp_dir(), 'wm_nota_');
     if ($temporal) {
         if (@imagejpeg($fondo, $temporal, 85)) {
-            $this->Image($temporal, 12, 156, 32, 32, 'JPG');
+            $this->Image($temporal, 8, 96, 20, 20, 'JPG');
         }
         @unlink($temporal);
     }
@@ -435,63 +608,192 @@ private function marcaAguaNota() {
     imagedestroy($fondo);
 }
 
-
-
 private function pieNotaFisica($venta, $firmaRuta = '') {
+
     $this->SetTextColor(35, 45, 39);
-    $this->escribirNota(8, 149, 79, 'Forma de pago: ' . ($venta['payment_method'] ?? ''), 7.8, 'B');
-    $this->escribirNota(8, 156, 79, 'Referencia: ' . (!empty($venta['bank_reference']) ? $venta['bank_reference'] : '—'), 7.5);
+
+    // FORMA DE PAGO
+    $this->escribirNota(
+        4, 93, 60,
+        'Forma de pago: ' . ($venta['payment_method'] ?? ''),
+        7, 'B'
+    );
+
+    $this->escribirNota(
+        4, 98, 60,
+        'Referencia: ' . (
+            !empty($venta['bank_reference'])
+                ? $venta['bank_reference']
+                : '—'
+        ),
+        6.5
+    );
 
     if (!empty($venta['notes'])) {
-        $this->escribirNota(8, 165, 79, 'Observaciones:', 7.5, 'B');
-        $this->escribirNota(8, 170, 79, $venta['notes'], 7);
+
+        $this->escribirNota(
+            4, 103, 60,
+            'Observaciones:',
+            6.5, 'B'
+        );
+
+        $this->SetFont('Arial', '', 6.3);
+
+        $lineas = $this->lineasArticuloNota(
+            $venta['notes'],
+            58
+        );
+
+        $maxLineas = 3;
+
+        if (count($lineas) > $maxLineas) {
+
+            $lineas = array_slice($lineas, 0, $maxLineas);
+
+            $lineas[$maxLineas - 1] =
+                rtrim($lineas[$maxLineas - 1]) . '...';
+        }
+
+        foreach ($lineas as $i => $linea) {
+
+            $this->escribirNota(
+                4,
+                106 + ($i * 2.8),
+                60,
+                $linea,
+                6.3
+            );
+        }
     }
 
-    $this->Line(19, 182, 78, 182);
-    $this->escribirNota(19, 183, 59, 'Recibí / Firma', 7.2, '', 'C');
+    // ESPACIO PARA FIRMA
+    $this->SetDrawColor(72, 150, 116);
 
+    $this->Line(11, 116, 57, 116);
+
+    $this->escribirNota(
+        11, 116, 46,
+        'Recibí / Firma',
+        6.3, '', 'C'
+    );
+
+    // TOTALES
     $filas = [
-        ['SUBTOTAL', $this->moneda($venta['total_amount'] ?? 0)],
-        ['I.V.A.', '—'],
-        //['ABONO', $this->moneda($venta['initial_paid'] ?? 0)],
-        ['ABONADO', $this->moneda($venta['pagado_total'] ?? ($venta['initial_paid'] ?? 0))],
-        ['SALDO', $this->moneda($venta['pending_amount'] ?? 0)],
-        ['TOTAL', $this->moneda($venta['total_amount'] ?? 0)]
+        [
+            'SUBTOTAL',
+            $this->moneda($venta['total_amount'] ?? 0)
+        ],
+        [
+            'I.V.A.',
+            '—'
+        ],
+        [
+            'ABONADO',
+            $this->moneda(
+                $venta['pagado_total']
+                ?? ($venta['initial_paid'] ?? 0)
+            )
+        ],
+        [
+            'SALDO',
+            $this->moneda($venta['pending_amount'] ?? 0)
+        ],
+        [
+            'TOTAL',
+            $this->moneda($venta['total_amount'] ?? 0)
+        ]
     ];
 
     foreach ($filas as $i => $fila) {
-        $y = 149 + ($i * 7.4);
+
+        $y = 93 + ($i * 4.8);
+
         $ultimo = $i === 4;
-        $this->SetFillColor($ultimo ? 27 : 240, $ultimo ? 135 : 248, $ultimo ? 96 : 242);
-        $this->Rect(91, $y, 42, 7.4, 'DF');
-        $this->SetTextColor($ultimo ? 255 : 35, $ultimo ? 255 : 60, $ultimo ? 255 : 45);
-        $this->escribirNota(93, $y + 1.6, 17, $fila[0], 7, 'B');
-        $this->escribirNota(110, $y + 1.6, 21, $fila[1], 8, 'B', 'R');
+
+        $this->SetFillColor(
+            $ultimo ? 27 : 240,
+            $ultimo ? 135 : 248,
+            $ultimo ? 96 : 242
+        );
+
+        $this->SetDrawColor(126, 169, 140);
+
+        $this->Rect(
+            66,
+            $y,
+            35,
+            4.8,
+            'DF'
+        );
+
+        $this->SetTextColor(
+            $ultimo ? 255 : 35,
+            $ultimo ? 255 : 60,
+            $ultimo ? 255 : 45
+        );
+
+        $this->escribirNota(
+            66.5, $y + 0.5, 15,
+            $fila[0],
+            6.4, 'B'
+        );
+
+        $this->escribirNota(
+            81.5, $y + 0.5, 19,
+            $fila[1],
+            7, 'B', 'R'
+        );
     }
 
-    
-$forma = strtoupper(trim((string)($venta['payment_method'] ?? '')));
-$saldo = (float)($venta['pending_amount'] ?? 0);
-$yAvisos = 201;
+    // LEYENDA DE CRÉDITO
+    $forma = strtoupper(
+        trim((string)($venta['payment_method'] ?? ''))
+    );
 
-if (in_array($forma, ['CREDITO', 'PARCIALIDADES'], true) && $saldo > 0) {
-    $leyenda = 'Debo y pagaré incondicionalmente a la orden de corporativo San Martín la cantidad de este documento, valor de la mercancía recibida de conformidad. De no ser cubierto oportunamente, causará intereses moratorios de acuerdo a nuestras políticas.';
+    $saldo = (float)($venta['pending_amount'] ?? 0);
 
-    $this->SetTextColor(45, 76, 55);
-    $this->SetFont('Arial', 'B', 5.7);
-    $this->SetXY(8, 188);
-    $this->MultiCell(124, 3.1, $this->textoNota($leyenda), 0, 'J');
+    if (
+        in_array($forma, ['CREDITO', 'PARCIALIDADES'], true)
+        && $saldo > 0
+    ) {
 
-    $yAvisos = max(201, $this->GetY() + 1);
+        $leyenda = 'Debo y pagaré incondicionalmente a la orden de corporativo San Martín la cantidad de este documento, valor de la mercancía recibida de conformidad. De no ser cubierto oportunamente, causará intereses moratorios de acuerdo a nuestras políticas.';
+
+        $this->SetTextColor(45, 76, 55);
+        $this->SetFont('Arial', 'B', 5.3);
+
+        $this->SetXY(4, 120);
+
+        $this->MultiCell(
+            97,
+            2.5,
+            $this->textoNota($leyenda),
+            0,
+            'J'
+        );
+    }
+
+    // AVISOS INFERIORES
+    $this->SetTextColor(37, 95, 67);
+
+    $this->escribirNota(
+        4, 128, 97,
+        'CONSERVE SU NOTA PARA PODER RECOGER SU PEDIDO.',
+        6.2, 'B', 'C'
+    );
+
+    $this->escribirNota(
+        4, 131, 97,
+        'No se entregará el pedido sin presentar esta nota en mostrador.',
+        5.5, '', 'C'
+    );
+
+    $this->escribirNota(
+        4, 132.5, 97,
+        'Documento de venta. I.V.A. no desglosado.',
+        5.3, '', 'C'
+    );
 }
-
-$this->SetTextColor(37, 95, 67);
-$this->escribirNota(7, $yAvisos, 126, 'CONSERVE SU NOTA PARA PODER RECOGER SU PEDIDO.', 6.5, 'B', 'C');
-$this->escribirNota(7, $yAvisos + 3.5, 126, 'No se entregará el pedido sin presentar esta nota en mostrador.', 5.8, '', 'C');
-$this->escribirNota(7, $yAvisos + 7, 126, 'Documento de venta. I.V.A. no desglosado.', 5.5, '', 'C');
-
-}
-
 
 }
 

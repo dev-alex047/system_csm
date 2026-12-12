@@ -1,5 +1,3 @@
-
-
 // CONFIGURACIÓN DE MÓDULOS
 const modulos = {
    
@@ -1371,6 +1369,7 @@ function agregarItemVentaNota(enfocar = true) {
         presentacion_id: 0,
         vehiculo_id: 0,
         cotizacion: null,
+        precio_manual_venta: null,
         codigo:"",
         nombre:"",
         cantidad:"1",
@@ -1844,7 +1843,6 @@ function actualizarTotalesVentaNota() {
     );
 
     // INFORMACIÓN DE PAGO
-
     const nombresPago = {
         EFECTIVO: "Efectivo",
         TRANSFERENCIA: "Transferencia",
@@ -1871,10 +1869,8 @@ function actualizarTotalesVentaNota() {
 
     // INFORMACIÓN DEL SELECTOR DE COMISIÓN
 
-    // INFORMACIÓN DEL SELECTOR DE COMISIÓN
-
-let comisionPendiente = false;
-let mensaje = "Sin comisión seleccionada.";
+var comisionPendiente = false;
+var mensaje = "Sin comisión seleccionada.";
 
 if (!Array.isArray(venta.comisionesVenta)) {
 
@@ -1941,6 +1937,19 @@ function validarVentaNota() {
 
     const venta = state.ventaNota;
     const esNota = venta.tipo === "nota";
+
+    if (esNota && String($("#ventaBuscarDestino").val() || "").trim() !== "") {
+
+        return errorVentaNota(
+
+            "Selecciona un destino de las coincidencias " +
+            "o limpia el buscador.",
+
+            "#ventaBuscarDestino"
+
+        );
+
+    }
 
     if (venta.comercialPendiente) {
     return errorVentaNota("Espera a que se actualicen los precios.");
@@ -2673,8 +2682,11 @@ function obtenerArticulosComercialesVenta() {
             cantidad: item.cantidad,
             unidad: item.unidad,
             precio: item.precio,
+            precio_manual_venta: item.precio_manual_venta ?? null,
             presentacion_id: item.presentacion_id || 0,
             vehiculo_id: item.vehiculo_id || 0,
+            vehiculo_cotizado_id: Number(item.cotizacion?.vehiculo_id || 0),
+            viajes_cotizados: Number(item.cotizacion?.logistica?.viajes || 0),
             tipo_precio_aplicado: item.cotizacion?.tipo_precio_id || 0,
             total_cotizado: item.cotizacion?.total || ""
         };
@@ -6511,8 +6523,9 @@ function actualizarContextoVentaUI() {
         d => Number(d.id) === Number(v.destino_id)
     );
 
-    $("#ventaDestino").prop(
-        "disabled", !nota || !disponibles || bloqueado
+    $("#ventaDestino, #ventaBuscarDestino").prop(
+        "disabled",
+        !nota || !disponibles || bloqueado
     );
 
     $("#ventaTipoPrecioManual").prop(
@@ -6573,7 +6586,7 @@ if (!venta.tipoBloqueado) {
 actualizarSelectorComisionVenta();
 actualizarTotalesVentaNota();
 
-    $("#ventaDestino, #ventaTipoPrecioManual").prop("disabled", true);
+    $("#ventaDestino, #ventaTipoPrecioManual, #ventaBuscarDestino").prop("disabled", true);
     $("#ventaErrorCatalogos").addClass("d-none");
 
     $.ajax({
@@ -6688,6 +6701,7 @@ function actualizarPreciosVenta() {
                     product_id: i.product_id,
                     cantidad: i.cantidad,
                     precio: i.precio,
+                    precio_manual_venta: i.precio_manual_venta ?? null,
                     presentacion_id: i.presentacion_id || 0,
                     vehiculo_id: i.vehiculo_id || 0
                 };
@@ -6738,12 +6752,20 @@ $fila.find('[data-item-campo="codigo"]').val(item.codigo);
                     item.especial = Boolean(resultado.especial);
                     item.variable = Boolean(resultado.variable);
                     item.presentacion_id = Number(resultado.presentacion_id || 0);
-                    item.vehiculo_id = Number(resultado.vehiculo_id || 0);
                     item.unidad = resultado.unidad || "";
                     item.unidadCatalogo = true;
 
-                    if (!resultado.error || !item.variable) {
-                        item.precio = resultado.error ? "" : resultado.precio;
+                    if (!resultado.error) {
+
+                        item.precio = resultado.precio;
+
+                    } else if (
+                        !item.variable &&
+                        item.precio_manual_venta == null
+                    ) {
+
+                        item.precio = "";
+
                     }
                 }
 
@@ -6993,17 +7015,30 @@ function pintarArticuloComercialVenta(item) {
 
     const entera = item.especial && Number(r?.cantidad_entera) === 1;
 
-$fila.find('[data-item-campo="cantidad"]')
+ $fila.find('[data-item-campo="cantidad"]')
     .attr("min", entera ? "1" : "0.01")
     .attr("step", entera ? "1" : "0.01");
 
     $unidad.toggleClass("d-none", item.especial);
 
-    $precio.prop("readonly", Boolean(item.product_id && !item.variable));
+    $precio.prop(
+
+    "readonly",
+
+    Boolean(
+        venta.tipoBloqueado ||
+        (item.product_id && item.especial)
+    )
+
+  );
 
     $presentacion.toggleClass("d-none", !item.especial);
-    $fila.find(".js-vehiculo-box").addClass("d-none");
-    $fila.find(".js-configurar-flete-venta").addClass("d-none");
+
+$fila.find(
+    ".js-vehiculo-box, " +
+    ".js-configurar-flete-venta, " +
+    ".js-restaurar-precio-venta"
+).addClass("d-none");
 
     if (!item.product_id) {
         $unidad.prop("disabled", false);
@@ -7047,7 +7082,7 @@ $fila.find('[data-item-campo="cantidad"]')
         new Option(nombre, p.id)
     );
 
-});
+ });
 
         $presentacion.val(String(item.presentacion_id || 0))
             .prop("disabled", !r?.presentaciones?.length);
@@ -7056,11 +7091,11 @@ $fila.find('[data-item-campo="cantidad"]')
 
         const cantidadBase = Number(r?.cantidad_base);
 
-const unidadBase = r?.unidad_base === "M3"
+ const unidadBase = r?.unidad_base === "M3"
     ? "m³"
     : (r?.unidad_base || "");
 
-$fila.find(".unidad-info").text(
+ $fila.find(".unidad-info").text(
 
     !r?.error &&
     Number.isFinite(cantidadBase) &&
@@ -7074,28 +7109,239 @@ $fila.find(".unidad-info").text(
 
         : "Material especial"
 
-);
+ );
 
         const requiereVehiculo =
-            Number(venta.destino_id) > 0 && venta.tipo === "nota" &&
-            (/vehículo/i.test(r?.error || "") || Number(item.vehiculo_id) > 0);
+    venta.tipo === "nota" &&
+    Number(venta.destino_id) > 0;
 
-        if (requiereVehiculo) {
-            const $vehiculo = $fila.find(".js-vehiculo-venta").empty()
-                .append(new Option("Selecciona vehículo","0"));
+ if (requiereVehiculo) {
 
-            (venta.contextoCatalogos?.vehiculos || [])
-                .filter(v => v.unidad_capacidad === r?.unidad_base)
-                .forEach(function(v) {
-                    $vehiculo.append(new Option(
-                        v.nombre + " · " + v.capacidad + " " + v.unidad_capacidad,
-                        v.id
-                    ));
-                });
+    const plan = r?.logistica || null;
 
-            $vehiculo.val(String(item.vehiculo_id || 0));
-            $fila.find(".js-vehiculo-box").removeClass("d-none");
+    const opciones = plan?.opciones || [];
+
+    const recomendado = opciones.find(function(v) {
+
+        return Number(v.id) === Number(plan.recomendado_id);
+
+    });
+
+    const seleccionado = plan?.seleccion || null;
+
+    const $box = $fila.find(".js-vehiculo-box");
+
+    const $vehiculo = $fila.find(".js-vehiculo-venta");
+
+    $box.removeClass("d-none");
+
+    $vehiculo.empty().append(
+
+        new Option(
+
+            recomendado
+
+                ? "Automático · " + recomendado.nombre
+
+                : "Selección automática",
+
+            "0"
+
+        )
+
+    );
+
+    opciones.forEach(function(v) {
+
+        const texto = v.nombre + " · " +
+            v.viajes +
+            (v.viajes === 1 ? " viaje" : " viajes");
+
+        $vehiculo.append(
+            new Option(texto, String(v.id))
+        );
+
+    });
+
+    const idManual = String(item.vehiculo_id || 0);
+
+    const disponible = idManual === "0" ||
+        opciones.some(function(v) {
+
+            return String(v.id) === idManual;
+
+        });
+
+    if (!disponible) {
+
+        $vehiculo.append(
+            new Option(
+                "Vehículo no compatible",
+                idManual
+            )
+        );
+
+    }
+
+    $vehiculo.val(idManual).prop(
+
+        "disabled",
+
+        Boolean(
+            venta.tipoBloqueado ||
+            !plan
+        )
+
+    );
+
+    const numero = new Intl.NumberFormat("es-MX", {
+        maximumFractionDigits: 3
+    });
+
+    // LIMPIAR INFORMACIÓN DE LA COTIZACIÓN ANTERIOR
+
+    $box.find(
+        ".js-vehiculo-nombre," +
+        ".js-vehiculo-carga," +
+        ".js-vehiculo-viajes," +
+        ".js-vehiculo-combustible," +
+        ".js-vehiculo-costo," +
+        ".js-vehiculo-capacidad-texto"
+    ).empty();
+
+    $box.find(".venta-logistica-capacidad")
+        .addClass("d-none");
+
+    if (!seleccionado) {
+
+        $box.find(".js-vehiculo-nombre").text(
+
+            plan?.error ||
+            "Calculando transporte..."
+
+        );
+
+    } else {
+
+        // VEHÍCULO ASIGNADO
+
+        $box.find(".js-vehiculo-nombre").text(
+
+            seleccionado.nombre +
+
+            (idManual === "0"
+                ? " · Recomendado"
+                : " · Manual")
+
+        );
+
+        // PESO TOTAL DEL MATERIAL
+
+        $box.find(".js-vehiculo-carga").text(
+
+            "Carga total: " +
+            numero.format(plan.peso_kg) +
+            " kg"
+
+        );
+
+        // VIAJES
+
+        $box.find(".js-vehiculo-viajes").text(
+
+            seleccionado.viajes +
+
+            (seleccionado.viajes === 1
+                ? " viaje necesario"
+                : " viajes necesarios")
+
+        );
+
+        // COMBUSTIBLE ESTIMADO
+
+        if (seleccionado.litros_estimados !== null) {
+
+            let combustible =
+
+                numero.format(
+                    seleccionado.litros_estimados
+                ) +
+
+                " L estimados";
+
+            if (seleccionado.costo_combustible !== null) {
+
+                combustible += " · " +
+
+                    monedaMXN(
+                        seleccionado.costo_combustible
+                    );
+
+            }
+
+            $box.find(".js-vehiculo-combustible")
+                .text(combustible);
+
         }
+
+        // COSTO OPERATIVO
+
+        $box.find(".js-vehiculo-costo").text(
+
+            seleccionado.costo_operativo_estimado !== null
+
+                ? "Costo operativo estimado: " +
+
+                  monedaMXN(
+                      seleccionado.costo_operativo_estimado
+                  )
+
+                : "Costo operativo pendiente de configurar."
+
+        );
+
+        // PORCENTAJE DE OCUPACIÓN POR PESO
+
+        const cargaUtil = Number(
+            seleccionado.carga_util_kg
+        );
+
+        const pesoViaje = Number(
+            seleccionado.peso_maximo_viaje_kg
+        );
+
+        const ocupacion = cargaUtil > 0
+
+            ? Math.min(
+                100,
+                pesoViaje / cargaUtil * 100
+            )
+
+            : 0;
+
+        $box.find(".venta-logistica-capacidad")
+            .removeClass("d-none");
+
+        $box.find(".js-vehiculo-capacidad-barra")
+
+            .css("width", ocupacion + "%")
+
+            .toggleClass(
+                "venta-logistica-casi-lleno",
+                ocupacion >= 90
+            );
+
+        $box.find(".js-vehiculo-capacidad-texto").text(
+
+            "Carga útil utilizada: " +
+
+            numero.format(ocupacion) + "%"
+
+        );
+
+    }
+
+ }
 
     } else {
         if (item.unidad && !$unidad.find("option").filter(function() {
@@ -7128,13 +7374,43 @@ $fila.find(".unidad-info").text(
     venta.tipo !== "nota" ||
     !(Number(venta.destino_id) > 0) ||
     r?.error_clave !== "FLETE_NO_CONFIGURADO"
-);
+ );
 
     $fila.find(".venta-flete-info").text(
         Number(r?.flete) > 0
             ? "Incluye " + monedaMXN(r.flete) + " de flete"
             : r?.precio_destino ? "Precio de entrega" : ""
     );
+
+    $fila.find(".js-restaurar-precio-venta")
+
+    .toggleClass(
+
+        "d-none",
+
+        !item.product_id ||
+
+        item.especial ||
+
+        item.variable ||
+
+        item.precio_manual_venta == null
+
+    )
+
+    .prop("disabled", Boolean(venta.tipoBloqueado));
+
+ if (r?.precio_editado && !r.error) {
+
+    $fila.find(".venta-precio-info").text(
+
+        "Precio editado · Catálogo: " +
+
+        monedaMXN(r.precio_catalogo)
+
+    );
+
+ }
 }
 
 function configurarFleteDesdeVenta(item) {
@@ -7165,10 +7441,20 @@ function configurarFleteDesdeVenta(item) {
         ["ENTREGA","Por entrega del renglón"]
     ];
 
-    if (grupo === "PETREO" &&
-        /^(VOLTEO_[2-7]|TORTON_14|GONDOLA_30)$/.test(presentacion)) {
-        opciones.push(["VIAJE","Por viaje completo"]);
-    }
+   opciones.push(
+    ["VIAJE", "Por viaje de transporte"]
+);
+
+if (
+    grupo === "PETREO" &&
+    presentacion === "BOTE"
+) {
+
+    opciones.push(
+        ["BOTE", "Por bote"]
+    );
+
+}
 
     Swal.fire({
         title: "Configurar flete",
@@ -7221,28 +7507,49 @@ function configurarFleteDesdeVenta(item) {
             );
 
             $modal.find("#vfUnidad, #vfAlcance").on("change", function() {
-                const todas = $modal.find("#vfAlcance").val() === "TODAS";
 
-                $unidad.find('option[value="VIAJE"]').prop(
-                    "disabled", todas
-                );
+    const todas = $modal.find("#vfAlcance").val() === "TODAS";
 
-                if (todas && $unidad.val() === "VIAJE") {
-                    $unidad.val(opciones[0][0]);
-                }
+    $unidad.find(
+        'option[value="VIAJE"], option[value="BOTE"]'
+    ).prop("disabled", todas);
 
-                const unidad = $unidad.val();
-                const ayuda = {
-                    M3: "Se multiplica por el volumen total en m³.",
-                    PZA: "Se multiplica por el número de piezas.",
-                    MILLAR: "Se multiplica por la cantidad de millares.",
-                    TON: "Se multiplica por el peso total en toneladas.",
-                    VIAJE: "Se cobra por cada carga completa.",
-                    ENTREGA: "Se cobra una vez por este renglón, independientemente de su cantidad."
-                };
+    if (
+        todas &&
+        ["VIAJE", "BOTE"].includes($unidad.val())
+    ) {
 
-                $modal.find("#vfAyuda").text(ayuda[unidad] || "");
-            });
+        const primera = $unidad.find(
+            "option:not(:disabled)"
+        ).first().val();
+
+        $unidad.val(primera);
+
+    }
+
+    const unidad = $unidad.val();
+
+    const ayuda = {
+
+        BOTE: "Se multiplica por el número de botes vendidos.",
+
+        M3: "Se multiplica por el volumen total en m³.",
+
+        PZA: "Se multiplica por el número de piezas.",
+
+        MILLAR: "Se multiplica por la cantidad de millares.",
+
+        TON: "Se multiplica por el peso total en toneladas.",
+
+        VIAJE: "Se cobra por cada viaje de transporte necesario.",
+
+        ENTREGA: "Se cobra una vez por este renglón, independientemente de su cantidad."
+
+    };
+
+    $modal.find("#vfAyuda").text(ayuda[unidad] || "");
+
+});
 
             $unidad.trigger("change");
             $modal.find("#vfImporte").trigger("focus");
@@ -7268,8 +7575,7 @@ function configurarFleteDesdeVenta(item) {
                 return false;
             }
 
-            if (!opciones.some(o => o[0] === unidad) ||
-                (alcance === "TODAS" && unidad === "VIAJE")) {
+            if (!opciones.some(o => o[0] === unidad) || (alcance === "TODAS" &&["VIAJE", "BOTE"].includes(unidad))) {
                 Swal.showValidationMessage("Selecciona una forma de cobro compatible.");
                 return false;
             }
@@ -7361,6 +7667,7 @@ function bindUnidadesVenta() {
                 especial: false,
                 variable: false,
                 presentacion_id: 0,
+                precio_manual_venta: null,
                 vehiculo_id: 0,
                 cotizacion: null,
                 unidad: "",
@@ -7383,10 +7690,22 @@ function bindUnidadesVenta() {
 
             if (!item || !item.product_id) return;
 
+            if (state.ventaNota.tipoBloqueado) return;
+
             if ($(this).attr("data-item-campo") === "cantidad") {
+
                 item.cantidad = this.value;
-            } else if (item.variable) {
+
+            } else if (!item.especial) {
+
                 item.precio = this.value;
+
+                if (!item.variable) {
+
+                    item.precio_manual_venta = this.value;
+
+                }
+
             }
 
             actualizarPreciosVenta();
@@ -7422,6 +7741,10 @@ function bindUnidadesVenta() {
     v.destino_id = this.value;
     v.direccion = "";
 
+    $("#ventaBuscarDestino").val("");
+
+    $("#ventaBusquedaDestinoInfo").empty();
+
     v.items.forEach(i => i.vehiculo_id = 0);
 
     $("#notaDireccion, #ventaDireccionLibre")
@@ -7438,7 +7761,9 @@ function bindUnidadesVenta() {
         actualizarContextoVentaUI();
         actualizarPreciosVenta();
     }
-);
+
+    
+ );
 
    
 
@@ -7459,62 +7784,127 @@ function bindUnidadesVenta() {
             cargarContextoComercialVenta();
         }
     });
-}
 
-function bindUnidadesVenta_old() {
-    const selectorCodigo = '#detalleVentaNota [data-item-campo="codigo"]';
-    const selectorUnidad = '#detalleVentaNota [data-item-campo="unidad"]';
-    const selectorNombre = '#detalleVentaNota [data-item-campo="nombre"]';
-    
-    $(document).on("input", selectorNombre, function() {
-        const $fila = $(this).closest("tr");
-        const item = obtenerItemUnidad($fila);
-        
-        if (!item || !item.product_id) return;
-        
-        item.product_id = null;
-        item.codigo = "";
-        item.unidad = "";
-        item.precio = "";
-        item.unidadCatalogo = false;
-        
-        $fila.find('[data-item-campo="codigo"]').val("");
-        $fila.find('[data-item-campo="precio"]').val("");
-        $fila.find('[data-item-campo="unidad"]').val("").prop("disabled", false);
-        $fila.find(".unidad-info").text("Producto manual: selecciona la unidad");
-        
-        actualizarTotalesVentaNota();
-    });
-    
-    $(document).on("input", selectorCodigo, function() {
-        const $fila = $(this).closest("tr");
-    const item = obtenerItemUnidad($fila);
+    $doc.on("focus", "#ventaBuscarDestino", function() {
 
-    if (!item) return;
+    const $input = $(this);
 
-    const eraProductoCatalogo = Boolean(item.product_id);
+    if (!$input.autocomplete("instance")) {
 
-    item.product_id = null;
-    item.unidad = "";
-    item.unidadCatalogo = false;
+        $input.autocomplete({
 
-    if (eraProductoCatalogo) {
-        item.precio = "";
-        $fila.find('[data-item-campo="precio"]').val("");
+            minLength: 0,
+
+            delay: 0,
+
+            source: function(request, response) {
+
+                const normalizar = valor => String(valor || "")
+
+                    .normalize("NFD")
+
+                    .replace(/[\u0300-\u036f]/g, "")
+
+                    .toLowerCase()
+
+                    .trim();
+
+                const buscar = normalizar(request.term);
+
+                const destinos = $("#ventaDestino option")
+
+                    .toArray()
+
+                    .filter(function(option) {
+
+                        return !option.disabled &&
+
+                            option.value !== "LIBRE" &&
+
+                            normalizar(option.text)
+                                .includes(buscar);
+
+                    })
+
+                    .map(function(option) {
+
+                        return {
+
+                            label: option.text,
+
+                            value: option.text,
+
+                            id: option.value
+
+                        };
+
+                    });
+
+                response(destinos.slice(0, 20));
+
+                $("#ventaBusquedaDestinoInfo").text(
+
+                    destinos.length
+
+                        ? ""
+
+                        : window.CSM_ES_ADMIN
+
+                            ? "No encontramos ese destino. Puedes registrarlo desde Administrar destinos."
+
+                            : "No encontramos ese destino. Solicita su registro a administración."
+
+                );
+
+            },
+
+            select: function(event, ui) {
+
+                event.preventDefault();
+
+                $("#ventaDestino")
+
+                    .val(String(ui.item.id))
+
+                    .trigger("change");
+
+                $input.val("");
+
+                $("#ventaBusquedaDestinoInfo").empty();
+
+            },
+
+            focus: function(event) {
+
+                event.preventDefault();
+
+            }
+
+        });
+
     }
 
-    $fila.find('[data-item-campo="unidad"]').val("").prop("disabled", false);
-
-    $fila.find(".unidad-info").text("");
-
-    actualizarTotalesVentaNota();
+    $input.autocomplete("search", this.value);
 
 });
-}
 
-/* ==========================================
-   SELECTOR DE MATERIALES ESPECIALES EN VENTA
-========================================== */
+$doc.on("click", ".js-restaurar-precio-venta", function() {
+
+    if (state.ventaNota.tipoBloqueado) return;
+
+    const item = obtenerItemUnidad(
+        $(this).closest("tr")
+    );
+
+    if (!item || !item.product_id) return;
+
+    item.precio_manual_venta = null;
+
+    actualizarPreciosVenta();
+
+});
+
+}
 
 async function abrirMaterialesEspecialesVenta() {
 
@@ -7915,6 +8305,7 @@ function aplicarProductoCatalogoVenta(item, producto) {
         especial: producto.modo_precio === "ESPECIAL",
         variable: Number(producto.precio_variable) === 1,
         presentacion_id: 0,
+        precio_manual_venta: null,
         vehiculo_id: 0,
         cotizacion: null,
         precio: ""

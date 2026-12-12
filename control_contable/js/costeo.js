@@ -79,8 +79,18 @@ const esquemas = {
             select("tipo_vehiculo", "Modalidad", [["PROPIO", "Propio"], ["CONTRATADO", "Contratado"]]),
             select("unidad_capacidad", "Unidad de capacidad", opcionesUnidad),
             numero("capacidad", "Capacidad por viaje", "0.01", true, {min: "0.01"}),
-            numero("rendimiento_km_litro", "Rendimiento (km/L)", "0.01"),
-            numero("costo_fijo_viaje", "Costo fijo por viaje ($)"),
+            numero("rendimiento_km_litro", "Rendimiento promedio (km/L)", "0.01"),
+            numero(
+    "precio_combustible_litro",
+    "Precio del combustible ($/L)",
+    "0.01",
+    false,
+    {
+        min: "0.01",
+        max: "999999.99"
+    }
+),
+            numero("costo_fijo_viaje", "Otros costos fijos por viaje ($)"),
             campo("vin", "VIN (opcional, 17 caracteres)", "text", false, {
                 max: 17,
                 pattern: "[A-HJ-NPR-Za-hj-npr-z0-9]{17}",
@@ -1283,7 +1293,24 @@ const ccGrupos = [
     ["PETREO","Pétreos"],["BLOCK","Block ligero"],["BLOCK_PESADO","Block pesado"],
     ["TABIQUE_LIGERO","Tabique ligero"],["LADRILLO","Ladrillo"],["CEMENTO","Cemento, mortero y cal"],["OTRO","Otro"]
 ];
-const ccUnidadesCobro = [["VIAJE","Por viaje"],["M3","Por m³"],["MILLAR","Por millar"],["TON","Por tonelada"],["PZA","Por pieza"],["ENTREGA","Por entrega"]];
+const ccUnidadesCobro = [
+
+    ["VIAJE", "Por viaje"],
+
+    ["BOTE", "Por bote"],
+
+    ["M3", "Por metro cúbico"],
+
+    ["MILLAR", "Por millar"],
+
+    ["TON", "Por tonelada"],
+
+    ["PZA", "Por pieza"],
+
+    ["ENTREGA", "Por entrega del artículo"]
+
+];
+
 esquemas.material = {
     titulo:"Materiales",coleccion:"materiales",
     columnas:[["codigo","Código"],["nombre","Material"],["grupo_flete","Grupo"],["unidad","Unidad base"],["costo_unitario","Costo base"]],
@@ -1428,10 +1455,87 @@ function ccRenderFletes() {
 }
 
 function ccOpcionesFlete() {
-    const grupo=$("#csfGrupo").val();
-    const ids=new Set(activos("materiales").filter(m=>m.grupo_flete===grupo).map(m=>String(m.id)));
-    const unicos=new Map(activos("presentaciones").filter(p=>ids.has(String(p.material_id)) && Number(p.permite_venta)===1).map(p=>[p.codigo,p.nombre]));
-    ccOpciones($("#csfPresentacion"),[["TODAS","Todas las presentaciones del grupo"],...unicos.entries()],null);
+
+    const grupo = $("#csfGrupo").val();
+
+    const ids = new Set(
+
+        activos("materiales")
+
+            .filter(m => m.grupo_flete === grupo)
+
+            .map(m => String(m.id))
+
+    );
+
+    const unicos = new Map(
+
+        activos("presentaciones")
+
+            .filter(p =>
+                ids.has(String(p.material_id)) &&
+                Number(p.permite_venta) === 1
+            )
+
+            .map(p => [p.codigo, p.nombre])
+
+    );
+
+    ccOpciones(
+
+        $("#csfPresentacion"),
+
+        [
+            ["TODAS", "Todas las presentaciones del grupo"],
+            ...unicos.entries()
+        ],
+
+        null
+
+    );
+
+    ccActualizarUnidadesFlete();
+
+}
+
+function ccActualizarUnidadesFlete() {
+
+    const grupo = $("#csfGrupo").val();
+
+    const presentacion = $("#csfPresentacion").val();
+
+    const $unidad = $("#csfUnidad");
+
+    const unidades = ccUnidadesCobro.filter(function(opcion) {
+
+        const codigo = opcion[0];
+
+        if (codigo === "BOTE") {
+
+            return grupo === "PETREO" &&
+                   presentacion === "BOTE";
+
+        }
+
+        if (codigo === "VIAJE") {
+
+            return Boolean(
+                presentacion &&
+                presentacion !== "TODAS"
+            );
+
+        }
+
+        return true;
+
+    });
+
+    ccOpciones(
+        $unidad,
+        unidades,
+        "Selecciona"
+    );
+
 }
 
 function ccAgregarConcepto(nombre="",cantidad="1",precio="") {
@@ -1552,6 +1656,7 @@ function bindComercialCosteo() {
         else ccPublicar("generar_presentaciones",{material_id:m.id},$b);
     });
     $(document).on("change","#csfGrupo",ccOpcionesFlete);
+    $(document).on("change", "#csfPresentacion", ccActualizarUnidadesFlete);
     $(document).on("click","#csfAgregar",()=>ccAgregarConcepto());
     $(document).on("click",".csf-quitar",function(){if($("#csfConceptos .csc-concepto").length>1)$(this).closest(".csc-concepto").remove();ccTotalFlete();});
     $(document).on("input","#csfConceptos input",ccTotalFlete);
