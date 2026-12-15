@@ -957,10 +957,14 @@ public function getVentas($data = []) {
             $offset = ($pagina - 1) * $limite;
 
             $sql = "SELECT s.id, s.sale_kind, s.note_folio,
-                 s.ticket_barcode, s.cliente_id,
-    s.client_name, s.seller_name,
-                s.created_at, s.payment_method, s.total_amount,
-                s.initial_paid, s.pending_amount
+                s.ticket_barcode, s.cliente_id,
+                s.client_name, s.seller_name,
+                s.created_at, s.fecha_edicion, s.payment_method, s.total_amount,
+                s.initial_paid, s.pending_amount, s.inventario_estado,
+                CASE WHEN s.inventario_plan IS NULL THEN 0 ELSE 1 END AS tiene_plan_inventario,
+                CASE WHEN s.document_signature_png IS NULL
+                          OR OCTET_LENGTH(s.document_signature_png) = 0
+                     THEN 0 ELSE 1 END AS tiene_firma
                 FROM sales s" . $where . "
                 ORDER BY s.created_at DESC, s.id DESC
                 LIMIT ? OFFSET ?";
@@ -1025,6 +1029,524 @@ public function getVentas($data = []) {
     return $json;
 }
 
+private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = false): array {
+    $lock = $bloquear ? " FOR UPDATE" : "";
+
+    $existe = $this->filaCosteo(
+        "SELECT id FROM sales WHERE corp_id=? AND id=? LIMIT 1",
+        [$corp, $id]
+    );
+
+    if (!$existe) {
+        throw new InvalidArgumentException("La venta no existe.", 404);
+    }
+
+    $cuentas = $this->filasCosteo(
+        "SELECT * FROM receivables WHERE sale_id=? ORDER BY id".$lock, [$id]
+    );
+
+    $venta = $this->filaCosteo(
+        "SELECT * FROM sales WHERE corp_id=? AND id=? LIMIT 1".$lock,
+        [$corp, $id]
+    );
+
+    if (!$venta || (int)($venta["eliminado"] ?? 0) === 1) {
+        throw new InvalidArgumentException("La venta no está disponible.", 404);
+    }
+
+    if ((int)$venta["inventario_estado"] !== 0 || $venta["inventario_plan"] !== null) {
+        throw new InvalidArgumentException("La venta tiene operaciones de inventario pendientes o aplicadas.", 409);
+    }
+
+    $tipo = $venta["sale_kind"];
+    $forma = strtoupper($venta["payment_method"]);
+    $credito = $forma === "CREDITO";
+    $efectivo = $forma === "EFECTIVO";
+    $folio = $tipo === "NOTA" ? $venta["note_folio"] : $venta["ticket_barcode"];
+    $total = $this->centavosVenta($venta["total_amount"]);
+
+    if (!in_array($tipo, ["NOTA", "RAPIDA"], true) ||
+        !in_array($forma, ["CREDITO", "EFECTIVO", "TRANSFERENCIA"], true) ||
+        ($tipo === "RAPIDA" && $credito)) {
+        throw new InvalidArgumentException("La modalidad de esta venta no permite edición directa.", 409);
+    }
+
+    if (!$total || !$folio || !empty($venta["document_signature_png"])) {
+        throw new InvalidArgumentException("La venta no está disponible para edición.", 409);
+    }
+
+    $cuenta = null;
+    $movimiento = null;
+    $flujo = null;
+    $caja = null;
+    $turno = null;
+
+    // VALIDAR CUENTA POR COBRAR O PAGO COMPLETO
+
+    if ($credito) {
+        if (count($cuentas) !== 1 ||
+            $this->centavosVenta($venta["initial_paid"]) !== 0 ||
+            $venta["cash_register_id"] !== null) {
+            throw new InvalidArgumentException("La venta tiene operaciones contables asociadas.", 409);
+        }
+
+        $cuenta = $cuentas[0];
+
+        if ($cuenta["status"] !== "PENDIENTE" ||
+            (int)$cuenta["client_id"] !== (int)$venta["cliente_id"] ||
+            $this->centavosVenta($cuenta["paid_amount"]) !== 0 ||
+            $this->centavosVenta($cuenta["total_amount"]) !== $total ||
+            $this->centavosVenta($cuenta["pending_amount"]) !== $total ||
+            $this->centavosVenta($venta["pending_amount"]) !== $total) {
+            throw new InvalidArgumentException("La venta tiene abonos o saldos inconsistentes.", 409);
+        }
+
+        if ($this->filaCosteo(
+            "SELECT id FROM account_settlements
+             WHERE account_type='COBRAR' AND account_id=? LIMIT 1".$lock,
+            [$cuenta["id"]]
+        )) {
+            throw new InvalidArgumentException("La venta tiene abonos registrados.", 409);
+        }
+
+    } elseif ($cuentas ||
+        $this->centavosVenta($venta["initial_paid"]) !== $total ||
+        $this->centavosVenta($venta["pending_amount"]) !== 0) {
+        throw new InvalidArgumentException("El cobro original presenta inconsistencias.", 409);
+    }
+
+    // VALIDAR CAJA Y TURNO ORIGINAL
+
+    if ($efectivo) {
+        $idCaja = (int)$venta["cash_register_id"];
+
+        $caja = $this->filaCosteo(
+            "SELECT id, name, current_balance FROM cash_registers
+             WHERE id=? AND kind='CASH' AND is_active=1 LIMIT 1".$lock,
+            [$idCaja]
+        );
+
+        $turno = $this->filaCosteo(
+            "SELECT id, opening_flow_id, opened_at FROM cash_shifts
+             WHERE cash_register_id=? AND status='ABIERTO' LIMIT 1".$lock,
+            [$idCaja]
+        );
+
+        if (!$caja || !$turno) {
+            throw new InvalidArgumentException("La caja original no tiene un turno abierto.", 409);
+        }
+
+        $flujos = $this->filasCosteo(
+            "SELECT * FROM cash_flows
+             WHERE cash_register_id=? AND reference=? ORDER BY id".$lock,
+            [$idCaja, $folio]
+        );
+
+        if (count($flujos) !== 1) {
+            throw new InvalidArgumentException("No se encontró un movimiento único de efectivo.", 409);
+        }
+
+        $flujo = $flujos[0];
+
+        if ($flujo["type"] !== "IN" ||
+            (int)$flujo["user_id"] !== (int)$venta["user_id"] ||
+            (int)$flujo["id"] <= (int)$turno["opening_flow_id"] ||
+            $this->centavosVenta($flujo["amount"]) !== $total) {
+            throw new InvalidArgumentException("El cobro pertenece a otro turno o presenta inconsistencias.", 409);
+        }
+
+    } elseif ($venta["cash_register_id"] !== null ||
+        $this->filaCosteo(
+            "SELECT id FROM cash_flows WHERE reference=? LIMIT 1".$lock,
+            [$folio]
+        )) {
+        throw new InvalidArgumentException("La venta tiene movimientos de efectivo inesperados.", 409);
+    }
+
+    // VALIDAR MOVIMIENTO CONTABLE
+
+    $movimientos = $this->filasCosteo(
+        "SELECT * FROM account_moves
+         WHERE (link_type='VENTA' AND link_id=?)
+            OR ticket_number=?
+            OR (link_type='CXC' AND link_id=?)
+         ORDER BY id".$lock,
+        [$id, $folio, $cuenta["id"] ?? null]
+    );
+
+    if ($credito) {
+        if ($movimientos) {
+            throw new InvalidArgumentException("El crédito tiene movimientos contables asociados.", 409);
+        }
+    } else {
+        if (count($movimientos) !== 1) {
+            throw new InvalidArgumentException("No existe un movimiento único de cobro.", 409);
+        }
+
+        $movimiento = $movimientos[0];
+
+        if ($movimiento["type"] !== "VENTA" ||
+            $movimiento["link_type"] !== "VENTA" ||
+            (int)$movimiento["link_id"] !== $id ||
+            (int)$movimiento["user_id"] !== (int)$venta["user_id"] ||
+            $movimiento["ticket_number"] !== $folio ||
+            $movimiento["status"] !== "PAGADO" ||
+            $movimiento["origin"] !== ($efectivo ? "CAJA" : "BANCO") ||
+            (int)$movimiento["cash_register_id"] !== (int)$venta["cash_register_id"] ||
+            $this->centavosVenta($movimiento["amount"]) !== $total) {
+            throw new InvalidArgumentException("El movimiento contable no coincide con la venta.", 409);
+        }
+    }
+
+    // VALIDAR OPERACIONES DEPENDIENTES
+
+    $validaciones = [
+        [
+            "SELECT id FROM vales_material WHERE corp_id=? AND venta_id=? LIMIT 1",
+            [$corp, $id],
+            "La venta tiene vales de material asociados."
+        ],
+        [
+            "SELECT id FROM refund_requests WHERE sale_id=? LIMIT 1",
+            [$id],
+            "La venta tiene solicitudes de devolución."
+        ],
+        [
+            "SELECT id FROM refunds WHERE sale_id=? LIMIT 1",
+            [$id],
+            "La venta tiene devoluciones registradas."
+        ]
+    ];
+
+    foreach ($validaciones as $v) {
+        if ($this->filaCosteo($v[0].$lock, $v[1])) {
+            throw new InvalidArgumentException($v[2], 409);
+        }
+    }
+
+    $items = $this->filasCosteo(
+        "SELECT * FROM sale_items WHERE sale_id=? ORDER BY id".$lock, [$id]
+    );
+
+    if (!$items) {
+        throw new InvalidArgumentException("La venta no tiene artículos.", 409);
+    }
+
+    return [
+        "venta" => $venta,
+        "cuenta" => $cuenta,
+        "movimiento" => $movimiento,
+        "flujo" => $flujo,
+        "caja" => $caja,
+        "turno" => $turno,
+        "items" => $items,
+        "folio" => $folio,
+        "version" => hash("sha256", serialize([
+            $venta, $cuenta, $items, $movimiento, $flujo
+        ]))
+    ];
+}
+
+public function getVentaEdicion(array $data = []): array {
+    try {
+        $this->exigirAdminClientes();
+        $corp = $this->corpClientes();
+        $id = $this->idCosteo($data, "id");
+
+        $resultado = $this->cargarVentaEdicion($corp, $id);
+        $venta = $resultado["venta"];
+        $items = [];
+
+        foreach ($resultado["items"] as $item) {
+            // Los fletes se recalculan automáticamente.
+            if ((int)$item["es_flete"] === 1) continue;
+
+            $detalle = json_decode(
+                (string)($item["detalle_comercial"] ?? ""), true
+            );
+
+            if (!is_array($detalle)) $detalle = [];
+
+            $items[] = [
+                "id" => (int)$item["id"],
+                "product_id" => (int)($item["product_id"] ?? 0),
+                "origen" => !empty($item["product_id"]) ? "CATALOGO" : "MANUAL",
+                "especial" => !empty($detalle["especial"]),
+                "variable" => !empty($detalle["variable"]),
+                "nombre" => $item["manual_name"],
+                "codigo" => $item["manual_code"],
+                "unidad" => $item["unit_code"],
+                "cantidad" => $item["quantity"],
+                "precio" => $item["price"],
+                "total" => $item["total"],
+                "presentacion_id" => (int)($detalle["presentacion_id"] ?? 0),
+                "tipo_precio_aplicado" => (int)($detalle["tipo_precio_id"] ?? 0),
+                "vehiculo_cotizado_id" => (int)($detalle["vehiculo_id"] ?? 0),
+                "viajes_cotizados" => (int)($detalle["logistica"]["viajes"] ?? 0),
+                "total_cotizado" => $detalle["total"] ?? $item["total"],
+                "precio_manual_venta" => !empty($detalle["precio_editado"])
+                    ? $item["price"] : null,
+                "detalle_comercial" => $detalle
+            ];
+        }
+
+        return [
+            "status" => "ok",
+            "answer" => "Venta consultada correctamente.",
+            "results" => [
+                "id" => (int)$venta["id"],
+                "tipo" => $venta["sale_kind"] === "RAPIDA" ? "rapida" : "nota",
+                "version" => $resultado["version"],
+                "folio" => $resultado["folio"],
+                "caja_id" => (int)($venta["cash_register_id"] ?? 0),
+                "caja_nombre" => $resultado["caja"]["name"] ?? "",
+                "fecha_edicion" => $venta["fecha_edicion"],
+                "cliente_id" => (int)$venta["cliente_id"],
+                "cliente" => $venta["client_name"],
+                "vendedor" => $venta["seller_name"],
+                "direccion" => $venta["client_address"],
+                "telefono" => $venta["client_phone"],
+                "forma_pago" => strtoupper($venta["payment_method"]),
+                "referencia" => $venta["bank_reference"],
+                "fecha_operacion" => str_replace(
+                    " ", "T", substr($venta["created_at"], 0, 16)
+                ),
+                "observaciones" => $venta["notes"],
+                "tipo_precio_id" => (int)($venta["tipo_precio_id"] ?? 1),
+                "destino_id" => (int)($venta["destino_id"] ?? 0),
+                "destino_nombre" => $venta["destino_nombre"] ?? "Patio",
+                "entrega_libre" => ($venta["destino_nombre"] ?? "") === "Entrega libre" ? 1 : 0,
+                "comision_id" => (int)($venta["comision_id"] ?? 0),
+                "total" => $venta["total_amount"],
+                "recibido" => $venta["initial_paid"],
+                "saldo" => $venta["pending_amount"],
+                "items" => $items
+            ],
+            "code" => 200
+        ];
+
+    } catch (DomainException $e) {
+        return ["status"=>"warning", "answer"=>$e->getMessage(), "code"=>403];
+
+    } catch (InvalidArgumentException $e) {
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => $e->getCode() ?: 400
+        ];
+
+    } catch (Throwable $e) {
+        error_log("Consultar edición de venta: ".$e->getMessage());
+        return [
+            "status" => "error",
+            "answer" => "No fue posible consultar la venta.",
+            "code" => 500
+        ];
+    }
+}
+
+private function actualizarVentaExistente(
+    array $original,
+    array $venta,
+    array $ctx,
+    array $items,
+    ?int $comisionId,
+    array $datos
+): array {
+    $anterior = $original["venta"];
+    $cuenta = $original["cuenta"];
+    $movimiento = $original["movimiento"];
+    $flujo = $original["flujo"];
+    $caja = $original["caja"];
+    $corp = $ctx["corp"];
+    $id = (int)$anterior["id"];
+    $folio = $original["folio"];
+    $forma = strtoupper($anterior["payment_method"]);
+    $credito = $forma === "CREDITO";
+
+    $total = $datos["total"];
+    $totalAnterior = $this->centavosVenta($anterior["total_amount"]);
+    $totalNuevo = $this->centavosVenta($total);
+    $diferencia = $totalNuevo - $totalAnterior;
+
+    if (!$credito && (int)($venta["confirmar_cobro"] ?? 0) !== 1) {
+        throw new InvalidArgumentException("Confirma que el importe corresponde al cobro real.");
+    }
+
+    $pagado = $credito ? "0.00" : $total;
+    $saldo = $credito ? $total : "0.00";
+    $referencia = $forma === "TRANSFERENCIA" ? $datos["referencia"] : "";
+    $ajuste = number_format($diferencia / 100, 2, ".", "");
+
+    // FECHA DE LA OPERACIÓN
+
+    $fechaOperacion = $anterior["created_at"];
+    $fechaSolicitada = $this->textoVenta($venta, "fecha_operacion", 20);
+    $fechaOriginal = str_replace(" ", "T", substr($fechaOperacion, 0, 16));
+
+    if ($fechaSolicitada !== "" && $fechaSolicitada !== $fechaOriginal) {
+        if (!$credito) {
+            throw new InvalidArgumentException("No se permite cambiar la fecha de un cobro registrado.");
+        }
+
+        $fechaOperacion = $this->fechaOperacion($venta, null, true);
+    }
+
+    if ($cuenta && !empty($cuenta["due_date"]) &&
+        $cuenta["due_date"] < substr($fechaOperacion, 0, 10)) {
+        throw new InvalidArgumentException("La fecha supera el vencimiento de la cuenta.");
+    }
+
+    // VALIDAR AJUSTE DE CAJA
+
+    $saldoCaja = null;
+
+    if ($flujo) {
+        $saldoCaja = $this->centavosVenta($caja["current_balance"]);
+
+        if ($saldoCaja === null ||
+            $saldoCaja + $diferencia < 0 ||
+            $saldoCaja + $diferencia > 9999999999) {
+            throw new InvalidArgumentException("El ajuste produciría un saldo de caja inválido.", 409);
+        }
+    }
+
+    // ACTUALIZAR LA VENTA ORIGINAL
+
+    $parametros = [
+        $datos["cliente"], $datos["clienteId"], $datos["direccion"],
+        $datos["telefono"], $datos["vendedor"], $datos["observaciones"],
+        $fechaOperacion, $total, $pagado, $saldo, $referencia,
+        $ctx["destino_id"] ?: null, $ctx["destino_nombre"],
+        $ctx["tipo_precio_id"], $comisionId, $corp, $id
+    ];
+
+    $stmt = $this->ejecutarSqlVenta(
+        "UPDATE sales SET
+            client_name=?, cliente_id=?,
+            client_address=?, client_phone=?,
+            seller_name=?, notes=?, created_at=?,
+            total_amount=?, initial_paid=?, pending_amount=?,
+            bank_reference=?, destino_id=?, destino_nombre=?,
+            tipo_precio_id=?, comision_id=?,
+            updated_at=NOW(), fecha_edicion=NOW()
+         WHERE corp_id=? AND id=?",
+        str_repeat("s", count($parametros)), $parametros
+    );
+    $stmt->close();
+
+    // ACTUALIZAR ARTÍCULOS
+
+    $stmt = $this->ejecutarSqlVenta(
+        "DELETE FROM sale_items WHERE sale_id=?", "i", [$id]
+    );
+
+    $eliminados = $stmt->affected_rows;
+    $stmt->close();
+
+    if ($eliminados !== count($original["items"])) {
+        throw new RuntimeException("Los artículos originales fueron modificados.");
+    }
+
+    $this->insertarArticulosVenta($id, $items);
+
+    // ACTUALIZAR CUENTA POR COBRAR O COBRO EXISTENTE
+
+    if ($credito) {
+        $stmt = $this->ejecutarSqlVenta(
+            "UPDATE receivables SET
+                client_id=?, client_name=?, total_amount=?,
+                created_at=?, updated_at=NOW()
+             WHERE id=? AND sale_id=?
+               AND status='PENDIENTE' AND paid_amount=0",
+            "isssii", [
+                $datos["clienteId"], $datos["cliente"], $total,
+                $fechaOperacion, $cuenta["id"], $id
+            ]
+        );
+        $stmt->close();
+
+    } else {
+        $referenciaMovimiento = $referencia !== "" ? $referencia : $folio;
+
+        $stmt = $this->ejecutarSqlVenta(
+            "UPDATE account_moves SET
+                amount=?, reference=?, user_reference_name=?,
+                notes=?, updated_at=NOW()
+             WHERE id=? AND link_type='VENTA' AND link_id=?",
+            "ssssii", [
+                $total, $referenciaMovimiento, $datos["vendedor"],
+                $datos["observaciones"], $movimiento["id"], $id
+            ]
+        );
+        $stmt->close();
+
+        // AJUSTAR ÚNICAMENTE LA DIFERENCIA DE EFECTIVO
+
+        if ($flujo && $diferencia !== 0) {
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE cash_flows SET amount=?
+                 WHERE id=? AND cash_register_id=? AND type='IN'",
+                "sii", [$total, $flujo["id"], $caja["id"]]
+            );
+            $stmt->close();
+
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE cash_registers SET
+                    current_balance=current_balance+?,
+                    updated_at=NOW()
+                 WHERE id=? AND kind='CASH' AND is_active=1",
+                "si", [$ajuste, $caja["id"]]
+            );
+
+            $actualizados = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($actualizados !== 1) {
+                throw new RuntimeException("No fue posible ajustar el saldo de caja.");
+            }
+        }
+    }
+
+    // COMPROBAR CONSISTENCIA ANTES DEL COMMIT
+
+    $actualizada = $this->cargarVentaEdicion($corp, $id, true);
+
+    if ($this->centavosVenta($actualizada["venta"]["total_amount"]) !== $totalNuevo ||
+        (int)$actualizada["venta"]["cliente_id"] !== (int)$datos["clienteId"] ||
+        $actualizada["folio"] !== $folio ||
+        (int)($actualizada["cuenta"]["id"] ?? 0) !== (int)($cuenta["id"] ?? 0) ||
+        (int)($actualizada["movimiento"]["id"] ?? 0) !== (int)($movimiento["id"] ?? 0) ||
+        (int)($actualizada["flujo"]["id"] ?? 0) !== (int)($flujo["id"] ?? 0)) {
+        throw new RuntimeException("No fue posible validar la actualización de la venta.");
+    }
+
+    if ($caja && $this->centavosVenta($actualizada["caja"]["current_balance"]) !==
+        $saldoCaja + $diferencia) {
+        throw new RuntimeException("El saldo final de caja no coincide con el ajuste.");
+    }
+
+    return [
+        "id" => $id,
+        "folio" => $folio,
+        "referencia" => $folio,
+        "tipo" => $anterior["sale_kind"],
+        "cliente_id" => $datos["clienteId"],
+        "cliente" => $datos["cliente"],
+        "total_anterior" => $anterior["total_amount"],
+        "total" => $total,
+        "diferencia" => $ajuste,
+        "recibido" => $pagado,
+        "saldo" => $saldo,
+        "forma_pago" => $forma,
+        "fecha_edicion" => $actualizada["venta"]["fecha_edicion"],
+        "version" => $actualizada["version"],
+        "cliente_nuevo" => false,
+        "cliente_convertido" => false,
+        "duplicada" => false,
+        "editada" => true
+    ];
+}
 
 private function resolverClienteVentaNota($corpId, $clienteId, $nombre) {
     $registro = null;
@@ -1322,11 +1844,14 @@ private function calcularComisionVenta(
 
 }
 
-public function guardarVentaNota($data) {
+public function guardarVentaNota($data, bool $rapidaEdicion = false) {
     $json = [];
-   $transaccion = false;
+    $transaccion = false;
     $token = '';
     $etapa = "validaciones";
+    $idVentaAnterior = null;
+    $originalEdicion = null;
+    $bloqueo = null;
  
 
     if (!$this->conn) {
@@ -1335,6 +1860,38 @@ public function guardarVentaNota($data) {
         try {
             $venta = isset($data['venta']) && is_string($data['venta']) ? json_decode($data['venta'], true) : null;
             if (!is_array($venta)) throw new InvalidArgumentException('No se recibieron datos válidos de la venta.');
+
+            // IDENTIFICAR MODALIDAD DE GUARDADO
+
+if (array_key_exists("id_venta_anterior", $data)) {
+    $idVentaAnterior = $this->idCosteo($data, "id_venta_anterior");
+    $this->exigirAdminClientes();
+
+    $versionEdicion = $this->textoVenta($venta, "version", 64);
+
+    if (!preg_match('/^[a-f0-9]{64}$/D', $versionEdicion)) {
+        throw new InvalidArgumentException("Consulta nuevamente la venta antes de editarla.");
+    }
+} elseif (array_key_exists("version", $venta)) {
+    throw new InvalidArgumentException("No se recibió el identificador de la venta original.");
+}
+
+$esEdicion = $idVentaAnterior !== null;
+
+if ($rapidaEdicion) {
+    if (!$esEdicion) {
+        throw new InvalidArgumentException("No se recibió la venta original.");
+    }
+
+    $venta["cliente_id"] = null;
+    $venta["cliente"] = "Mostrador";
+    $venta["vendedor"] = "Mostrador";
+    $venta["direccion"] = "";
+    $venta["telefono"] = "";
+    $venta["destino_id"] = 0;
+    $venta["entrega_libre"] = 0;
+    $venta["tipo_precio_manual"] = 0;
+}
 
 $modoFecha = isset($venta["modo_fecha"])
     ? (string)$venta["modo_fecha"]
@@ -1363,13 +1920,20 @@ if ($modoFecha === "AUTOMATICA" && $fechaSolicitada !== "") {
 }
 
 
-            $token = $this->textoVenta($venta, 'solicitud_id', 32);
-            if (!preg_match('/^[a-f0-9]{32}$/D', $token)) throw new InvalidArgumentException('Identificador de solicitud inválido.');
+            // PROTECCIÓN CONTRA REGISTROS DUPLICADOS
 
+            if (!$esEdicion) {
+                $token = $this->textoVenta($venta, "solicitud_id", 32);
 
-            $hash = hash("sha256",$data["venta"]);
-            $registrada = $this->ventaRegistradaComercial($token,"NOTA",$hash);
-            if ($registrada !== null) return $registrada;
+                if (!preg_match('/^[a-f0-9]{32}$/D', $token)) {
+                    throw new InvalidArgumentException("Identificador de solicitud inválido.");
+                }
+
+                $hash = hash("sha256", $data["venta"]);
+                $registrada = $this->ventaRegistradaComercial($token, "NOTA", $hash);
+
+                if ($registrada !== null) return $registrada;
+            }
 
             //$cliente = '';
             $cliente = $this->textoVenta($venta, 'cliente', 100);
@@ -1488,7 +2052,114 @@ $preparacion = $this->prepararArticulosVenta($venta,$ctx);
 $items = $preparacion["items"];
 $totalCentavos = $preparacion["totalCentavos"];*/
 
-$ctx = $this->contextoComercialVenta($venta, false);
+if ($esEdicion) {
+    $etapa = "validar_edicion";
+
+        $tablas = ["sales", "sale_items"];
+
+    if ($forma === "CREDITO") {
+        $tablas[] = "receivables";
+    } else {
+        $tablas[] = "account_moves";
+
+        if ($forma === "EFECTIVO") {
+            $tablas = array_merge($tablas, [
+                "cash_flows", "cash_registers", "cash_shifts"
+            ]);
+        }
+    }
+
+    $marcas = implode(",", array_fill(0, count($tablas), "?"));
+
+    $motores = $this->filasCosteo(
+        "SELECT TABLE_NAME, ENGINE
+         FROM information_schema.TABLES
+         WHERE TABLE_SCHEMA=DATABASE()
+           AND TABLE_NAME IN ($marcas)",
+        $tablas
+    );
+
+    $encontradas = array_column($motores, "ENGINE", "TABLE_NAME");
+
+    foreach ($tablas as $tabla) {
+        if (strcasecmp($encontradas[$tabla] ?? "", "InnoDB") !== 0) {
+            throw new InvalidArgumentException(
+                "No se puede editar la venta: la tabla ".$tabla." debe utilizar InnoDB.", 409
+            );
+        }
+    }
+
+    $bloqueo = $this->valeBloquear($corpId);
+
+    if (!$this->conn->begin_transaction()) {
+        throw new RuntimeException("No fue posible iniciar la transacción.");
+    }
+
+    $transaccion = true;
+    $originalEdicion = $this->cargarVentaEdicion($corpId, $idVentaAnterior, true);
+    $anterior = $originalEdicion["venta"];
+
+    if (!hash_equals($originalEdicion["version"], $versionEdicion)) {
+        throw new InvalidArgumentException(
+            "La venta fue modificada. Abre nuevamente la edición.", 409
+        );
+    }
+
+    if ($anterior["sale_kind"] !== ($rapidaEdicion ? "RAPIDA" : "NOTA")) {
+        throw new InvalidArgumentException("El tipo de venta no coincide con el original.", 409);
+    }
+
+    if (strtoupper($anterior["payment_method"]) !== $forma) {
+        throw new InvalidArgumentException("Debe conservarse la forma de pago original.", 409);
+    }
+
+    if ($folioManual !== "" && $folioManual !== $originalEdicion["folio"]) {
+        throw new InvalidArgumentException("No se permite modificar el folio original.");
+    }
+
+    if ($forma === "EFECTIVO" && $cajaId !== (int)$anterior["cash_register_id"]) {
+        throw new InvalidArgumentException("Debe conservarse la caja original.", 409);
+    }
+
+    if (!$rapidaEdicion) {
+        if ($forma === "CREDITO" && $clienteId === null) {
+            throw new InvalidArgumentException("Selecciona un cliente registrado.");
+        }
+
+        if ($clienteId !== null) {
+            $registroCliente = $this->filaCosteo(
+                "SELECT id, nombre, apellido FROM clientes
+                 WHERE corp_id=? AND id=? AND tipo=1 AND eliminado=0
+                 LIMIT 1 FOR UPDATE",
+                [$corpId, $clienteId]
+            );
+
+            if (!$registroCliente) {
+                throw new InvalidArgumentException("El cliente seleccionado no está disponible.");
+            }
+
+            $cliente = trim($registroCliente["nombre"]." ".($registroCliente["apellido"] ?? ""));
+
+            if ($cliente === "" || strlen($cliente) > 100) {
+                throw new InvalidArgumentException("El nombre del cliente no es válido.");
+            }
+
+        } elseif ($forma !== "CREDITO" && ($cliente === "" || $cliente === "Público general")) {
+            $cliente = "Público general";
+        } elseif (empty($anterior["cliente_id"]) && $cliente === $anterior["client_name"]) {
+            $cliente = $anterior["client_name"];
+        } else {
+            throw new InvalidArgumentException("Selecciona un cliente registrado del catálogo.");
+        }
+    }
+
+    $venta["cliente_id"] = $clienteId;
+    $venta["cliente"] = $cliente;
+}
+
+$etapa = "calcular_venta";
+
+$ctx = $this->contextoComercialVenta($venta, $rapidaEdicion);
 
 $preparacion = $this->prepararArticulosVenta(
     $venta,
@@ -1511,24 +2182,29 @@ $totalCentavos += $comision["recargo_centavos"];
 
 // El destino de venta no cambia el domicilio del cliente.
 // DIRECCIÓN DE ENTREGA DE LA VENTA
+// DIRECCIÓN DE ENTREGA
+
 if ($ctx["entrega_libre"]) {
-
     if ($direccion === "") {
-        throw new InvalidArgumentException(
-            "Escribe el nombre del lugar de entrega."
-        );
+        throw new InvalidArgumentException("Escribe el nombre del lugar de entrega.");
     }
-
 } elseif ($ctx["destino_id"] > 0) {
+    $prefijo = $ctx["destino_nombre"]." - ";
 
-    $direccion = $direccion !== ""
-        ? $ctx["destino_nombre"]." - ".$direccion
-        : $ctx["destino_direccion"];
+    $direccionOriginal = $esEdicion &&
+        (int)$originalEdicion["venta"]["destino_id"] === $ctx["destino_id"] &&
+        $direccion === $originalEdicion["venta"]["client_address"];
 
+    if (!$direccionOriginal) {
+        if ($direccion === "") {
+            $direccion = $ctx["destino_direccion"];
+        } elseif ($direccion !== $ctx["destino_direccion"] &&
+                  strpos($direccion, $prefijo) !== 0) {
+            $direccion = $prefijo.$direccion;
+        }
+    }
 } else {
-
     $direccion = "";
-
 }
 
 if (strlen($direccion) > 255) {
@@ -1591,6 +2267,43 @@ if (strlen($direccion) > 255) {
             $total = number_format($totalCentavos / 100, 2, '.', '');
             $pagado = number_format($pagadoCentavos / 100, 2, '.', '');
             $saldo = number_format($saldoCentavos / 100, 2, '.', '');
+
+            if ($esEdicion) {
+                if ($totalCentavos <= 0 || $totalCentavos > 9999999999) {
+                    throw new InvalidArgumentException("El importe de la venta no es válido.");
+                }
+
+                if ($this->centavosVenta($venta["total_confirmado"] ?? "") !== $totalCentavos) {
+                    throw new InvalidArgumentException(
+                        "El importe cambió. Confirma nuevamente la venta.", 409
+                    );
+                }
+
+                $etapa = "actualizar_venta";
+
+                $resultados = $this->actualizarVentaExistente(
+                    $originalEdicion,
+                    $venta,
+                    $ctx,
+                    $items,
+                    $comision["id"],
+                    compact("clienteId", "cliente", "direccion", "telefono",
+                            "vendedor", "observaciones", "referencia", "total")
+                );
+
+                if (!$this->conn->commit()) {
+                    throw new RuntimeException("No fue posible confirmar la edición.");
+                }
+
+                $transaccion = false;
+
+                return [
+                    "status" => "ok",
+                    "answer" => "Venta actualizada correctamente.",
+                    "results" => $resultados,
+                    "code" => 200
+                ];
+            }
 
             if ($this->usuarioOperador <= 0) throw new InvalidArgumentException('Configura el usuario operador en consultas.php.');
 
@@ -1922,79 +2635,36 @@ $etapa = "registrar_cobro";
 
 } catch (InvalidArgumentException $e) {
     if ($transaccion) $this->conn->rollback();
-            $json["status"] = "warning";
-$json["answer"] = $e->getMessage();
-$json["code"] = $e->getCode() === 409 ? 409 : 400;
-$json["recalcular"] = $e->getCode() === 409;
-        } catch (Throwable $e) {
+
+    $codigo = in_array($e->getCode(), [404, 409], true)
+        ? $e->getCode() : 400;
+
+    $json["status"] = "warning";
+    $json["answer"] = $e->getMessage();
+    $json["code"] = $codigo;
+    $json["recalcular"] = $codigo === 409 &&
+        ($idVentaAnterior === null || $etapa === "calcular_venta");
+                } catch (Throwable $e) {
             if ($transaccion) $this->conn->rollback();
-            
-            //$json = ['status'=>'error','answer'=>'No fue posible confirmar el registro de la venta.','code'=>500];
 
+            error_log("Guardar venta: ".$etapa." - ".$e->getMessage());
 
+            $json["status"] = "error";
+            $json["answer"] = $idVentaAnterior !== null
+                ? "No fue posible actualizar la venta."
+                : "No fue posible confirmar el registro de la venta.";
+            $json["code"] = 500;
 
-
-$json["status"] = "error";
-$json["answer"] = "No fue posible confirmar el registro de la venta.";
-$json["code"] = 500;
-$json["diagnostico"] = [
-    "etapa" => $etapa,
-    "codigo" => (int)$e->getCode()
-];
-
-
-
-if ((int)$e->getCode() === 1062 && $token !== "" && isset($hash)) {
-    try {
-        $registrada = $this->ventaRegistradaComercial($token,"NOTA",$hash);
-        
-        if ($registrada !== null) $json = $registrada;
-    } catch (Throwable $otroError) {
-        error_log($otroError->getMessage());
-    }
-}
-            /*if ((int)$e->getCode() === 1062) {
+            if ((int)$e->getCode() === 1062 && $token !== "" && isset($hash)) {
                 try {
-                    //$stmt = $this->ejecutarSqlVenta('SELECT id, note_folio FROM sales WHERE request_token = ? LIMIT 1', 's', [$token]);
-                    
-$stmt = $this->ejecutarSqlVenta(
-    "SELECT id, note_folio, created_at
-     FROM sales
-     WHERE request_token = ?
-     LIMIT 1",
-    "s",
-    [$token]
-);
-
-                    
-                    $repetida = $stmt->get_result()->fetch_assoc();
-                    $stmt->close();
-
-                    if (
-    $repetida &&
-    (
-        $modoFecha !== "MANUAL" ||
-        substr(
-            (string)$repetida["created_at"],
-            0,
-            strlen($fechaSolicitada)
-        ) === str_replace("T", " ", $fechaSolicitada)
-    )
-) {
-                        $json = [
-                            'status'=>'ok','answer'=>'La venta ya había sido registrada; no se duplicó.',
-                            'results'=>['id'=>(int)$repetida['id'],'folio'=>$repetida['note_folio'],'duplicada'=>true],
-                            'code'=>200
-                        ];
-                    } else {
-                        $json = ['status'=>'warning','answer'=>'El folio ya está utilizado en otra nota.','code'=>409];
-                    }
+                    $registrada = $this->ventaRegistradaComercial($token, "NOTA", $hash);
+                    if ($registrada !== null) $json = $registrada;
                 } catch (Throwable $otroError) {
-
-                    
-                    
+                    error_log($otroError->getMessage());
                 }
-            }*/
+            }
+        } finally {
+            $this->valeLiberar($bloqueo);
         }
     }
 
@@ -2208,6 +2878,9 @@ public function generarPdfNotaVenta($idVenta)
 
 
 public function guardarVentaRapida($data) {
+    if (array_key_exists("id_venta_anterior", $data)) {
+        return $this->guardarVentaNota($data, true);
+    }
     $json = [];
     $transaccion = false;
     $token = '';
@@ -2215,6 +2888,10 @@ public function guardarVentaRapida($data) {
     try {
         $venta = isset($data["venta"]) && is_string($data["venta"]) ? json_decode($data["venta"], true) : null;
         if (!is_array($venta)) throw new InvalidArgumentException("Datos de venta inválidos.");
+
+        if (array_key_exists("version", $venta)) {
+            throw new InvalidArgumentException("No se recibió el identificador de la venta original.");
+        }
 
 
 $modoFecha = isset($venta["modo_fecha"])
@@ -5044,11 +5721,6 @@ public function generarDocumentosNotaVenta($data) {
             throw new InvalidArgumentException('Selecciona una firma válida.');
         }
 
-        $venta=$this->getDatosNotaVentaPdf($id);
-        if (!$venta || empty($venta['items'])) {
-            throw new InvalidArgumentException('No se encontró la venta o sus conceptos.');
-        }
-
         $nombre=$fuente==='PREDEFINIDA'
             ? 'C. HERMINIO PEREZ BERNABE'
             : $this->textoVenta($data,'firmante',100);
@@ -5060,15 +5732,28 @@ public function generarDocumentosNotaVenta($data) {
         }
         $transaccion=true;
 
-        $stmt=$this->ejecutarSqlVenta(
-            "SELECT document_signature_png,document_signer,document_signature_source
-             FROM sales WHERE id=? AND sale_kind='NOTA' FOR UPDATE",
-            "i",[$id]
+        $corp = $this->corpClientes();
+
+        $stmt = $this->ejecutarSqlVenta(
+            "SELECT document_signature_png, document_signer, document_signature_source
+             FROM sales
+             WHERE id=? AND corp_id=? AND sale_kind='NOTA'
+             FOR UPDATE",
+            "is", [$id, $corp]
         );
-        $guardada=$stmt->get_result()->fetch_assoc();
+
+        $guardada = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
-        if (!$guardada) throw new InvalidArgumentException('La venta ya no existe.');
+        if (!$guardada) {
+            throw new InvalidArgumentException("La venta ya no existe.");
+        }
+
+        $venta = $this->getDatosNotaVentaPdf($id);
+
+        if (!$venta || empty($venta["items"])) {
+            throw new InvalidArgumentException("No se encontró la venta o sus conceptos.");
+        }
 
         $firmaExistia=$guardada['document_signature_png']!==null
             && $guardada['document_signature_png']!=='';
@@ -5104,11 +5789,12 @@ public function generarDocumentosNotaVenta($data) {
                 throw new InvalidArgumentException('La firma debe ser una imagen PNG válida.');
             }
 
-            $stmt=$this->ejecutarSqlVenta(
+            $stmt = $this->ejecutarSqlVenta(
                 "UPDATE sales SET document_signature_png=?,
-                 document_signer=?,document_signature_source=?,
-                 document_signed_at=NOW() WHERE id=?",
-                "sssi",[$png,$nombre,$fuente,$id]
+                    document_signer=?, document_signature_source=?,
+                    document_signed_at=NOW()
+                 WHERE id=? AND corp_id=?",
+                "sssis", [$png, $nombre, $fuente, $id, $corp]
             );
             $stmt->close();
         }
@@ -7533,6 +8219,10 @@ private function insertarArticulosVenta(int $idVenta, array $items): void {
          VALUES (?,?,?,?,?,'MANUAL',?,?,?,?,?)"
     );
 
+    if (!$stmt) {
+        throw new RuntimeException($this->conn->error, (int)$this->conn->errno);
+    }
+
     $productoId = null;
     $cantidad = $precio = $importe = "";
     $nombre = $codigo = $unidad = "";
@@ -7540,11 +8230,13 @@ private function insertarArticulosVenta(int $idVenta, array $items): void {
     $esFlete = 0;
 
     try {
-        $stmt->bind_param(
+        if (!$stmt->bind_param(
             "iisssssssi",
-            $idVenta,$productoId,$cantidad,$precio,$importe,
-            $nombre,$codigo,$unidad,$detalle,$esFlete
-        );
+            $idVenta, $productoId, $cantidad, $precio, $importe,
+            $nombre, $codigo, $unidad, $detalle, $esFlete
+        )) {
+            throw new RuntimeException($stmt->error, (int)$stmt->errno);
+        }
 
         foreach ($items as $item) {
             $productoId = $item["producto_id"];

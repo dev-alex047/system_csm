@@ -247,14 +247,11 @@ $(document).on("click", ".js-pagina-ventas", function() {
 });
 
 $(document).on("click", ".js-nueva-venta", function() {
+    if (state.guardandoVentaNota || state.guardandoVentaRapida) return;
 
+    salirEdicionVenta();
     mostrarSubmodulo("captura");
-
-    window.scrollTo({
-        top: 0,
-        behavior: "instant"
-    });
-
+    window.scrollTo(0, 0);
 });
 
 $(document).on("click", "#btnAbrirCotizador", function() {
@@ -265,19 +262,41 @@ $(document).on("click", "#btnAbrirCotizador", function() {
 
 });
 
-$(document).on("click", "#btnVolverListadoVentas", function() {
+$(document).on("click", "#btnVolverListadoVentas", async function() {
+    if (state.guardandoVentaNota || state.guardandoVentaRapida) return;
+
+    const venta = state.ventaNota;
+
+    if (venta.edicion) {
+        const r = await Swal.fire({
+            icon: "question",
+            title: "¿Salir de la edición?",
+            text: "Los cambios que no hayas guardado se descartarán.",
+            showCancelButton: true,
+            confirmButtonText: "Salir sin guardar",
+            cancelButtonText: "Continuar editando",
+            confirmButtonColor: "#086b47",
+            reverseButtons: true
+        });
+
+        if (!r.isConfirmed || state.ventaNota !== venta) return;
+    }
 
     mostrarSubmodulo("listado");
-
-    window.scrollTo({
-        top: 0,
-        behavior: "instant"
-    });
-
+    window.scrollTo(0, 0);
 });
+
 $(document).on("click", ".js-pdf-venta", function() {
     const id = Number($(this).attr("data-id"));
     if (Number.isInteger(id) && id > 0) generarPdfNotaVenta(id);
+});
+
+$(document).on("click", ".js-editar-venta", function() {
+    const id = Number($(this).attr("data-id"));
+
+    if (window.CSM_ES_ADMIN && Number.isSafeInteger(id) && id > 0) {
+        abrirEdicionVenta(id);
+    }
 });
 
 $(document).on("click", ".js-ticket-venta", function() {
@@ -313,6 +332,9 @@ $(document).on("click",".js-ticket-bluetooth",function() {
 
 // NAVEGACIÓN
 function mostrarInicio() {
+    if (state.ventaNota.edicion &&
+    (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
+    salirEdicionVenta();
     state.moduloActual = null;
     state.submoduloActual = null;
     state.versionVista++;
@@ -325,6 +347,8 @@ function mostrarInicio() {
 }
 
 function abrirModulo(id, submoduloInicial = null) {
+    if (state.ventaNota.edicion &&
+    (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
     if (!Object.prototype.hasOwnProperty.call(modulos, id)) return;
     if (id === "almacenes" && !window.CSM_ES_ADMIN) return;
 
@@ -376,6 +400,7 @@ mostrarSubmodulo(
 }
 
 function mostrarSubmodulo(id) {
+    if (state.ventaNota.edicion && (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
     if (!state.moduloActual || !modulos[state.moduloActual]) return;
 
     const item = modulos[state.moduloActual].items.find(function(x) {
@@ -384,6 +409,10 @@ function mostrarSubmodulo(id) {
     if (!item) return;
 
     if (state.moduloActual === "ventas" && id === "cotizador" && !window.CSM_ES_ADMIN) return;
+
+    if (state.moduloActual !== "ventas" || id !== "captura") {
+        salirEdicionVenta();
+    }
 
     state.submoduloActual = id;
     state.versionVista++;
@@ -467,10 +496,13 @@ function obtenerFechaHoraLocal() {
     };
 }
 
+
+
 function crearBorradorVentaNota(tipo = "rapida") {
 
     return {
         tipo: tipo === "nota" ? "nota" : "rapida",
+        edicion: null,
         tipoBloqueado: false,
         datosEnviados: null,
         solicitud_id: generarIdSolicitudVenta(),
@@ -507,9 +539,128 @@ function crearBorradorVentaNota(tipo = "rapida") {
 
 }
 
-/* ==========================================
-   ESCANEO DE PRODUCTOS EN VENTAS
-========================================== */
+function abrirEdicionVenta(id) {
+    if (!window.CSM_ES_ADMIN || state.guardandoVentaNota ||
+        state.guardandoVentaRapida || state.cargandoEdicionVenta) return;
+
+    const versionVista = state.versionVista;
+    state.cargandoEdicionVenta = true;
+
+    Swal.fire({
+        title: "Consultando venta",
+        text: "Recuperando la información original...",
+        allowOutsideClick: false,
+        allowEscapeKey: false,
+        showConfirmButton: false,
+        didOpen: function() { Swal.showLoading(); }
+    });
+
+    $.ajax({
+        url: "php/index.php",
+        type: "POST",
+        dataType: "json",
+        data: {action: "getVentaEdicion", id: id}
+    }).done(function(r) {
+        if (state.versionVista !== versionVista) {
+            Swal.close();
+            return;
+        }
+
+        if (!r || r.status !== "ok" || !r.results) {
+            return Swal.fire("Aviso", r?.answer || "No se pudo consultar la venta.", "warning");
+        }
+
+        const original = r.results;
+        const venta = crearBorradorVentaNota(original.tipo);
+        const fecha = String(original.fecha_operacion || "").split("T");
+
+        Object.assign(venta, {
+            edicion: {
+                id: Number(original.id),
+                version: original.version,
+                folio: original.folio,
+                totalOriginal: Number(original.total),
+                formaPagoOriginal: original.forma_pago,
+                cajaIdOriginal: String(original.caja_id || ""),
+                cajaNombre: original.caja_nombre || "",
+                fechaEdicion: original.fecha_edicion || null
+            },
+            folio: String(original.folio || ""),
+            cliente_id: Number(original.cliente_id) || null,
+            cliente: String(original.cliente || ""),
+            vendedor: String(original.vendedor || ""),
+            telefono: String(original.telefono || ""),
+            direccion: String(original.direccion || ""),
+            observaciones: String(original.observaciones || ""),
+            forma_pago: original.forma_pago,
+            referencia: String(original.referencia || ""),
+            caja_id: String(original.caja_id || ""),
+            fecha_operacion: fecha[0] || "",
+            hora_operacion: fecha[1] || "",
+            fechaManual: true,
+            destino_id: Number(original.entrega_libre) === 1
+                ? "LIBRE" : String(original.destino_id || 0),
+            tipo_precio_manual: "0",
+            comision_id: String(original.comision_id || 0)
+        });
+
+        venta.items = original.items.map(function(item, indice) {
+            const detalle = item.detalle_comercial || {};
+            const productoId = Number(item.product_id) || null;
+
+            return {
+                id: indice + 1,
+                origen: productoId ? "CATALOGO" : "MANUAL",
+                product_id: productoId,
+                image_path: "",
+                barcode: "",
+                especial: Boolean(item.especial || detalle.especial),
+                variable: Boolean(item.variable || detalle.variable),
+                presentacion_id: Number(item.presentacion_id || 0),
+                vehiculo_id: Number(item.vehiculo_cotizado_id || 0),
+                cotizacion: null,
+                precio_manual_venta: item.precio_manual_venta ?? null,
+                codigo: String(item.codigo || ""),
+                nombre: String(detalle.nombre || item.nombre || ""),
+                cantidad: String(item.cantidad),
+                unidad: String(item.unidad || ""),
+                unidadCatalogo: Boolean(productoId),
+                precio: String(item.precio)
+            };
+        });
+
+        venta.siguienteId = venta.items.length + 1;
+
+        // Conservar la captura nueva que pudiera estar pendiente.
+        state.borradorAntesEdicion = state.ventaNota;
+        state.ventaNota = venta;
+
+        Swal.close();
+        abrirModulo("ventas", "captura");
+
+    }).fail(function(xhr) {
+        Swal.fire({
+            icon: xhr.responseJSON?.status === "warning" ? "warning" : "error",
+            title: "No se puede editar la venta",
+            text: xhr.responseJSON?.answer || "No fue posible consultar la información."
+        });
+    }).always(function() {
+        state.cargandoEdicionVenta = false;
+    });
+}
+
+function salirEdicionVenta() {
+    const venta = state.ventaNota;
+
+    if (!venta.edicion) return;
+
+    clearTimeout(venta.comercialTimer);
+
+    state.ventaNota = state.borradorAntesEdicion ||
+        crearBorradorVentaNota();
+
+    state.borradorAntesEdicion = null;
+}
 
 function agregarProductoEscaneadoVenta(producto) {
 
@@ -1006,6 +1157,7 @@ $(document).on(
 
     const tipo = $(this).attr("data-tipo");
     const venta = state.ventaNota;
+    if (venta.edicion) return;
 
     if (!["nota", "rapida"].includes(tipo)) return;
 
@@ -1063,6 +1215,8 @@ $(document).on(
     actualizarModoVenta();
 
 });
+
+
     $(document).on("click","#btnAgregarItemNota",function(){agregarItemVentaNota();});
 
     $(document).on(
@@ -1104,6 +1258,21 @@ $(document).on(
 
         const campo = $(this).attr("data-campo-nota");
         const venta = state.ventaNota;
+
+        if (state.guardandoVentaNota || state.guardandoVentaRapida) return;
+
+        if (venta.edicion) {
+            const camposBloqueados = ["folio", "forma_pago", "caja_id"];
+
+            if (venta.forma_pago !== "CREDITO") {
+                camposBloqueados.push("fecha_operacion", "hora_operacion");
+            }
+
+            if (camposBloqueados.includes(campo)) {
+                $(this).val(venta[campo] ?? "");
+                return;
+            }
+        }
 
         venta[campo] = this.value;
 
@@ -1163,6 +1332,7 @@ $(document).on(
     ) return;
 
     const venta = state.ventaNota;
+    if (venta.edicion) return;
 
     Swal.fire({
         title: venta.tipoBloqueado
@@ -1286,11 +1456,79 @@ if (!venta.vendedor) {
     } else {
         venta.items.forEach(insertarFilaVentaNota);
     }
- iniciarSelectorNotaClientesLibre();
-    actualizarModoVenta();
 
+    iniciarSelectorNotaClientesLibre();
+actualizarModoVenta();
+
+if (venta.edicion) {
+    const esCredito = venta.forma_pago === "CREDITO";
+    
+    $("#tituloPantalla").text(venta.tipo === "rapida" ? "Editar venta rápida" : "Editar venta con nota");
+    $("#descripcionPantalla").text("Modifica la información de una venta existente.");
+    $("#iconoPantalla").attr("class", "bi bi-pencil-square");
+
+    $("#formVentaNota .venta-selector").addClass("d-none");
+    $("#ventaDescripcionTipo").text("Venta " + venta.edicion.folio);
+    $("#notaFolio").prop("readonly", true);
+    $("#notaFormaPago").prop("disabled", true);
+
+    $(".js-finalizar-venta, #btnLimpiarVentaNota").addClass("d-none");
+
+    $("#formVentaNota button[type='submit']")
+        .removeClass("btn-link btn-sm text-secondary text-decoration-none")
+        .addClass("btn-success venta-btn-confirmar")
+        .html('<i class="bi bi-check2-circle me-2"></i>Guardar cambios');
+
+    $(".venta-resumen-aviso span").text(
+    esCredito
+        ? "Se actualizará la cuenta por cobrar conservando el folio."
+        : "Se conservará el cobro original y se ajustará su importe."
+);
+
+    $("#ventaPreviewTicket").closest("details")
+        .find("small").last()
+        .text("Vista previa de la venta modificada.");
+
+    const $aviso = $('<div class="alert alert-light border mb-3"></div>');
+
+    $aviso.append(
+        $("<strong>").text("Editando venta " + venta.edicion.folio),
+        $("<div>", {class: "small text-secondary mt-1"}).text(
+            "El folio se conservará. Revisa los precios y las cantidades antes de guardar."
+        )
+    );
+
+    $("#formVentaNota .venta-cabecera").after($aviso);
+
+    $("#notaTotal").closest(".venta-total-principal").before(
+        $('<div class="border rounded-3 p-3 mb-3 small"></div>').append(
+            $('<div class="d-flex justify-content-between mb-2"></div>').append(
+                $("<span>").text("Total anterior"),
+                $("<strong>").text(monedaMXN(venta.edicion.totalOriginal))
+            ),
+            $('<div class="d-flex justify-content-between"></div>').append(
+                $("<span>").text("Diferencia"),
+                $("<strong>", {id: "ventaDiferenciaEdicion"}).text("—")
+            )
+        )
+    );
+if (venta.forma_pago === "EFECTIVO") {
+    $("#notaCaja").empty().append(
+        new Option(
+            venta.edicion.cajaNombre || "Caja original",
+            venta.edicion.cajaIdOriginal
+        )
+    ).val(venta.edicion.cajaIdOriginal).prop("disabled", true);
+}
+
+$("#notaFechaOperacion, #notaHoraOperacion")
+    .prop("readonly", !esCredito);
+
+} else {
     getCajasVenta();
-    cargarContextoComercialVenta();
+}
+
+cargarContextoComercialVenta();
 
    
 
@@ -1308,7 +1546,7 @@ function actualizarModoVenta() {
         $(this)
             .toggleClass("active", activo)
             .attr("aria-pressed", activo ? "true" : "false")
-            .prop("disabled", venta.tipoBloqueado);
+            .prop("disabled", venta.tipoBloqueado || Boolean(venta.edicion));
 
     });
 
@@ -1318,9 +1556,11 @@ function actualizarModoVenta() {
         .prop("disabled", !esNota);
 
     $("#ventaDescripcionTipo").text(
-    esNota
-        ? "Venta con cliente, entrega de materiales y opciones de crédito."
-        : "Venta de mostrador o recolección de materiales en patio."
+    venta.edicion
+        ? "Editando venta " + venta.edicion.folio
+        : (esNota
+            ? "Venta con cliente, entrega de materiales y opciones de crédito."
+            : "Venta de mostrador o recolección de materiales en patio.")
 );
 
    $("#ventaDatosDescripcion").text(
@@ -1347,13 +1587,24 @@ function actualizarModoVenta() {
 
     });
 
-    $("#notaFormaPago").val(venta.forma_pago);
+    $("#notaFormaPago").val(venta.forma_pago).prop("disabled", Boolean(venta.edicion));
+
+    $("#notaFolio").prop("readonly", Boolean(venta.edicion));
 
     alternarCamposPagoNota();
+
+    if (venta.edicion) {
+    $("#notaCaja").prop("disabled", true);
+
+    $("#notaFechaOperacion, #notaHoraOperacion")
+        .prop("readonly", venta.forma_pago !== "CREDITO");
+}
+
+
     actualizarTotalesVentaNota();
 
     actualizarContextoVentaUI();
-actualizarPreciosVenta();
+    actualizarPreciosVenta();
 
 }
 
@@ -1925,6 +2176,18 @@ $("#ventaAyudaComision").text(mensaje);
         preciosPendientes || comisionPendiente
     );
 
+    if (venta.edicion) {
+    const pendiente = preciosPendientes || comisionPendiente;
+    const diferencia = total.totalCentavos -
+        Math.round(venta.edicion.totalOriginal * 100);
+
+    $("#ventaDiferenciaEdicion")
+        .toggleClass("text-danger", !pendiente && diferencia > 0)
+        .toggleClass("text-success", !pendiente && diferencia < 0)
+        .text(pendiente ? "—" :
+            (diferencia > 0 ? "+" : "") + monedaMXN(diferencia / 100));
+}
+
 }
 
 function errorVentaNota(mensaje,selector) {
@@ -2212,14 +2475,15 @@ if (
         );
 
     if (
-        requiereCaja &&
-        (
-            $("#notaCaja").prop("disabled") ||
-            !Number.isInteger(Number(venta.caja_id)) ||
-            Number(venta.caja_id) <= 0 ||
-            String($("#notaCaja").val()) !== String(venta.caja_id)
-        )
-    ) {
+    requiereCaja &&
+    (
+        (!venta.edicion && $("#notaCaja").prop("disabled")) ||
+        !Number.isInteger(Number(venta.caja_id)) ||
+        Number(venta.caja_id) <= 0 ||
+        String($("#notaCaja").val()) !== String(venta.caja_id) ||
+        (venta.edicion && String(venta.caja_id) !== venta.edicion.cajaIdOriginal)
+    )
+) {
         return errorVentaNota(
             "Selecciona una caja disponible para recibir el efectivo.",
             "#notaCaja"
@@ -2239,6 +2503,18 @@ function revisarVentaNota(modo = "REVISAR") {
 
     const venta = state.ventaNota;
     const esNota = venta.tipo === "nota";
+
+    if (venta.edicion) {
+        modo = "REVISAR";
+        
+         if (venta.forma_pago === "CREDITO" && !venta.cliente_id) {
+
+            return errorVentaNota(
+                "Selecciona un cliente registrado del catálogo.",
+                "#notaCliente"
+            );
+        }
+    }
 
     const usarFechaManual =
     window.CSM_ES_ADMIN === true &&
@@ -2493,19 +2769,38 @@ if (venta.observaciones.trim()) {
 
     const $total = $('<div class="venta-confirmacion-total"></div>');
 
-    $("<small>").text("Total de la venta").appendTo($total);
+    $("<small>").text(venta.edicion ? "Nuevo total de la venta" : "Total de la venta").appendTo($total);
 
     $("<strong>").text(
         monedaMXN(importes.totalCentavos / 100)
     ).appendTo($total);
 
-    $resumen.append($total);
+   if (venta.edicion) {
+    const diferencia = importes.totalCentavos -
+        Math.round(venta.edicion.totalOriginal * 100);
 
-    Swal.fire({
-        title: "Confirmar venta",
+    agregarDato("Total anterior", monedaMXN(venta.edicion.totalOriginal));
+    agregarDato("Diferencia", monedaMXN(diferencia / 100));
+
+    if (venta.forma_pago !== "CREDITO") {
+        $("<p>", {
+            class: "alert alert-warning small mt-3 mb-2",
+            text: "Confirma que el nuevo importe corresponde al dinero realmente recibido."
+        }).appendTo($resumen);
+    }
+}
+
+$resumen.append($total);
+
+Swal.fire({
+    title: venta.edicion ? "Confirmar cambios" : "Confirmar venta",
         html: $resumen[0],
         showCancelButton: true,
-        confirmButtonText: "Confirmar y registrar",
+        confirmButtonText: venta.edicion
+    ? (venta.forma_pago === "CREDITO"
+        ? "Confirmar y actualizar"
+        : "Confirmar cobro y cambios")
+    : "Confirmar y registrar",
         cancelButtonText: "Seguir editando",
         confirmButtonColor: "#086b47",
         reverseButtons: true,
@@ -2519,10 +2814,12 @@ if (venta.observaciones.trim()) {
             state.submoduloActual !== "captura"
         ) return;
 
+        const totalConfirmado = venta.edicion ? importes.totalCentavos : null;
+        
         if (esNota) {
-            guardarVentaNota(fechaSeleccionada);
+            guardarVentaNota(fechaSeleccionada, "REVISAR", totalConfirmado);
         } else {
-            guardarVentaRapida(fechaSeleccionada);
+            guardarVentaRapida(fechaSeleccionada, "REVISAR", totalConfirmado);
         }
 
     });
@@ -2737,7 +3034,10 @@ async function finalizarVentaMostrador(resultado, venta, modo) {
 
 }
 
-function guardarVentaRapida(fechaSeleccionada = "", modo = "REVISAR") {
+function guardarVentaRapida(fechaSeleccionada = "", modo = "REVISAR", totalConfirmado = null) {
+    if (state.ventaNota.tipo === "rapida" && state.ventaNota.edicion) {
+        return guardarVentaNota(fechaSeleccionada, "REVISAR", totalConfirmado);
+    }
     if (
     state.guardandoVentaRapida ||
     state.guardandoVentaNota
@@ -3086,7 +3386,7 @@ const $caja = $select.empty();
     });
 }
 
-function guardarVentaNota(fechaSeleccionada = "", modo = "REVISAR") {
+function guardarVentaNota(fechaSeleccionada = "", modo = "REVISAR", totalConfirmado = null) {
     
     //if (state.guardandoVentaNota) return;
     //if (!validarVentaNota()) return;
@@ -3096,13 +3396,38 @@ function guardarVentaNota(fechaSeleccionada = "", modo = "REVISAR") {
         state.guardandoVentaRapida
     ) return;
 
-    if (state.ventaNota.tipo !== "nota") return;
+    if (state.ventaNota.tipo !== "nota" && !state.ventaNota.edicion) return;
 
     if (!validarVentaNota()) return;
 
 
-    const venta = state.ventaNota;
+const venta = state.ventaNota;
+const esEdicion = Boolean(venta.edicion);
+const esRapida = venta.tipo === "rapida";
 const importes = obtenerImportesVentaNota();
+
+if (esEdicion) {
+    modo = "REVISAR";
+
+    if (!window.CSM_ES_ADMIN ||
+        !Number.isSafeInteger(venta.edicion.id) ||
+        venta.edicion.id <= 0 ||
+        !/^[a-f0-9]{64}$/.test(venta.edicion.version || "")) {
+        return errorVentaNota("Consulta nuevamente la venta original.");
+    }
+
+    if (venta.forma_pago !== venta.edicion.formaPagoOriginal) {
+    return errorVentaNota("Debe conservarse la forma de pago original.");
+}
+
+if (venta.forma_pago === "CREDITO" && !venta.cliente_id) {
+    return errorVentaNota("Selecciona un cliente registrado.");
+}
+
+if (totalConfirmado !== importes.totalCentavos) {
+    return errorVentaNota("Los importes cambiaron. Confirma nuevamente la venta.");
+}
+}
 
 const datos = {
     solicitud_id: venta.solicitud_id,
@@ -3177,29 +3502,49 @@ comision_cotizacion: importes.comisionCotizacion,
 actualizarModoVenta();
 
     state.guardandoVentaNota = true;*/
-if (!protegerSolicitudVenta(venta, datos)) return;
+// PREPARAR SOLICITUD DE GUARDADO
+
+const peticion = {
+    action: esRapida ? "guardarVentaRapida" : "guardarVentaNota"
+};
+
+if (esEdicion) {
+    peticion.id_venta_anterior = venta.edicion.id;
+    datos.version = venta.edicion.version;
+    datos.total_confirmado = (totalConfirmado / 100).toFixed(2);
+    datos.confirmar_cobro = venta.forma_pago !== "CREDITO" ? 1 : 0;
+} else {
+    if (!protegerSolicitudVenta(venta, datos)) return;
+}
+
+peticion.venta = JSON.stringify(datos);
 
 state.guardandoVentaNota = true;
 
-actualizarModoVenta();
+actualizarSelectorComisionVenta();
+
+if (!esEdicion) {
+    actualizarModoVenta();
+}
 
 
     Swal.fire({
-        title:"Registrando venta",
-        text:"Guardando nota, artículos y movimientos...",
-        allowOutsideClick:false,
-        allowEscapeKey:false,
-        showConfirmButton:false,
-        didOpen:function(){Swal.showLoading();}
-    });
+    title: esEdicion ? "Actualizando venta" : "Registrando venta",
+    text: esEdicion
+        ? "Guardando los cambios de la venta..."
+        : "Guardando nota, artículos y movimientos...",
+    allowOutsideClick: false,
+    allowEscapeKey: false,
+    showConfirmButton: false,
+    didOpen: function() {
+        Swal.showLoading();
+    }
+});
 
     $.ajax({
         type:"POST",
         url:"php/index.php",
-        data:{
-            action:"guardarVentaNota",
-            venta:JSON.stringify(datos)
-        },
+        data: peticion,
         dataType:"json"
     }).done(function(data) {
         if (!data || data.status !== "ok") {
@@ -3208,38 +3553,70 @@ actualizarModoVenta();
         }
 
         const resultado = data.results || {};
-        const folio = resultado.folio || "Sin folio";
+const folio = resultado.folio || "Sin folio";
 
-        if (["IMPRIMIR","LIMPIAR"].includes(modo)) {
-            finalizarVentaMostrador(resultado,venta,modo);
-            return;
-        }
+if (esEdicion && (Number(resultado.id) !== venta.edicion.id ||
+    resultado.editada !== true)) {
+    return Swal.fire(
+        "Revisa la operación",
+        "La respuesta no corresponde a la venta editada. Consulta el historial.",
+        "warning"
+    );
+}
 
+if (!esEdicion && ["IMPRIMIR", "LIMPIAR"].includes(modo)) {
+    finalizarVentaMostrador(resultado, venta, modo);
+    return;
+}
+
+if (state.ventaNota === venta) {
+    if (esEdicion) {
+        salirEdicionVenta();
+    } else {
         state.ventaNota = crearBorradorVentaNota();
 
-        if (state.moduloActual === "ventas" && state.submoduloActual === "captura") {
-            state.filtrosVentas = {
-                buscar: "",
-                tipo: "TODAS",
-                inicio: "",
-                fin: ""
-            };
-            mostrarSubmodulo("listado");
-        }
+        state.filtrosVentas = {
+            buscar: "",
+            tipo: "TODAS",
+            inicio: "",
+            fin: ""
+        };
+    }
+
+    if (state.moduloActual === "ventas" &&
+        state.submoduloActual === "captura") {
+        mostrarSubmodulo("listado");
+    }
+}
+
+     
 
 Swal.fire({
-    icon:"success",
-    title:resultado.duplicada ? "Venta ya registrada" : "Venta guardada",
-    html:"<strong>Folio:</strong> " + $("<div>").text(folio).html() +
-         "<p class='mb-0 mt-2'>La operación quedó registrada en MySQL.</p>",
-    showCancelButton:true,
-    confirmButtonText:'<i class="bi bi-file-earmark-pdf me-2"></i>Generar nota PDF',
-    //confirmButtonText:'<i class="bi bi-files me-2"></i>Elegir notas PDF',
-    cancelButtonText:"Cerrar",
-    confirmButtonColor:"#086b47",
-    reverseButtons:true
+    icon: "success",
+    title: esEdicion
+        ? "Venta actualizada"
+        : (resultado.duplicada ? "Venta ya registrada" : "Venta guardada"),
+    html: "<strong>Folio:</strong> " + $("<div>").text(folio).html() +
+        "<p class='mb-0 mt-2'>" +
+        (esEdicion
+            ? "Los cambios se guardaron correctamente."
+            : "La operación quedó registrada correctamente.") +
+        "</p>",
+    showCancelButton: true,
+    confirmButtonText: esRapida
+    ? '<i class="bi bi-receipt me-2"></i>Obtener ticket PDF'
+    : '<i class="bi bi-file-earmark-pdf me-2"></i>Generar nota PDF',
+    cancelButtonText: "Cerrar",
+    confirmButtonColor: "#086b47",
+    reverseButtons: true
 }).then(function(r) {
-    if (r.isConfirmed) generarPdfNotaVenta(resultado.id);
+    if (!r.isConfirmed) return;
+
+    if (esRapida) {
+        abrirTicketVenta(resultado.id);
+    } else {
+        generarPdfNotaVenta(resultado.id);
+    }
 });
 
         
@@ -3271,18 +3648,21 @@ Swal.fire({
 
 }
         Swal.fire({
-            icon:data.status === "warning" ? "warning" : "error",
-            title:"No se pudo confirmar la venta",
-            text:(data.answer || "No fue posible completar la petición.") +
-                 " Puedes reintentar desde el mismo borrador para evitar registros duplicados.",
-            confirmButtonColor:"#086b47"
-        });
+    icon: data.status === "warning" ? "warning" : "error",
+    title: esEdicion
+        ? "No se pudo actualizar la venta"
+        : "No se pudo confirmar la venta",
+    text: (data.answer || "No fue posible completar la petición.") +
+        (esEdicion
+            ? " Verifica el historial antes de volver a intentar la edición."
+            : " Puedes reintentar desde el mismo borrador para evitar registros duplicados."),
+    confirmButtonColor: "#086b47"
+});
     }).always(function(){
         state.guardandoVentaNota = false;
         actualizarSelectorComisionVenta();
     });
 }
-
 
 function generarPdfNotaVenta_ikd(idVenta) {
     if (!Number.isInteger(Number(idVenta)) || Number(idVenta)<=0) return;
@@ -5639,6 +6019,18 @@ datos.ventas.forEach(function(v) {
         .addClass(pendiente ? "pendiente" : "pagada")
         .text(pendiente ? "PENDIENTE" : "PAGADA"));
 
+
+    if (v.fecha_edicion) {
+    $acciones.append(
+        $("<span>", {
+            class: "badge rounded-pill bg-light text-secondary border mt-1",
+            title: "Última edición: " + v.fecha_edicion
+        }).append(
+            $('<i class="bi bi-pencil-square me-1"></i>'),
+            document.createTextNode("EDITADA")
+        )
+    );
+}
     
 const $menu = $('<ul class="dropdown-menu shadow-sm"></ul>');
 
@@ -5699,6 +6091,42 @@ if (esNota && window.CSM_ES_ADMIN) {
                 .append(
                     '<i class="bi bi-truck me-2 text-success"></i>',
                     document.createTextNode("Vales de carga y descarga")
+                )
+        )
+    );
+}
+
+// EDICIÓN DE VENTAS
+
+const formaVenta = String(v.payment_method || "").toUpperCase();
+
+const creditoEditable = esNota &&
+    formaVenta === "CREDITO" &&
+    Number(v.initial_paid) === 0 &&
+    Number(v.pending_amount) === Number(v.total_amount);
+
+const contadoEditable = ["EFECTIVO", "TRANSFERENCIA"].includes(formaVenta) &&
+    Number(v.pending_amount) === 0 &&
+    Number(v.initial_paid) === Number(v.total_amount);
+
+const tipoEditable = ["NOTA", "RAPIDA"].includes(v.sale_kind);
+
+const inventarioEditable =
+    Number(v.inventario_estado) === 0 &&
+    Number(v.tiene_plan_inventario) === 0;
+
+const sinFirma = Number(v.tiene_firma) === 0;
+
+if (window.CSM_ES_ADMIN && tipoEditable && inventarioEditable && sinFirma && (creditoEditable || contadoEditable)) {
+    $menu.append('<li><hr class="dropdown-divider"></li>');
+
+    $menu.append(
+        $("<li>").append(
+            $('<button type="button" class="dropdown-item js-editar-venta"></button>')
+                .attr("data-id", v.id)
+                .append(
+                    '<i class="bi bi-pencil-square me-2 text-success"></i>',
+                    document.createTextNode("Editar venta")
                 )
         )
     );

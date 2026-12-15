@@ -89,6 +89,10 @@ switch ($action) {
     case "getVentas":
         $response = $consultas->getVentas($_POST);
         break;
+
+    case "getVentaEdicion":
+        $response = $consultas->getVentaEdicion($_POST);
+        break;
  
     case "guardarVentaNota":
         $response = $consultas->guardarVentaNota($_POST);
