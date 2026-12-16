@@ -3273,36 +3273,6 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     text-decoration: underline;
 }
 
-.config-aviso-sucursal {
-    display: flex;
-    align-items: flex-start;
-    gap: 12px;
-    padding: 16px;
-    background: var(--verde-claro);
-    border: 1px solid #d5e9db;
-    border-radius: 13px;
-    margin-top: 14px;
-}
-
-.config-aviso-sucursal > i {
-    color: var(--verde);
-    font-size: 22px;
-    flex-shrink: 0;
-}
-
-.config-aviso-sucursal strong {
-    display: block;
-    color: var(--verde);
-    font-size: 13px;
-    margin-bottom: 3px;
-}
-
-.config-aviso-sucursal p {
-    color: #4f6557;
-    font-size: 12px;
-    line-height: 1.55;
-}
-
 /* DISEÑO RESPONSIVO */
 
 @media(max-width: 575.98px) {
