@@ -3121,6 +3121,7 @@ actualizarModoVenta();
         }
 
         const resultado = data.results || {};
+        if (avisarInventarioPendiente(resultado,venta)) return;
         const referencia = resultado.referencia || "Registrada";
         const total = resultado.total || "0.00";
 
@@ -3190,6 +3191,31 @@ actualizarModoVenta();
         state.guardandoVentaRapida = false;
         actualizarSelectorComisionVenta();
     });
+}
+
+function avisarInventarioPendiente(resultado, venta) {
+    if (!resultado.inventario_pendiente) return false;
+
+    if (state.ventaNota === venta) {
+        if (venta.edicion) {
+            salirEdicionVenta();
+        } else {
+            state.ventaNota = crearBorradorVentaNota();
+        }
+
+        if (state.moduloActual === "ventas") {
+            mostrarSubmodulo("listado");
+        }
+    }
+
+    Swal.fire({
+        icon: "warning",
+        title: "Venta registrada",
+        text: "El inventario está pendiente de aplicar. No vuelvas a registrar esta venta.",
+        confirmButtonColor: "#086b47"
+    });
+
+    return true;
 }
 
 function generarIdSolicitudVenta() {
@@ -3553,6 +3579,7 @@ if (!esEdicion) {
         }
 
         const resultado = data.results || {};
+        if (avisarInventarioPendiente(resultado,venta)) return;
 const folio = resultado.folio || "Sin folio";
 
 if (esEdicion && (Number(resultado.id) !== venta.edicion.id ||
@@ -6031,6 +6058,15 @@ datos.ventas.forEach(function(v) {
         )
     );
 }
+
+if (Number(v.inventario_estado) === 1) {
+    $acciones.append(
+        $("<span>", {
+            class: "badge bg-warning-subtle text-warning-emphasis border mt-1",
+            text: "INVENTARIO PENDIENTE"
+        })
+    );
+}
     
 const $menu = $('<ul class="dropdown-menu shadow-sm"></ul>');
 
@@ -6111,9 +6147,12 @@ const contadoEditable = ["EFECTIVO", "TRANSFERENCIA"].includes(formaVenta) &&
 
 const tipoEditable = ["NOTA", "RAPIDA"].includes(v.sale_kind);
 
+const estadoInventario = Number(v.inventario_estado);
+const tienePlan = Number(v.tiene_plan_inventario) === 1;
+
 const inventarioEditable =
-    Number(v.inventario_estado) === 0 &&
-    Number(v.tiene_plan_inventario) === 0;
+    (estadoInventario === 0 && !tienePlan) ||
+    (estadoInventario === 2 && tienePlan);
 
 const sinFirma = Number(v.tiene_firma) === 0;
 

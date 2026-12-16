@@ -1,5 +1,6 @@
 <?php 
 class consultas{
+    private const OPERACION_INVENTARIO_VENTA = 2;
     private $token;
     private $conn;
     //private $usuarioOperador = 1; // ID real del operador en la tabla users
@@ -1054,8 +1055,34 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         throw new InvalidArgumentException("La venta no está disponible.", 404);
     }
 
-    if ((int)$venta["inventario_estado"] !== 0 || $venta["inventario_plan"] !== null) {
-        throw new InvalidArgumentException("La venta tiene operaciones de inventario pendientes o aplicadas.", 409);
+    $estado = (int)$venta["inventario_estado"];
+
+    if ($estado === 0 && $venta["inventario_plan"] === null) {
+        if ($this->filaCosteo(
+            "SELECT id FROM almacen_movimientos
+             WHERE corp_id=? AND operacion_tipo=? AND operacion_id=? LIMIT 1",
+            [$corp,self::OPERACION_INVENTARIO_VENTA,$id]
+        )) {
+            throw new InvalidArgumentException(
+                "La venta tiene un historial de inventario inesperado.",409
+            );
+        }
+    } elseif ($estado === 2) {
+        $plan = json_decode($venta["inventario_plan"] ?? "",true);
+
+        if (!is_array($plan) || ($plan["version"] ?? 0) !== 1 ||
+            !isset($plan["almacen_id"],$plan["productos"]) ||
+            !is_array($plan["productos"])) {
+            throw new InvalidArgumentException(
+                "El plan de inventario no es válido.",409
+            );
+        }
+
+        $this->verificarInventarioVenta($corp,$id,$plan);
+    } else {
+        throw new InvalidArgumentException(
+            "La venta tiene inventario pendiente o inconsistente.",409
+        );
     }
 
     $tipo = $venta["sale_kind"];
@@ -1852,14 +1879,16 @@ public function guardarVentaNota($data, bool $rapidaEdicion = false) {
     $idVentaAnterior = null;
     $originalEdicion = null;
     $bloqueo = null;
+    $bloqueoAlmacen = null;
  
-
     if (!$this->conn) {
         $json = ['status'=>'error','answer'=>'No existe conexión con MySQL.','code'=>500];
     } else {
         try {
             $venta = isset($data['venta']) && is_string($data['venta']) ? json_decode($data['venta'], true) : null;
             if (!is_array($venta)) throw new InvalidArgumentException('No se recibieron datos válidos de la venta.');
+
+            $bloqueoAlmacen = $this->bloquearAlmacen(true);
 
             // IDENTIFICAR MODALIDAD DE GUARDADO
 
@@ -1933,6 +1962,14 @@ if ($modoFecha === "AUTOMATICA" && $fechaSolicitada !== "") {
                 $registrada = $this->ventaRegistradaComercial($token, "NOTA", $hash);
 
                 if ($registrada !== null) return $registrada;
+            }
+
+            if (!$this->recuperarInventarioVentas($this->corpClientes())) {
+                return [
+                    "status"=>"warning",
+                    "answer"=>"Hay movimientos de ventas pendientes de recuperar.",
+                    "code"=>503
+                ];
             }
 
             //$cliente = '';
@@ -2167,8 +2204,24 @@ $preparacion = $this->prepararArticulosVenta(
 );
 
 $items = $preparacion["items"];
-
 $totalCentavos = $preparacion["totalCentavos"];
+$planInventario = null;
+
+// PREPARAR INVENTARIO
+
+if (!$esEdicion) {
+    $planInventario = $this->prepararInventarioVenta(
+        $ctx["corp"],$items
+    );
+} elseif ((int)$originalEdicion["venta"]["inventario_estado"] === 2) {
+    $planAnterior = json_decode(
+        $originalEdicion["venta"]["inventario_plan"],true
+    );
+
+    $planInventario = $this->prepararInventarioVenta(
+        $ctx["corp"],$items,$planAnterior
+    );
+}
 
 // APLICAR COMISIÓN DE VENTA
 
@@ -2291,17 +2344,29 @@ if (strlen($direccion) > 255) {
                             "vendedor", "observaciones", "referencia", "total")
                 );
 
+                if ($planInventario !== null) {
+                    $this->guardarPlanInventarioVenta(
+                        $ctx["corp"],$idVentaAnterior,$planInventario
+                    );
+
+                    unset($resultados["version"]);
+                }
+
                 if (!$this->conn->commit()) {
                     throw new RuntimeException("No fue posible confirmar la edición.");
                 }
 
                 $transaccion = false;
+                $resultados["inventario_pendiente"] =
+                    !$this->recuperarInventarioVentas($ctx["corp"]);
 
                 return [
-                    "status" => "ok",
-                    "answer" => "Venta actualizada correctamente.",
-                    "results" => $resultados,
-                    "code" => 200
+                    "status"=>"ok",
+                    "answer"=>$resultados["inventario_pendiente"]
+                        ? "Venta actualizada; inventario pendiente. No repitas la operación."
+                        : "Venta actualizada correctamente.",
+                    "results"=>$resultados,
+                    "code"=>200
                 ];
             }
 
@@ -2468,6 +2533,11 @@ if ($modoFecha === "MANUAL") {
                 $etapa = "insertar_articulos";
                 $this->insertarArticulosVenta($idVenta,$items);
 
+                $etapa = "guardar_plan_inventario";
+                $this->guardarPlanInventarioVenta(
+                    $ctx["corp"],$idVenta,$planInventario
+                );
+
                 /*
 $stmtItem = $this->conn->prepare(
     "INSERT INTO sale_items
@@ -2605,11 +2675,13 @@ $etapa = "registrar_cobro";
 
                 $etapa = "confirmar_transaccion";
                 if (!$this->conn->commit()) throw new RuntimeException('No fue posible confirmar la transacción.');
+
                 $transaccion = false;
+                $pendienteInventario = !$this->recuperarInventarioVentas($ctx["corp"]);
 
                 $json = [
                     'status'=>'ok',
-                    'answer'=>'Venta registrada correctamente.',
+                    'answer'=>$pendienteInventario ? 'Venta registrada; inventario pendiente. No repitas la operación.' : 'Venta registrada correctamente.',
                     'results'=>[
                         'id' => $idVenta,
                         'folio' => $folio,
@@ -2621,6 +2693,7 @@ $etapa = "registrar_cobro";
                         'cliente' => $cliente,
                         'cliente_nuevo' => $clienteNuevo,
                         'cliente_convertido' => $clienteConvertido,
+                        'inventario_pendiente' => $pendienteInventario,
                         'duplicada' => false
                     ],
                     'code'=>200
@@ -2665,6 +2738,7 @@ $etapa = "registrar_cobro";
             }
         } finally {
             $this->valeLiberar($bloqueo);
+            $this->valeLiberar($bloqueoAlmacen);
         }
     }
 
@@ -2884,10 +2958,12 @@ public function guardarVentaRapida($data) {
     $json = [];
     $transaccion = false;
     $token = '';
+    $bloqueoAlmacen = null;
 
     try {
         $venta = isset($data["venta"]) && is_string($data["venta"]) ? json_decode($data["venta"], true) : null;
         if (!is_array($venta)) throw new InvalidArgumentException("Datos de venta inválidos.");
+        $bloqueoAlmacen = $this->bloquearAlmacen(true);
 
         if (array_key_exists("version", $venta)) {
             throw new InvalidArgumentException("No se recibió el identificador de la venta original.");
@@ -2930,6 +3006,14 @@ $registrada = $this->ventaRegistradaComercial($token, "RAPIDA", $hash);
 
 if ($registrada !== null) return $registrada;
 
+if (!$this->recuperarInventarioVentas($this->corpClientes())) {
+    return [
+        "status"=>"warning",
+        "answer"=>"Hay movimientos de ventas pendientes de recuperar.",
+        "code"=>503
+    ];
+}
+
         $forma = $this->textoVenta($venta, "forma_pago", 30);
         $referencia = $this->textoVenta($venta, "referencia", 80);
         $observaciones = $this->textoVenta($venta, "observaciones", 500);
@@ -2957,6 +3041,10 @@ $preparacion = $this->prepararArticulosVenta(
 $items = $preparacion["items"];
 
 $totalCentavos = $preparacion["totalCentavos"];
+
+$planInventario = $this->prepararInventarioVenta(
+    $ctx["corp"],$items
+);
 
 // APLICAR COMISIÓN DE VENTA
 
@@ -3190,6 +3278,10 @@ $stmtItem->close();*/
 
 $this->insertarArticulosVenta($idVenta, $items);
 
+$this->guardarPlanInventarioVenta(
+    $ctx["corp"],$idVenta,$planInventario
+);
+
 
             $origen = $forma === "EFECTIVO" ? "CAJA" : "BANCO";
             $referenciaMovimiento = $referencia !== "" ? $referencia : $numero;
@@ -3221,13 +3313,16 @@ $this->insertarArticulosVenta($idVenta, $items);
             if (!$this->conn->commit()) throw new RuntimeException("No fue posible confirmar la venta.");
             $transaccion = false;
 
+            $pendienteInventario = !$this->recuperarInventarioVentas($ctx["corp"]);
+            
             $json["status"] = "ok";
-            $json["answer"] = "Venta rápida registrada correctamente.";
+            $json["answer"] = $pendienteInventario ? "Venta registrada; inventario pendiente. No repitas la operación." : "Venta rápida registrada correctamente.";
             $json["results"] = [
                 "id" => $idVenta,
                 "referencia" => $numero,
                 "total" => $total,
                 "forma_pago" => $forma,
+                "inventario_pendiente" => $pendienteInventario,
                 "duplicada" => false
             ];
             $json["code"] = 200;
@@ -3308,7 +3403,11 @@ if (
                 
             }
         }*/
+    } finally {
+        $this->valeLiberar($bloqueoAlmacen);
     }
+
+    
 
     return $json;
 }
@@ -7849,6 +7948,7 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
             $r["derivado"] = $calculo["componentes"][0]["derivado"] ?? false;
             $r["precio_destino"] = $calculo["precio_destino"];
             $r["cantidad_base"] = $calculo["cantidad_base"];
+            $r["cantidad_base_inventario"] = $this->cantidadBaseAlmacen($cantidad100, (int)$p["factor_numerador"], (int)$p["factor_denominador"]);
             $r["avisos"] = $calculo["avisos"];
 
         } else {
@@ -8270,18 +8370,15 @@ private function ventaRegistradaComercial(
 ): ?array {
     $r = $this->filaCosteo(
         "SELECT id,sale_kind,note_folio,ticket_barcode,
-                total_amount,payment_method,solicitud_hash
+                total_amount,payment_method,solicitud_hash,inventario_estado
          FROM sales WHERE corp_id=? AND request_token=? LIMIT 1",
         [$this->corpClientes(),$token]
     );
 
     if (!$r) return null;
 
-    if (
-        $r["sale_kind"] !== $tipo ||
-        !$r["solicitud_hash"] ||
-        !hash_equals($r["solicitud_hash"],$hash)
-    ) {
+    if ($r["sale_kind"] !== $tipo || !$r["solicitud_hash"] ||
+        !hash_equals($r["solicitud_hash"],$hash)) {
         return [
             "status"=>"warning",
             "answer"=>"La solicitud ya corresponde a otra operación. Verifica el historial.",
@@ -8289,15 +8386,21 @@ private function ventaRegistradaComercial(
         ];
     }
 
+    $pendiente = (int)$r["inventario_estado"] === 1 &&
+        !$this->recuperarInventarioVentas($this->corpClientes());
+
     return [
         "status"=>"ok",
-        "answer"=>"La venta ya estaba registrada; no se duplicó.",
+        "answer"=>$pendiente
+            ? "Venta registrada; inventario pendiente. No repitas la operación."
+            : "La venta ya estaba registrada; no se duplicó.",
         "results"=>[
             "id"=>(int)$r["id"],
             "folio"=>$r["note_folio"],
             "referencia"=>$r["ticket_barcode"],
             "total"=>$r["total_amount"],
             "forma_pago"=>$r["payment_method"],
+            "inventario_pendiente"=>$pendiente,
             "duplicada"=>true
         ],
         "code"=>200
@@ -16367,16 +16470,22 @@ if ($categoriaId > 0) {
                 }
 
                 if ($anterior && (
-    $tipo !== $anterior["tipo_producto"] ||
-    $modo !== $anterior["modo_precio"] ||
-    $campos["unit"] !== $anterior["unit"]
-) && $this->productoTieneExistencias($corp,$id)) {
-
-    throw new UnexpectedValueException(
-        "No puedes cambiar el tipo, modalidad o unidad ".
-        "de un producto con existencias."
-    );
-}
+                    $tipo !== $anterior["tipo_producto"] ||
+                    $modo !== $anterior["modo_precio"] ||
+                    $campos["unit"] !== $anterior["unit"]
+                ) && (
+                    $this->productoTieneExistencias($corp,$id) ||
+                    $this->filaCosteo(
+                        "SELECT id FROM almacen_movimientos
+                         WHERE corp_id=? AND producto_id=? LIMIT 1",
+                        [$corp,$id]
+                    ) !== null
+                )) {
+                    throw new UnexpectedValueException(
+                        "No puedes cambiar el tipo, modalidad o unidad ".
+                        "de un producto con historial de inventario."
+                    );
+                }
 
                 /* ===========================
    IMAGEN DEL PRODUCTO
@@ -16678,15 +16787,24 @@ public function eliminarProducto(array $data = []): array {
             }
 
             if ($this->productoTieneExistencias($corp,$id)) {
+                    throw new UnexpectedValueException(
+                        "No puedes eliminar un producto con existencias."
+                    );
+                }
 
-                throw new UnexpectedValueException(
-                    "No puedes eliminar un producto con existencias."
-                );
+                if ($this->filaCosteo(
+                    "SELECT operacion_id FROM almacen_movimientos
+                     WHERE corp_id=? AND producto_id=? AND operacion_tipo=?
+                     GROUP BY operacion_id,almacen_id,unidad
+                     HAVING SUM(cantidad)<0 LIMIT 1",
+                    [$corp,$id,self::OPERACION_INVENTARIO_VENTA]
+                )) {
+                    throw new UnexpectedValueException(
+                        "El producto tiene salidas de venta que podrían requerir devolución."
+                    );
+                }
 
-            }
-
-
-            // ELIMINACIÓN LÓGICA
+                // ELIMINACIÓN LÓGICA
 
             $stmt = $this->ejecutarSqlVenta(
 
@@ -16757,36 +16875,62 @@ public function eliminarProducto(array $data = []): array {
 
 //almacen
 
-/* ==================================================
-   ADMINISTRACIÓN DE ALMACENES E INVENTARIO
-================================================== */
+private function bloquearAlmacen(bool $venta = false): string {
+    if (!$this->conn) {
+        throw new RuntimeException("No existe conexión con MySQL.");
+    }
 
-private function conBloqueoAlmacen(callable $operacion) {
+    if ($venta) {
+        $tablas = [
+            "sales","sale_items","receivables","account_moves",
+            "cash_registers","cash_flows","cash_shifts"
+        ];
+        $marcas = implode(",",array_fill(0,count($tablas),"?"));
+
+        $motores = $this->filasCosteo(
+            "SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME IN ($marcas)",
+            $tablas
+        );
+
+        $encontradas = array_column($motores,"ENGINE","TABLE_NAME");
+
+        foreach ($tablas as $tabla) {
+            if (strcasecmp($encontradas[$tabla] ?? "","InnoDB") !== 0) {
+                throw new RuntimeException(
+                    "La tabla ".$tabla." requiere adaptar el guardado contable."
+                );
+            }
+        }
+    }
+
     $clave = "csm_almacen_v1";
-
     $r = $this->filaCosteo(
-        "SELECT GET_LOCK(?,10) AS adquirido",
-        [$clave]
+        "SELECT GET_LOCK(?,10) AS adquirido",[$clave]
     );
 
     if ((int)($r["adquirido"] ?? 0) !== 1) {
-        throw new UnexpectedValueException(
-            "El inventario está procesando otra operación. Intenta nuevamente."
+        throw new InvalidArgumentException(
+            "El inventario está ocupado. Intenta nuevamente."
         );
     }
 
-    try {
-        return $operacion();
+    return $clave;
+}
 
-    } finally {
-        try {
-            $this->filaCosteo(
-                "SELECT RELEASE_LOCK(?) AS liberado",
-                [$clave]
+private function conBloqueoAlmacen(callable $operacion) {
+    $clave = $this->bloquearAlmacen();
+
+    try {
+        if (!$this->recuperarInventarioVentas($this->corpClientes())) {
+            throw new UnexpectedValueException(
+                "Hay movimientos de ventas pendientes de recuperar."
             );
-        } catch (Throwable $e) {
-            error_log("Bloqueo de almacén: ".$e->getMessage());
         }
+
+        return $operacion();
+    } finally {
+        $this->valeLiberar($clave);
     }
 }
 
@@ -17002,6 +17146,12 @@ private function registrarMovimientoAlmacen(
     $cantidad = $this->decimalAlmacen($cantidad);
     $negativo = substr($cantidad,0,1) === "-";
 
+    $bloqueo = $this->filaCosteo("SELECT IS_USED_LOCK(?) = CONNECTION_ID() AS adquirido", ["csm_almacen_v1"]);
+
+    if ((int)($bloqueo["adquirido"] ?? 0) !== 1) {
+        throw new RuntimeException("El movimiento requiere el bloqueo de almacén.");
+    }
+
     if ($almacenId <= 0 || $productoId <= 0 ||
         !in_array($tipo,[1,2,3,4,5,6,7,8,9],true) ||
         $operacionTipo < 1 || $operacionTipo > 255 ||
@@ -17085,6 +17235,13 @@ private function registrarMovimientoAlmacen(
         (string)$calculo["nuevo"]
     );
 
+    if ($operacionTipo === self::OPERACION_INVENTARIO_VENTA &&
+        $negativo && substr($stockNuevo,0,1) === "-") {
+        throw new InvalidArgumentException(
+            "Las existencias disponibles no son suficientes."
+        );
+    }
+
     // REGISTRAR MOVIMIENTO
 
     $stmt = $this->ejecutarSqlVenta(
@@ -17119,6 +17276,282 @@ private function registrarMovimientoAlmacen(
         "stock"=>$stock,
         "duplicado"=>false
     ];
+}
+
+private function calcularDecimalAlmacen(
+    string $a, string $b, bool $restar = false
+): string {
+    $operador = $restar ? "-" : "+";
+
+    $r = $this->filaCosteo(
+        "SELECT CAST(? AS DECIMAL(30,8)) ".$operador."
+                CAST(? AS DECIMAL(30,8)) AS cantidad",
+        [$this->decimalAlmacen($a), $this->decimalAlmacen($b)]
+    );
+
+    return $this->decimalAlmacen((string)$r["cantidad"]);
+}
+
+private function prepararInventarioVenta(
+    string $corp, array $items, ?array $anterior = null
+): array {
+    $cero = "0.00000000";
+    $productos = [];
+    $previos = $anterior["productos"] ?? [];
+    $almacenId = (int)($anterior["almacen_id"] ?? 0);
+
+    // AGRUPAR PRODUCTOS EN SU UNIDAD BASE
+
+    foreach ($items as $item) {
+        $productoId = (int)($item["producto_id"] ?? 0);
+
+        if ($productoId <= 0 || (int)$item["es_flete"] === 1) continue;
+
+        $detalle = $item["detalle_comercial"];
+
+        if (($detalle["tipo_producto"] ?? "") === "SERVICIO") continue;
+
+        $producto = $this->productoAlmacen($corp,$productoId);
+        $unidad = trim((string)$producto["unit"]);
+
+        if ($unidad !== ($detalle["unidad_base"] ?? "")) {
+            throw new InvalidArgumentException(
+                "Cambió la unidad de inventario de ".$producto["name"]."."
+            );
+        }
+
+        $cantidad = !empty($detalle["especial"])
+            ? $this->decimalAlmacen($detalle["cantidad_base_inventario"] ?? "")
+            : $this->cantidadBaseAlmacen(
+                $this->centavosVenta($item["cantidad"]) ?? 0,1,1
+            );
+
+        if ($cantidad === $cero || substr($cantidad,0,1) === "-") {
+            throw new InvalidArgumentException(
+                "Cantidad de inventario inválida para ".$producto["name"]."."
+            );
+        }
+
+        if (isset($productos[$productoId])) {
+            $cantidad = $this->calcularDecimalAlmacen(
+                $productos[$productoId]["cantidad"],$cantidad
+            );
+        }
+
+        $productos[$productoId] = [
+            "unidad"=>$unidad,
+            "cantidad"=>$cantidad
+        ];
+    }
+
+    // UTILIZAR EL ALMACÉN ORIGINAL O EL PRINCIPAL
+
+    if ($almacenId === 0 && $productos) {
+        $almacenId = $this->almacenPrincipal($corp);
+    }
+
+    if ($productos || $previos) {
+        $this->validarAlmacen($corp,$almacenId);
+    }
+
+    $ids = array_unique(
+        array_merge(array_keys($previos),array_keys($productos))
+    );
+
+    sort($ids,SORT_NUMERIC);
+    $movimientos = [];
+
+    // CALCULAR LA DIFERENCIA DE EXISTENCIAS
+
+    foreach ($ids as $productoId) {
+        $previo = $previos[$productoId] ?? null;
+        $nuevo = $productos[$productoId] ?? null;
+
+        $producto = $this->productoAlmacen($corp,(int)$productoId);
+        $unidad = trim((string)$producto["unit"]);
+
+        if (($previo && $previo["unidad"] !== $unidad) ||
+            ($nuevo && $nuevo["unidad"] !== $unidad)) {
+            throw new InvalidArgumentException(
+                "Cambió la unidad de ".$producto["name"]."."
+            );
+        }
+
+        $diferencia = $this->calcularDecimalAlmacen(
+            $previo["cantidad"] ?? $cero,
+            $nuevo["cantidad"] ?? $cero,
+            true
+        );
+
+        if ($diferencia === $cero) continue;
+
+        $stock = $this->decimalAlmacen(
+            $this->stockAlmacen($corp,(int)$productoId,$almacenId)
+        );
+
+        $stockNuevo = $this->calcularDecimalAlmacen(
+            $stock,$diferencia
+        );
+
+        if (substr($diferencia,0,1) === "-" &&
+            substr($stockNuevo,0,1) === "-") {
+            throw new InvalidArgumentException(
+                "Stock insuficiente de ".$producto["name"].
+                ". Disponible: ".$stock." ".$unidad."."
+            );
+        }
+
+        $movimientos[] = [
+            "producto_id"=>(int)$productoId,
+            "tipo"=>$anterior === null ? 3 : 4,
+            "cantidad"=>$diferencia,
+            "unidad"=>$unidad,
+            "solicitud_id"=>bin2hex(random_bytes(16))
+        ];
+    }
+
+    return [
+        "version"=>1,
+        "almacen_id"=>$almacenId,
+        "usuario_id"=>$this->usuarioOperador,
+        "edicion"=>$anterior !== null,
+        "productos"=>$productos,
+        "movimientos"=>$movimientos
+    ];
+}
+
+private function verificarInventarioVenta(
+    string $corp, int $idVenta, array $plan
+): void {
+    $productos = $plan["productos"];
+    $almacenId = (int)$plan["almacen_id"];
+
+    $movimientos = $this->filasCosteo(
+        "SELECT almacen_id,producto_id,unidad,SUM(cantidad) AS neto
+         FROM almacen_movimientos
+         WHERE corp_id=? AND operacion_tipo=? AND operacion_id=?
+         GROUP BY almacen_id,producto_id,unidad
+         HAVING SUM(cantidad)<>0",
+        [$corp,self::OPERACION_INVENTARIO_VENTA,$idVenta]
+    );
+
+    $verificados = [];
+
+    foreach ($movimientos as $m) {
+        $productoId = (int)$m["producto_id"];
+        $producto = $productos[$productoId] ?? null;
+
+        if (!$producto || isset($verificados[$productoId]) ||
+            (int)$m["almacen_id"] !== $almacenId ||
+            $m["unidad"] !== $producto["unidad"] ||
+            $this->decimalAlmacen($m["neto"]) !==
+                "-".$this->decimalAlmacen($producto["cantidad"])) {
+            throw new RuntimeException(
+                "El historial de inventario no coincide con la venta ".$idVenta."."
+            );
+        }
+
+        $verificados[$productoId] = true;
+    }
+
+    if (count($verificados) !== count($productos)) {
+        throw new RuntimeException(
+            "Faltan movimientos de inventario de la venta ".$idVenta."."
+        );
+    }
+}
+
+private function guardarPlanInventarioVenta(
+    string $corp, int $idVenta, array $plan
+): void {
+    $json = json_encode(
+        $plan,JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+    );
+
+    $stmt = $this->ejecutarSqlVenta(
+        "UPDATE sales SET inventario_estado=1,inventario_plan=?
+         WHERE corp_id=? AND id=?",
+        "ssi",[$json,$corp,$idVenta]
+    );
+
+    $afectados = $stmt->affected_rows;
+    $stmt->close();
+
+    if ($afectados !== 1) {
+        throw new RuntimeException("No fue posible guardar el plan de inventario.");
+    }
+}
+
+private function recuperarInventarioVentas(string $corp): bool {
+    try {
+    $ventas = $this->filasCosteo(
+        "SELECT id,ticket_barcode,inventario_plan
+         FROM sales
+         WHERE corp_id=? AND inventario_estado=1
+         ORDER BY id ASC",
+        [$corp]
+    );
+
+    foreach ($ventas as $venta) {
+        $idVenta = (int)$venta["id"];
+        $plan = json_decode($venta["inventario_plan"] ?? "",true);
+
+        if (!is_array($plan) ||
+            ($plan["version"] ?? 0) !== 1 ||
+            !isset($plan["almacen_id"],$plan["productos"],
+                   $plan["movimientos"],$plan["usuario_id"],$plan["edicion"]) ||
+            !is_array($plan["productos"]) ||
+            !is_array($plan["movimientos"])) {
+            throw new RuntimeException(
+                "Plan de inventario inválido en la venta ".$idVenta."."
+            );
+        }
+
+        $almacenId = (int)$plan["almacen_id"];
+        $observaciones = ($plan["edicion"] ? "Edición de venta " : "Venta ").
+            $venta["ticket_barcode"];
+
+        foreach ($plan["movimientos"] as $m) {
+            $this->registrarMovimientoAlmacen(
+                $corp,
+                $almacenId,
+                (int)$m["producto_id"],
+                (int)$m["tipo"],
+                self::OPERACION_INVENTARIO_VENTA,
+                $idVenta,
+                null,
+                $m["cantidad"],
+                $m["unidad"],
+                $m["solicitud_id"],
+                (int)$plan["usuario_id"],
+                $observaciones
+            );
+        }
+
+        $this->verificarInventarioVenta($corp,$idVenta,$plan);
+
+        $stmt = $this->ejecutarSqlVenta(
+            "UPDATE sales SET inventario_estado=2
+             WHERE corp_id=? AND id=? AND inventario_estado=1",
+            "si",[$corp,$idVenta]
+        );
+
+        $afectados = $stmt->affected_rows;
+        $stmt->close();
+
+        if ($afectados !== 1) {
+            throw new RuntimeException(
+                "No fue posible confirmar el inventario de la venta ".$idVenta."."
+            );
+        }
+    }
+
+    return true;
+
+    } catch (Throwable $e) {
+        error_log("Inventario pendiente: ".$e->getMessage());
+        return false;
+    }
 }
 
 public function getAlmacenes(array $data = []): array {
