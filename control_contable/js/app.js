@@ -299,6 +299,14 @@ $(document).on("click", ".js-editar-venta", function() {
     }
 });
 
+$(document).on("click", ".js-cancelar-venta", function() {
+    const id = Number($(this).attr("data-id"));
+
+    if (window.CSM_ES_ADMIN && Number.isSafeInteger(id) && id > 0) {
+        cancelarVenta(id);
+    }
+});
+
 $(document).on("click", ".js-ticket-venta", function() {
     const id = Number($(this).attr("data-id"));
 
@@ -647,6 +655,133 @@ function abrirEdicionVenta(id) {
     }).always(function() {
         state.cargandoEdicionVenta = false;
     });
+}
+
+async function cancelarVenta(id) {
+    if (!window.CSM_ES_ADMIN || state.cancelandoVenta ||
+        state.guardandoVentaNota || state.guardandoVentaRapida) return;
+
+    state.cancelandoVenta = true;
+
+    try {
+        Swal.fire({
+            title: "Consultando venta",
+            text: "Verificando inventario y operaciones contables...",
+            allowOutsideClick: false,
+            allowEscapeKey: false,
+            showConfirmButton: false,
+            didOpen: function() { Swal.showLoading(); }
+        });
+
+        const consulta = await $.ajax({
+            url: "php/index.php",
+            type: "POST",
+            dataType: "json",
+            data: {action:"getVentaEdicion",id:id,modo:"CANCELACION"}
+        });
+
+        if (consulta.status !== "ok" || !consulta.results) {
+            throw new Error(consulta.answer || "No se puede cancelar la venta.");
+        }
+
+        const venta = consulta.results;
+        const credito = venta.forma_pago === "CREDITO";
+        const transferencia = venta.forma_pago === "TRANSFERENCIA";
+
+        let mensaje = "Venta "+venta.folio+" por "+monedaMXN(venta.total)+". ";
+
+        mensaje += Number(venta.inventario_estado) === 2
+            ? "Se reincorporará al almacén la mercancía descontada. "
+            : "Esta venta es anterior a la integración de inventario; no se modificará el stock. ";
+
+        mensaje += credito
+            ? "Se cancelará su cuenta por cobrar. "
+            : "Se registrará la devolución total del dinero. ";
+
+        mensaje += "Confirma que la mercancía descontada está nuevamente disponible cuando corresponda.";
+
+        if (!credito) {
+            mensaje += " Confirma también que el dinero fue devuelto realmente.";
+        }
+
+        const opciones = {
+            icon: "warning",
+            title: "¿Cancelar esta venta?",
+            text: mensaje,
+            showCancelButton: true,
+            confirmButtonText: "Sí, cancelar venta",
+            cancelButtonText: "Conservar venta",
+            confirmButtonColor: "#b12631",
+            reverseButtons: true
+        };
+
+        if (transferencia) {
+            opciones.input = "text";
+            opciones.inputLabel = "Referencia del reembolso bancario";
+            opciones.inputAttributes = {maxlength:64};
+            opciones.inputValidator = function(valor) {
+                if (!valor.trim()) return "Captura la referencia del reembolso.";
+            };
+        }
+
+        const confirmacion = await Swal.fire(opciones);
+
+        if (!confirmacion.isConfirmed) return;
+
+        Swal.fire({
+            title: "Cancelando venta",
+            text: "Actualizando inventario y movimientos contables...",
+            allowOutsideClick: false,
+            allowEscapeKey: false,
+            showConfirmButton: false,
+            didOpen: function() { Swal.showLoading(); }
+        });
+
+        const r = await $.ajax({
+            url: "php/index.php",
+            type: "POST",
+            dataType: "json",
+            data: {
+                action:"cancelarVenta",
+                id:id,
+                version:venta.version,
+                confirmar_mercancia:1,
+                confirmar_reembolso:credito ? 0 : 1,
+                referencia_reembolso:transferencia
+                    ? String(confirmacion.value || "").trim() : ""
+            }
+        });
+
+        if (r.status !== "ok") {
+            throw new Error(r.answer || "No fue posible cancelar la venta.");
+        }
+
+        if (state.moduloActual === "ventas" &&
+            state.submoduloActual === "listado") {
+            consultarListadoVentas(1);
+        }
+
+        const pendiente = Boolean(r.results?.inventario_pendiente);
+
+        Swal.fire({
+            icon: pendiente ? "warning" : "success",
+            title: "Venta cancelada",
+            text: r.answer,
+            confirmButtonColor: "#086b47"
+        });
+
+    } catch (error) {
+        Swal.fire({
+            icon: error.responseJSON?.status === "warning" ? "warning" : "error",
+            title: "Revisa la cancelación",
+            text: error.responseJSON?.answer || error.message ||
+                "Consulta el historial antes de reintentar. No repitas una devolución de dinero.",
+            confirmButtonColor: "#086b47"
+        });
+
+    } finally {
+        state.cancelandoVenta = false;
+    }
 }
 
 function salirEdicionVenta() {
@@ -6032,7 +6167,9 @@ function consultarListadoVentas(pagina) {
 
         
 datos.ventas.forEach(function(v) {
-    const esNota = v.sale_kind === "NOTA", pendiente = Number(v.pending_amount) > 0;
+    const esNota = v.sale_kind === "NOTA";
+    const cancelada = Number(v.cancelado) === 1;
+    const pendiente = !cancelada && Number(v.pending_amount) > 0;
     const folio = (esNota ? v.note_folio : v.ticket_barcode) || ("#" + v.id);
     const items = Array.isArray(v.items) ? v.items : [];
     const $tr = $('<tr class="ventas-fila"></tr>');
@@ -6043,8 +6180,10 @@ datos.ventas.forEach(function(v) {
         $('<i class="bi bi-arrow-right"></i>')
     ));
     $acciones.append($('<span class="ventas-estado"></span>')
-        .addClass(pendiente ? "pendiente" : "pagada")
-        .text(pendiente ? "PENDIENTE" : "PAGADA"));
+    .addClass(cancelada
+        ? "bg-danger-subtle text-danger border"
+        : pendiente ? "pendiente" : "pagada")
+    .text(cancelada ? "CANCELADA" : pendiente ? "PENDIENTE" : "PAGADA"));
 
 
     if (v.fecha_edicion) {
@@ -6067,6 +6206,8 @@ if (Number(v.inventario_estado) === 1) {
         })
     );
 }
+
+if (!cancelada) {
     
 const $menu = $('<ul class="dropdown-menu shadow-sm"></ul>');
 
@@ -6156,31 +6297,43 @@ const inventarioEditable =
 
 const sinFirma = Number(v.tiene_firma) === 0;
 
-if (window.CSM_ES_ADMIN && tipoEditable && inventarioEditable && sinFirma && (creditoEditable || contadoEditable)) {
+if (window.CSM_ES_ADMIN && tipoEditable && inventarioEditable &&
+    sinFirma && (creditoEditable || contadoEditable)) {
+
     $menu.append('<li><hr class="dropdown-divider"></li>');
 
     $menu.append(
         $("<li>").append(
             $('<button type="button" class="dropdown-item js-editar-venta"></button>')
-                .attr("data-id", v.id)
+                .attr("data-id",v.id)
                 .append(
                     '<i class="bi bi-pencil-square me-2 text-success"></i>',
                     document.createTextNode("Editar venta")
+                )
+        ),
+        $("<li>").append(
+            $('<button type="button" class="dropdown-item text-danger js-cancelar-venta"></button>')
+                .attr("data-id",v.id)
+                .append(
+                    '<i class="bi bi-x-circle me-2"></i>',
+                    document.createTextNode("Cancelar venta")
                 )
         )
     );
 }
 
-
     $acciones.append($('<div class="dropdown"></div>').append(
-        $('<button class="ventas-accion-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Acciones</button>'),
-        $menu
-    ));
+    $('<button class="ventas-accion-btn dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">Acciones</button>'),
+    $menu
+));
+}
 
-    const $descripcion = $('<div class="ventas-descripcion"></div>');
+const $descripcion = $('<div class="ventas-descripcion"></div>');
     $descripcion.append($('<div class="ventas-meta"></div>').append(
         $('<span class="ventas-fecha"></span>').text(v.created_at || "Sin fecha"),
-        $('<strong class="ventas-total"></strong>').text(monedaMXN(v.total_amount))
+        $('<strong class="ventas-total"></strong>')
+    .toggleClass("text-decoration-line-through text-secondary",cancelada)
+    .text(monedaMXN(v.total_amount))
     ));
 
     if (items.length) {
@@ -6229,8 +6382,11 @@ $("<td>").text(
     const $pago = $('<div class="ventas-pago"></div>');
     $pago.append($('<span class="ventas-metodo"></span>').text(v.payment_method || "No especificado"));
     $pago.append($('<span class="ventas-pendiente"></span>')
-        .addClass(pendiente ? "con-saldo" : "sin-saldo")
-        .text(pendiente ? "Pendiente: " + monedaMXN(v.pending_amount) : "Sin saldo pendiente"));
+    .addClass(cancelada ? "bg-light text-secondary"
+        : pendiente ? "con-saldo" : "sin-saldo")
+    .text(cancelada ? "Sin adeudo por cancelación"
+        : pendiente ? "Pendiente: "+monedaMXN(v.pending_amount)
+        : "Sin saldo pendiente"));
 
     $tr.append($('<td class="ventas-celda-acciones"></td>').append($acciones));
     $tr.append($('<td class="ventas-celda-descripcion"></td>').append($descripcion));

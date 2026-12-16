@@ -44,9 +44,9 @@ public function getResumenInicial($data = []) {
     } else {
         try {
             $consultasPeriodo = [
-                "ventas" => "SELECT COUNT(*) cantidad, COALESCE(SUM(total_amount),0) importe FROM sales WHERE created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)",
+                "ventas" => "SELECT COUNT(*) cantidad, COALESCE(SUM(total_amount),0) importe FROM sales WHERE eliminado=0 AND cancelado=0 AND created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)",
                 "salidas" => "SELECT COUNT(*) cantidad, COALESCE(SUM(amount),0) importe FROM account_moves WHERE type = 'SALIDA' AND status = 'PAGADO' AND `date` >= ? AND `date` < DATE_ADD(?, INTERVAL 1 DAY)",
-                "ultimas_ventas" => "SELECT id, client_name, payment_method, total_amount, created_at FROM sales WHERE created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY) ORDER BY created_at DESC, id DESC LIMIT 8",
+                "ultimas_ventas" => "SELECT id,client_name,payment_method,total_amount,created_at FROM sales WHERE eliminado=0 AND cancelado=0 AND created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY) ORDER BY created_at DESC,id DESC LIMIT 8",
                 "movimientos" => "SELECT id, `date`, type, origin, user_reference_name, amount, status FROM account_moves WHERE `date` >= ? AND `date` < DATE_ADD(?, INTERVAL 1 DAY) ORDER BY `date` DESC, id DESC LIMIT 8"
             ];
 
@@ -905,6 +905,7 @@ public function getVentas($data = []) {
             }
 
             $where = " WHERE s.corp_id = ?
+            AND s.eliminado = 0
             AND s.sale_kind IN ('NOTA','RAPIDA')";
 
             $tipos = "s";
@@ -961,7 +962,7 @@ public function getVentas($data = []) {
                 s.ticket_barcode, s.cliente_id,
                 s.client_name, s.seller_name,
                 s.created_at, s.fecha_edicion, s.payment_method, s.total_amount,
-                s.initial_paid, s.pending_amount, s.inventario_estado,
+                s.initial_paid, s.pending_amount, s.inventario_estado, s.cancelado,
                 CASE WHEN s.inventario_plan IS NULL THEN 0 ELSE 1 END AS tiene_plan_inventario,
                 CASE WHEN s.document_signature_png IS NULL
                           OR OCTET_LENGTH(s.document_signature_png) = 0
@@ -1030,7 +1031,7 @@ public function getVentas($data = []) {
     return $json;
 }
 
-private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = false): array {
+private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = false, bool $cancelacion = false): array {
     $lock = $bloquear ? " FOR UPDATE" : "";
 
     $existe = $this->filaCosteo(
@@ -1051,8 +1052,12 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         [$corp, $id]
     );
 
-    if (!$venta || (int)($venta["eliminado"] ?? 0) === 1) {
-        throw new InvalidArgumentException("La venta no está disponible.", 404);
+    if (!$venta || (int)$venta["eliminado"] === 1) {
+        throw new InvalidArgumentException("La venta no está disponible.",404);
+    }
+
+    if ((int)$venta["cancelado"] === 1) {
+         throw new InvalidArgumentException("La venta ya está cancelada.",409);
     }
 
     $estado = (int)$venta["inventario_estado"];
@@ -1163,6 +1168,16 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
             throw new InvalidArgumentException("La caja original no tiene un turno abierto.", 409);
         }
 
+        if ($cancelacion) {
+            $saldoCaja = $this->centavosVenta($caja["current_balance"]);
+
+            if ($saldoCaja === null || $saldoCaja < $total) {
+                throw new InvalidArgumentException(
+                    "No hay efectivo suficiente en la caja original.",409
+                );
+            }
+        }
+
         $flujos = $this->filasCosteo(
             "SELECT * FROM cash_flows
              WHERE cash_register_id=? AND reference=? ORDER BY id".$lock,
@@ -1229,12 +1244,14 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
 
     $validaciones = [
         [
-            "SELECT id FROM vales_material WHERE corp_id=? AND venta_id=? LIMIT 1",
-            [$corp, $id],
+            "SELECT id FROM vales_material WHERE corp_id=? AND venta_id=?".
+            ($cancelacion ? " AND estado<>'ANULADO'" : "")." LIMIT 1",
+            [$corp,$id],
             "La venta tiene vales de material asociados."
         ],
         [
-            "SELECT id FROM refund_requests WHERE sale_id=? LIMIT 1",
+            "SELECT id FROM refund_requests WHERE sale_id=?".
+            ($cancelacion ? " AND status<>'RECHAZADO'" : "")." LIMIT 1",
             [$id],
             "La venta tiene solicitudes de devolución."
         ],
@@ -1246,8 +1263,8 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
     ];
 
     foreach ($validaciones as $v) {
-        if ($this->filaCosteo($v[0].$lock, $v[1])) {
-            throw new InvalidArgumentException($v[2], 409);
+        if ($this->filaCosteo($v[0].$lock,$v[1])) {
+            throw new InvalidArgumentException($v[2],409);
         }
     }
 
@@ -1280,7 +1297,8 @@ public function getVentaEdicion(array $data = []): array {
         $corp = $this->corpClientes();
         $id = $this->idCosteo($data, "id");
 
-        $resultado = $this->cargarVentaEdicion($corp, $id);
+        $cancelacion = ($data["modo"] ?? "") === "CANCELACION";
+        $resultado = $this->cargarVentaEdicion($corp,$id,false,$cancelacion);
         $venta = $resultado["venta"];
         $items = [];
 
@@ -1323,6 +1341,7 @@ public function getVentaEdicion(array $data = []): array {
             "results" => [
                 "id" => (int)$venta["id"],
                 "tipo" => $venta["sale_kind"] === "RAPIDA" ? "rapida" : "nota",
+                "inventario_estado" => (int)$venta["inventario_estado"],
                 "version" => $resultado["version"],
                 "folio" => $resultado["folio"],
                 "caja_id" => (int)($venta["cash_register_id"] ?? 0),
@@ -1369,6 +1388,319 @@ public function getVentaEdicion(array $data = []): array {
             "answer" => "No fue posible consultar la venta.",
             "code" => 500
         ];
+    }
+}
+
+public function cancelarVenta(array $data = []): array {
+    $bloqueoAlmacen = null;
+    $bloqueoVales = null;
+    $transaccion = false;
+
+    try {
+        if (!$this->conn) {
+            throw new RuntimeException("No existe conexión con MySQL.");
+        }
+
+        $this->exigirAdminClientes();
+
+        $corp = $this->corpClientes();
+        $id = $this->idCosteo($data,"id");
+
+        $bloqueoAlmacen = $this->bloquearAlmacen(true);
+        $bloqueoVales = $this->valeBloquear($corp);
+
+        // VALIDAR EXISTENCIA Y CANCELACIÓN PREVIA
+
+        $registrada = $this->filaCosteo(
+            "SELECT id,ticket_barcode,eliminado,cancelado,inventario_estado
+             FROM sales WHERE corp_id=? AND id=? LIMIT 1",
+            [$corp,$id]
+        );
+
+        if (!$registrada || (int)$registrada["eliminado"] === 1) {
+            throw new InvalidArgumentException("La venta no está disponible.",404);
+        }
+
+        if ((int)$registrada["cancelado"] === 1) {
+            $pendiente = (int)$registrada["inventario_estado"] === 1 &&
+                !$this->recuperarInventarioVentas($corp);
+
+            return [
+                "status"=>"ok",
+                "answer"=>$pendiente
+                    ? "La venta ya está cancelada; su inventario sigue pendiente."
+                    : "La venta ya estaba cancelada.",
+                "results"=>[
+                    "id"=>$id,
+                    "folio"=>$registrada["ticket_barcode"],
+                    "cancelada"=>true,
+                    "duplicada"=>true,
+                    "inventario_pendiente"=>$pendiente
+                ],
+                "code"=>200
+            ];
+        }
+
+        if (!$this->recuperarInventarioVentas($corp)) {
+            throw new InvalidArgumentException(
+                "Existen movimientos de inventario pendientes de recuperar.",409
+            );
+        }
+
+        // VALIDAR CONFIRMACIÓN
+
+        $version = $this->textoVenta($data,"version",64);
+
+        if (!preg_match('/^[a-f0-9]{64}$/D',$version)) {
+            throw new InvalidArgumentException(
+                "Consulta nuevamente la venta antes de cancelarla."
+            );
+        }
+
+        if ((string)($data["confirmar_mercancia"] ?? "") !== "1") {
+            throw new InvalidArgumentException(
+                "Confirma la devolución de la mercancía cuando corresponda."
+            );
+        }
+
+        if (!$this->conn->begin_transaction()) {
+            throw new RuntimeException("No fue posible iniciar la cancelación.");
+        }
+
+        $transaccion = true;
+        $original = $this->cargarVentaEdicion($corp,$id,true,true);
+        $venta = $original["venta"];
+        $cuenta = $original["cuenta"];
+        $folio = $original["folio"];
+
+        if (!hash_equals($original["version"],$version)) {
+            throw new InvalidArgumentException(
+                "La venta cambió. Consulta nuevamente su información.",409
+            );
+        }
+
+        $forma = strtoupper($venta["payment_method"]);
+        $credito = $forma === "CREDITO";
+        $efectivo = $forma === "EFECTIVO";
+        $total = $venta["total_amount"];
+        $centavos = $this->centavosVenta($total);
+        $fecha = date("Y-m-d H:i:s");
+        $planInventario = null;
+
+        // PREPARAR DEVOLUCIÓN DE INVENTARIO
+
+        if ((int)$venta["inventario_estado"] === 2) {
+            $planAnterior = json_decode($venta["inventario_plan"],true);
+
+            $planInventario = $this->prepararInventarioVenta(
+                $corp,[],$planAnterior
+            );
+
+            $planInventario["cancelacion"] = true;
+
+            foreach ($planInventario["movimientos"] as &$movimiento) {
+                $movimiento["tipo"] = 7;
+            }
+            unset($movimiento);
+        }
+
+        // CANCELAR CRÉDITO O REGISTRAR DEVOLUCIÓN DEL DINERO
+
+        if ($credito) {
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE receivables SET status='CANCELADO',updated_at=NOW()
+                 WHERE id=? AND sale_id=?
+                 AND status='PENDIENTE' AND paid_amount=0",
+                "ii",[$cuenta["id"],$id]
+            );
+
+            $afectados = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($afectados !== 1) {
+                throw new RuntimeException("No fue posible cancelar el crédito.");
+            }
+
+        } else {
+            if ((string)($data["confirmar_reembolso"] ?? "") !== "1") {
+                throw new InvalidArgumentException(
+                    "Confirma que el dinero fue devuelto al cliente."
+                );
+            }
+
+            $codigo = "CV-".$id;
+            $origen = $efectivo ? "CAJA" : "BANCO";
+            $cajaId = $efectivo ? (int)$venta["cash_register_id"] : null;
+            $referencia = $efectivo
+                ? $codigo
+                : $this->textoVenta($data,"referencia_reembolso",64);
+
+            if ($referencia === "") {
+                throw new InvalidArgumentException(
+                    "Captura la referencia de la devolución bancaria."
+                );
+            }
+
+            if ($efectivo) {
+                $saldoCaja = $this->centavosVenta(
+                    $original["caja"]["current_balance"]
+                );
+
+                if ($saldoCaja === null || $saldoCaja < $centavos) {
+                    throw new InvalidArgumentException(
+                        "No hay efectivo suficiente en la caja original.",409
+                    );
+                }
+            }
+
+            $descripcion = "Cancelación de venta ".$folio;
+
+            // REGISTRAR REEMBOLSO
+
+            $this->ejecutarSqlVenta(
+                "INSERT INTO refunds
+                 (sale_id,code,amount,cash_register_id,origin,
+                  bank_reference,note,created_at)
+                 VALUES (?,?,?,?,?,?,?,?)",
+                "ississss",[
+                    $id,$codigo,$total,$cajaId,$origen,
+                    $efectivo ? null : $referencia,$descripcion,$fecha
+                ]
+            )->close();
+
+            // REGISTRAR CONTRAMOVIMIENTO CONTABLE
+
+            $this->ejecutarSqlVenta(
+                "INSERT INTO account_moves
+                 (`date`,`type`,`origin`,cash_register_id,
+                  user_reference_name,reference,amount,user_id,
+                  link_type,link_id,ticket_number,status,
+                  note,notes,created_at,updated_at)
+                 VALUES (?,'SALIDA',?,?,?,?,?,?,'VENTA',?,?,
+                         'PAGADO',?,?,?,?)",
+                "ssisssiisssss",[
+                    $fecha,$origen,$cajaId,$venta["client_name"],
+                    $referencia,$total,$this->usuarioOperador,
+                    $id,$codigo,$descripcion,
+                    "Devolución total del cobro original.",
+                    $fecha,$fecha
+                ]
+            )->close();
+
+            // DEVOLVER EFECTIVO
+
+            if ($efectivo) {
+                $this->ejecutarSqlVenta(
+                    "INSERT INTO cash_flows
+                     (cash_register_id,user_id,amount,`type`,
+                      description,reference,created_at)
+                     VALUES (?,?,?,'OUT',?,?,?)",
+                    "iissss",[
+                        $cajaId,$this->usuarioOperador,$total,
+                        $descripcion,$codigo,$fecha
+                    ]
+                )->close();
+
+                $stmt = $this->ejecutarSqlVenta(
+                    "UPDATE cash_registers
+                     SET current_balance=current_balance-?,updated_at=?
+                     WHERE id=? AND kind='CASH' AND is_active=1
+                     AND current_balance>=?",
+                    "ssis",[$total,$fecha,$cajaId,$total]
+                );
+
+                $afectados = $stmt->affected_rows;
+                $stmt->close();
+
+                if ($afectados !== 1) {
+                    throw new RuntimeException(
+                        "No fue posible actualizar el saldo de caja."
+                    );
+                }
+            }
+        }
+
+        // CANCELAR LA VENTA SIN ELIMINAR SU HISTORIAL
+
+        $stmt = $this->ejecutarSqlVenta(
+            "UPDATE sales SET cancelado=1,pending_amount=0,
+                    updated_at=NOW()
+             WHERE corp_id=? AND id=? AND eliminado=0 AND cancelado=0",
+            "si",[$corp,$id]
+        );
+
+        $afectados = $stmt->affected_rows;
+        $stmt->close();
+
+        if ($afectados !== 1) {
+            throw new RuntimeException("No fue posible cancelar la venta.");
+        }
+
+        // CONSERVAR EL PLAN PARA RECUPERACIÓN EN MYISAM
+
+        if ($planInventario !== null) {
+            $this->guardarPlanInventarioVenta($corp,$id,$planInventario);
+        }
+
+        if (!$this->conn->commit()) {
+            throw new RuntimeException("No fue posible confirmar la cancelación.");
+        }
+
+        $transaccion = false;
+
+        // APLICAR DEVOLUCIÓN DE INVENTARIO
+
+        $pendiente = $planInventario !== null &&
+            !$this->recuperarInventarioVentas($corp);
+
+        return [
+            "status"=>"ok",
+            "answer"=>$pendiente
+                ? "Venta cancelada; devolución de inventario pendiente."
+                : "Venta cancelada correctamente.",
+            "results"=>[
+                "id"=>$id,
+                "folio"=>$folio,
+                "total"=>$total,
+                "forma_pago"=>$forma,
+                "cancelada"=>true,
+                "credito_cancelado"=>$credito,
+                "importe_devuelto"=>$credito ? "0.00" : $total,
+                "inventario_pendiente"=>$pendiente,
+                "duplicada"=>false
+            ],
+            "code"=>200
+        ];
+
+    } catch (DomainException $e) {
+        if ($transaccion) $this->conn->rollback();
+
+        return ["status"=>"warning","answer"=>$e->getMessage(),"code"=>403];
+
+    } catch (InvalidArgumentException | UnexpectedValueException $e) {
+        if ($transaccion) $this->conn->rollback();
+
+        return [
+            "status"=>"warning",
+            "answer"=>$e->getMessage(),
+            "code"=>in_array($e->getCode(),[404,409],true)
+                ? $e->getCode() : 400
+        ];
+
+    } catch (Throwable $e) {
+        if ($transaccion) $this->conn->rollback();
+
+        error_log("Cancelar venta: ".$e->getMessage());
+
+        return [
+            "status"=>"error",
+            "answer"=>"No fue posible confirmar la cancelación. Consulta el historial antes de reintentar.",
+            "code"=>500
+        ];
+
+    } finally {
+        $this->valeLiberar($bloqueoVales);
+        $this->valeLiberar($bloqueoAlmacen);
     }
 }
 
@@ -2209,12 +2541,7 @@ $planInventario = null;
 
 // PREPARAR INVENTARIO
 
-if (!$esEdicion || (
-    (string)$ctx["corp"] === "1" &&
-    $idVentaAnterior === 117 &&
-    (int)$originalEdicion["venta"]["inventario_estado"] === 0 &&
-    ($this->filaCosteo("SELECT DATABASE() AS nombre")["nombre"] ?? "") === "inventario"
-)) {
+if (!$esEdicion) {
     $planInventario = $this->prepararInventarioVenta(
         $ctx["corp"],$items
     );
@@ -2785,6 +3112,8 @@ $stmt = $this->conn->prepare(
      WHERE s.id = ?
        AND s.corp_id = ?
        AND s.sale_kind = 'NOTA'
+       AND s.cancelado = 0
+       AND s.eliminado = 0
      LIMIT 1"
 );
 
@@ -4288,8 +4617,10 @@ $camposFechas = $tipo === "COBRAR"
 
             $sql = "SELECT id, `$nombre` AS nombre,
                            $campoCliente
-                           total_amount, paid_amount, pending_amount,
-                           status, due_date, document_reference,
+                            total_amount, paid_amount,
+                            CASE WHEN status='CANCELADO' THEN 0
+                                 ELSE pending_amount END AS pending_amount,
+                            status, due_date, document_reference,
                            description, created_at
                            $camposFechas
                     FROM `$tabla`" . $where . "
@@ -4566,6 +4897,9 @@ WHERE id=? LIMIT 1","i",[(int)$cuenta["sale_id"]]);
 }
 
 
+            if ($cuenta["status"] === "CANCELADO") {
+                $cuenta["pending_amount"] = "0.00";
+            }
             $json["status"]="ok"; $json["answer"]="Detalle consultado correctamente.";
             $json["results"]=["cuenta"=>$cuenta,"historial"=>$historial]; $json["code"]=200;
         } catch (InvalidArgumentException $e) {
@@ -5842,6 +6176,7 @@ public function generarDocumentosNotaVenta($data) {
             "SELECT document_signature_png, document_signer, document_signature_source
              FROM sales
              WHERE id=? AND corp_id=? AND sale_kind='NOTA'
+             AND cancelado=0 AND eliminado=0
              FOR UPDATE",
             "is", [$id, $corp]
         );
@@ -6189,6 +6524,7 @@ public function generarTicketVenta($data) {
                 FROM sales s
                 WHERE s.id=? AND s.corp_id=?
                 AND s.sale_kind IN ('NOTA','RAPIDA')
+                AND s.cancelado=0 AND s.eliminado=0
                 LIMIT 1",
                 "is",
                 [$id,$corp]
@@ -8375,12 +8711,20 @@ private function ventaRegistradaComercial(
 ): ?array {
     $r = $this->filaCosteo(
         "SELECT id,sale_kind,note_folio,ticket_barcode,
-                total_amount,payment_method,solicitud_hash,inventario_estado
+                total_amount,payment_method,solicitud_hash,inventario_estado,cancelado,eliminado
          FROM sales WHERE corp_id=? AND request_token=? LIMIT 1",
         [$this->corpClientes(),$token]
     );
 
     if (!$r) return null;
+
+    if ((int)$r["cancelado"] === 1 || (int)$r["eliminado"] === 1) {
+        return [
+            "status"=>"warning",
+            "answer"=>"La solicitud pertenece a una venta que ya no está vigente.",
+            "code"=>409
+        ];
+    }
 
     if ($r["sale_kind"] !== $tipo || !$r["solicitud_hash"] ||
         !hash_equals($r["solicitud_hash"],$hash)) {
@@ -11031,6 +11375,7 @@ public function getPreparacionValesMaterial(array $data = []): array {
              WHERE corp_id=?
                AND id=?
                AND sale_kind='NOTA'
+               AND cancelado=0 AND eliminado=0
              LIMIT 1",
             'si',
             [$corp, $ventaId]
@@ -11324,6 +11669,7 @@ public function guardarValeMaterial(array $data = []): array {
                AND si.id=?
                AND si.es_flete=0
                AND s.sale_kind='NOTA'
+               AND s.cancelado=0 AND s.eliminado=0
              LIMIT 1",
             'sii',
             [$corp, $ventaId, $itemId]
@@ -16888,7 +17234,8 @@ private function bloquearAlmacen(bool $venta = false): string {
     if ($venta) {
         $tablas = [
             "sales","sale_items","receivables","account_moves",
-            "cash_registers","cash_flows","cash_shifts"
+            "cash_registers","cash_flows","cash_shifts",
+            "account_settlements","refunds","refund_requests"
         ];
         $marcas = implode(",",array_fill(0,count($tablas),"?"));
 
@@ -17513,8 +17860,8 @@ private function recuperarInventarioVentas(string $corp): bool {
         }
 
         $almacenId = (int)$plan["almacen_id"];
-        $observaciones = ($plan["edicion"] ? "Edición de venta " : "Venta ").
-            $venta["ticket_barcode"];
+        $observaciones = !empty($plan["cancelacion"]) ? "Cancelación de venta " : (!empty($plan["edicion"]) ? "Edición de venta " : "Venta ");
+        $observaciones .= $venta["ticket_barcode"];
 
         foreach ($plan["movimientos"] as $m) {
             $this->registrarMovimientoAlmacen(
