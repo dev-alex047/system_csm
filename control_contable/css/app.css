@@ -3342,3 +3342,22 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
         flex-wrap: wrap;
     }
 }
+
+#btnConfiguracion i {
+    display: inline-block;
+    transition: transform .45s ease-in-out;
+}
+
+#btnConfiguracion:hover i {
+    transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #btnConfiguracion i {
+        transition: none;
+    }
+
+    #btnConfiguracion:hover i {
+        transform: none;
+    }
+}
