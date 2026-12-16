@@ -2213,7 +2213,7 @@ if (!$esEdicion || (
     (string)$ctx["corp"] === "1" &&
     $idVentaAnterior === 117 &&
     (int)$originalEdicion["venta"]["inventario_estado"] === 0 &&
-    ($this->filaCosteo("SELECT DATABASE() AS nombre")["nombre"] ?? "") === "inventario_pruebas"
+    ($this->filaCosteo("SELECT DATABASE() AS nombre")["nombre"] ?? "") === "inventario"
 )) {
     $planInventario = $this->prepararInventarioVenta(
         $ctx["corp"],$items
