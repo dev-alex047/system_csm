@@ -143,10 +143,19 @@ $("#btnAbrirCotizador").toggleClass(
 
 window.CSM_NOMBRE_OPERADOR = data.results.nombre || data.results.username || "Usuario";
 
-const rolesMenu = {1:"ADMIN",2:"USER",3:"SALES"};
-const nombreUsuario = data.results.username || data.results.nombre || "Usuario";
-const nombreRol = rolesMenu[data.results.role_id] || ("ROL " + data.results.role_id);
-$("#menuUsuarioActual").text(nombreUsuario + " · " + nombreRol);
+const rolesMenu = {1:"Administrador",2:"Usuario",3:"Ventas"};
+const nombreUsuario = data.results.nombre || data.results.username || "Usuario";
+const nombreRol = rolesMenu[data.results.role_id] || ("Rol " + data.results.role_id);
+
+$("#menuUsuarioActual").text(nombreUsuario);
+$("#menuRolActual").text(nombreRol);
+$("#menuAdministracion").toggleClass("d-none", !window.CSM_ES_ADMIN);
+
+if (!window.CSM_ES_ADMIN) {
+    bootstrap.Collapse.getOrCreateInstance(
+        document.getElementById("menuPerfil"), {toggle:false}
+    ).show();
+}
 
 
         // AÑADIR EL TOKEN A TODAS LAS PETICIONES DEL SISTEMA
@@ -169,6 +178,7 @@ $("#menuUsuarioActual").text(nombreUsuario + " · " + nombreRol);
 
         // INICIALIZAR EL SISTEMA DESPUÉS DE VALIDAR LA SESIÓN
         bindNavigation();
+        bindConfiguracion(); 
         bindVentaNota();
         bindUnidadesVenta();
         bindCajaEgresos();
@@ -334,8 +344,142 @@ $(document).on("click",".js-ticket-bluetooth",function() {
     }
 
 });
+}
 
+// CONFIGURACIÓN GENERAL
 
+function bindConfiguracion() {
+    const menu = document.getElementById("btnConfiguracion");
+    const perfil = document.getElementById("menuPerfil");
+    const modalEmpresa = document.getElementById("modalDatosEmpresa");
+    const modalSucursales = document.getElementById("modalSucursales");
+    const logoOriginal = $("#configLogoPreview").attr("src");
+
+    $(".menu-config-destino").on("click", function() {
+        bootstrap.Dropdown.getOrCreateInstance(menu).hide();
+    });
+
+    $("#tabConfigEmpresa, #tabConfigCatalogos, #tabConfigVentas")
+        .on("show.bs.tab", function() {
+            bootstrap.Collapse.getOrCreateInstance(perfil, {
+                toggle:false
+            }).hide();
+        });
+
+    // DATOS DE LA EMPRESA
+
+    $("#btnDatosEmpresa").on("click", function() {
+        if (!window.CSM_ES_ADMIN) return;
+
+        $("#formDatosEmpresa")[0].reset();
+        $("#configEmpresaNombre").val($("#marcaSistema strong").text().trim());
+        $("#configLogoPreview").attr("src", logoOriginal);
+        $("#configLogoError").addClass("d-none").empty();
+        $("#configEmpresaColor").trigger("input");
+
+        bootstrap.Modal.getOrCreateInstance(modalEmpresa).show(this);
+    });
+
+    // COLOR INSTITUCIONAL
+
+    $("#configEmpresaColor").on("input change", function() {
+        $("#configColorHex").text(this.value.toUpperCase());
+    });
+
+    // VISTA PREVIA DEL LOGOTIPO
+
+    $("#configLogo").on("change", function() {
+        const campo = this;
+        const archivo = campo.files[0];
+        const $error = $("#configLogoError").addClass("d-none").empty();
+
+        $("#configLogoPreview").attr("src", logoOriginal);
+
+        if (!archivo) return;
+
+        if (
+            !["image/png","image/jpeg","image/webp"].includes(archivo.type) ||
+            archivo.size > 2 * 1024 * 1024
+        ) {
+            campo.value = "";
+            $error.text(
+                "Selecciona una imagen PNG, JPG o WebP de hasta 2 MB."
+            ).removeClass("d-none");
+            return;
+        }
+
+        const lector = new FileReader();
+
+        lector.onload = function() {
+            if (campo.files[0] === archivo) {
+                $("#configLogoPreview").attr("src", lector.result);
+            }
+        };
+
+        lector.onerror = function() {
+            if (campo.files[0] !== archivo) return;
+
+            campo.value = "";
+            $error.text("No se pudo leer la imagen.").removeClass("d-none");
+        };
+
+        lector.readAsDataURL(archivo);
+    });
+
+    // LISTADO DE SUCURSALES
+
+    $("#btnSucursales").on("click", function() {
+        if (!window.CSM_ES_ADMIN) return;
+
+        $("#formNuevaSucursal")[0].reset();
+        $("#formNuevaSucursal").addClass("d-none");
+        $("#configSucursalListado").removeClass("d-none");
+
+        bootstrap.Modal.getOrCreateInstance(modalSucursales).show(this);
+    });
+
+    // NUEVA SUCURSAL
+
+    $("#btnNuevaSucursal").on("click", function() {
+        if (!window.CSM_ES_ADMIN) return;
+
+        $("#formNuevaSucursal")[0].reset();
+        $("#configSucursalListado").addClass("d-none");
+        $("#formNuevaSucursal").removeClass("d-none");
+        $("#configSucursalNombre").trigger("focus");
+    });
+
+    // REGRESAR AL LISTADO
+
+    $("#btnVolverSucursales, #btnCancelarNuevaSucursal").on("click", function() {
+        $("#formNuevaSucursal")[0].reset();
+        $("#formNuevaSucursal").addClass("d-none");
+        $("#configSucursalListado").removeClass("d-none");
+        $("#btnNuevaSucursal").trigger("focus");
+    });
+
+    // EVITAR ENVÍOS HASTA CONECTAR EL BACKEND
+
+    $("#formDatosEmpresa, #formNuevaSucursal").on("submit", function(e) {
+        e.preventDefault();
+    });
+
+    // LIMPIAR FORMULARIOS AL CERRAR
+
+    $(modalEmpresa).on("hidden.bs.modal", function() {
+        $("#formDatosEmpresa")[0].reset();
+        $("#configLogoPreview").attr("src", logoOriginal);
+        $("#configLogoError").addClass("d-none").empty();
+        $("#configEmpresaColor").trigger("input");
+        $("#btnConfiguracion").trigger("focus");
+    });
+
+    $(modalSucursales).on("hidden.bs.modal", function() {
+        $("#formNuevaSucursal")[0].reset();
+        $("#formNuevaSucursal").addClass("d-none");
+        $("#configSucursalListado").removeClass("d-none");
+        $("#btnConfiguracion").trigger("focus");
+    });
 }
 
 // NAVEGACIÓN
@@ -685,46 +829,202 @@ async function cancelarVenta(id) {
         }
 
         const venta = consulta.results;
-        const credito = venta.forma_pago === "CREDITO";
-        const transferencia = venta.forma_pago === "TRANSFERENCIA";
 
-        let mensaje = "Venta "+venta.folio+" por "+monedaMXN(venta.total)+". ";
-
-        mensaje += Number(venta.inventario_estado) === 2
-            ? "Se reincorporará al almacén la mercancía descontada. "
-            : "Esta venta es anterior a la integración de inventario; no se modificará el stock. ";
-
-        mensaje += credito
-            ? "Se cancelará su cuenta por cobrar. "
-            : "Se registrará la devolución total del dinero. ";
-
-        mensaje += "Confirma que la mercancía descontada está nuevamente disponible cuando corresponda.";
-
-        if (!credito) {
-            mensaje += " Confirma también que el dinero fue devuelto realmente.";
+        if (typeof venta.importe_reembolso !== "string" || !/^\d{1,8}\.\d{2}$/.test(venta.importe_reembolso)
+        ) {
+            throw new Error("No fue posible verificar el importe del reembolso.");
         }
 
-        const opciones = {
-            icon: "warning",
-            title: "¿Cancelar esta venta?",
-            text: mensaje,
-            showCancelButton: true,
-            confirmButtonText: "Sí, cancelar venta",
-            cancelButtonText: "Conservar venta",
-            confirmButtonColor: "#b12631",
-            reverseButtons: true
-        };
+        const totalReembolso = Math.round(Number(venta.importe_reembolso)*100);
 
-        if (transferencia) {
-            opciones.input = "text";
-            opciones.inputLabel = "Referencia del reembolso bancario";
-            opciones.inputAttributes = {maxlength:64};
-            opciones.inputValidator = function(valor) {
-                if (!valor.trim()) return "Captura la referencia del reembolso.";
+        if (!Number.isSafeInteger(totalReembolso) || totalReembolso < 0 ||
+            totalReembolso > Math.round(Number(venta.total)*100)) {
+            throw new Error("El importe del reembolso no es válido.");
+        }
+
+        let cajas = [];
+
+        if (totalReembolso > 0) {
+            const respuestaCajas = await $.ajax({
+                url:"php/index.php",
+                type:"POST",
+                dataType:"json",
+                data:{action:"getCajasVenta"}
+            });
+
+            if (respuestaCajas.status !== "ok") {
+                throw new Error("No fue posible consultar las cajas abiertas.");
+            }
+
+            cajas = respuestaCajas.results || [];
+        }
+
+        const $contenido = $('<div class="text-start small"></div>');
+
+        $contenido.append(
+            $('<div class="fw-bold text-center fs-5 mb-3"></div>').text(venta.folio),
+            $('<p class="mb-2"></p>').text("Importe original: "+monedaMXN(venta.total)),
+            $('<p class="mb-2"></p>').text("Adeudo a cancelar: "+monedaMXN(venta.saldo)),
+            $('<p class="mb-3"></p>').text(
+                Number(venta.inventario_estado) === 2
+                    ? "Se reincorporará al almacén la mercancía descontada."
+                    : "Esta venta no tiene inventario integrado."
+            )
+        );
+
+        const $efectivo = $('<input type="number" class="form-control" min="0" step="0.01">');
+        const $caja = $('<select class="form-select"></select>');
+        const $referencia = $('<input type="text" class="form-control" maxlength="64">');
+        const $confirmarMercancia = $('<input type="checkbox" class="form-check-input me-2">');
+        const $confirmarReembolso = $('<input type="checkbox" class="form-check-input me-2">');
+
+        const $grupoCaja = $('<div class="mb-3"></div>');
+        const $grupoBanco = $('<div class="mb-3"></div>');
+        const $transferencia = $('<strong class="d-block mb-2"></strong>');
+
+        if (totalReembolso > 0) {
+            $contenido.append(
+                $('<div class="border rounded-3 bg-light p-3 mb-3"></div>').append(
+                    $('<span class="d-block text-secondary"></span>').text("Total a reembolsar"),
+                    $('<strong class="fs-4"></strong>').text(monedaMXN(totalReembolso/100))
+                )
+            );
+
+            const cajaOriginal = cajas.find(function(c) {
+                return Number(c.id) === Number(venta.caja_id) &&
+                    Math.round(Number(c.current_balance)*100) >= totalReembolso;
+            });
+
+            $efectivo.attr("max",(totalReembolso/100).toFixed(2))
+                .val(cajaOriginal ? (totalReembolso/100).toFixed(2) : "0.00");
+
+            $caja.append($("<option>").val("").text("Selecciona una caja"));
+
+            cajas.forEach(function(c) {
+                $caja.append(
+                    $("<option>").val(c.id).text(
+                        c.name+" · Disponible: "+monedaMXN(c.current_balance)
+                    )
+                );
+            });
+
+            if (cajaOriginal) $caja.val(String(cajaOriginal.id));
+
+            $grupoCaja.append(
+                $('<label class="form-label fw-semibold"></label>').text("Caja de devolución"),
+                $caja
+            );
+
+            $grupoBanco.append(
+                $('<label class="form-label fw-semibold"></label>').text("Devolución por transferencia"),
+                $transferencia,
+                $('<label class="form-label"></label>').text("Referencia bancaria"),
+                $referencia
+            );
+
+            $contenido.append(
+                $('<label class="form-label fw-semibold"></label>').text("Importe devuelto en efectivo"),
+                $efectivo.addClass("mb-3"),
+                $grupoCaja,
+                $grupoBanco
+            );
+
+            const actualizarDistribucion = function() {
+                const centavos = Math.round(Number($efectivo.val())*100);
+                const transferencia = Math.max(0,totalReembolso-centavos);
+
+                $grupoCaja.toggle(centavos > 0);
+                $grupoBanco.toggle(transferencia > 0);
+                $transferencia.text(monedaMXN(transferencia/100));
             };
+
+            $efectivo.on("input change",actualizarDistribucion);
+            actualizarDistribucion();
         }
 
-        const confirmacion = await Swal.fire(opciones);
+        $contenido.append(
+            $('<label class="d-flex align-items-start border rounded-3 p-3 mb-2"></label>').append(
+                $confirmarMercancia,
+                $("<span>").text("Confirmo la devolución de mercancía cuando corresponde.")
+            )
+        );
+
+        if (totalReembolso > 0) {
+            $contenido.append(
+                $('<label class="d-flex align-items-start border rounded-3 p-3"></label>').append(
+                    $confirmarReembolso,
+                    $("<span>").text("Confirmo que el dinero fue devuelto al cliente.")
+                )
+            );
+        }
+
+        const confirmacion = await Swal.fire({
+            icon:"warning",
+            title:"¿Cancelar esta venta?",
+            html:$contenido[0],
+            showCancelButton:true,
+            confirmButtonText:"Sí, cancelar venta",
+            cancelButtonText:"Conservar venta",
+            confirmButtonColor:"#b12631",
+            reverseButtons:true,
+            focusConfirm:false,
+            preConfirm:function() {
+                if (!$confirmarMercancia.prop("checked")) {
+                    return Swal.showValidationMessage("Confirma la devolución de mercancía.");
+                }
+
+                if (totalReembolso === 0) {
+                    return {
+                        confirmar_mercancia:1,
+                        confirmar_reembolso:0,
+                        reembolso_efectivo:"0.00",
+                        caja_id:"",
+                        referencia_reembolso:""
+                    };
+                }
+
+                const valor = String($efectivo.val()).trim();
+                const centavos = Math.round(Number(valor)*100);
+
+                if (!/^\d{1,8}(?:\.\d{1,2})?$/.test(valor) ||
+                    centavos < 0 || centavos > totalReembolso) {
+                    return Swal.showValidationMessage("Captura un importe de efectivo válido.");
+                }
+
+                if (centavos > 0) {
+                    const caja = cajas.find(function(c) {
+                        return String(c.id) === String($caja.val());
+                    });
+
+                    if (!caja) {
+                        return Swal.showValidationMessage("Selecciona una caja abierta.");
+                    }
+
+                    if (Math.round(Number(caja.current_balance)*100) < centavos) {
+                        return Swal.showValidationMessage("La caja no tiene suficiente efectivo.");
+                    }
+                }
+
+                const transferencia = totalReembolso-centavos;
+                const referencia = String($referencia.val()).trim();
+
+                if (transferencia > 0 && !referencia) {
+                    return Swal.showValidationMessage("Captura la referencia bancaria.");
+                }
+
+                if (!$confirmarReembolso.prop("checked")) {
+                    return Swal.showValidationMessage("Confirma que el dinero fue devuelto.");
+                }
+
+                return {
+                    confirmar_mercancia:1,
+                    confirmar_reembolso:1,
+                    reembolso_efectivo:(centavos/100).toFixed(2),
+                    caja_id:centavos > 0 ? $caja.val() : "",
+                    referencia_reembolso:transferencia > 0 ? referencia : ""
+                };
+            }
+        });
 
         if (!confirmacion.isConfirmed) return;
 
@@ -745,10 +1045,7 @@ async function cancelarVenta(id) {
                 action:"cancelarVenta",
                 id:id,
                 version:venta.version,
-                confirmar_mercancia:1,
-                confirmar_reembolso:credito ? 0 : 1,
-                referencia_reembolso:transferencia
-                    ? String(confirmacion.value || "").trim() : ""
+                ...confirmacion.value
             }
         });
 
@@ -4923,6 +5220,47 @@ $saldos.append(
         });
         $tabla.append($tbody);
         $contenido.append($('<div class="table-responsive"></div>').append($tabla));
+        const reembolsos = r.results.reembolsos || [];
+
+        if (reembolsos.length) {
+            const $reembolsos = $('<div class="border rounded-3 p-3 mt-3"></div>');
+
+            $reembolsos.append(
+                $('<h6 class="fw-bold text-danger mb-3"></h6>').text("Reembolsos registrados")
+            );
+
+            let totalDevuelto = 0;
+
+            reembolsos.forEach(function(m) {
+                totalDevuelto += Math.round(Number(m.amount)*100);
+
+                $reembolsos.append(
+                    $('<div class="d-flex justify-content-between gap-2 border-bottom py-2"></div>').append(
+                        $("<div>").append(
+                            $('<strong class="d-block"></strong>').text(
+                                m.origin === "CAJA" ? "Efectivo" : "Transferencia"
+                            ),
+                            $('<small class="d-block text-secondary"></small>').text(m.created_at),
+                            $('<small class="d-block text-secondary"></small>').text(
+                                m.bank_reference || m.code
+                            )
+                        ),
+                        $('<strong class="text-danger"></strong>').text(
+                            "-"+monedaMXN(m.amount)
+                        )
+                    )
+                );
+            });
+
+            $reembolsos.append(
+                $('<div class="d-flex justify-content-between fw-bold pt-3"></div>').append(
+                    $("<span>").text("Total devuelto"),
+                    $("<span>").text(monedaMXN(totalDevuelto/100))
+                )
+            );
+
+            $contenido.append($reembolsos);
+        }
         Swal.fire({title:"Detalle de cuenta #"+id,html:$contenido[0],width:"780px",confirmButtonText:"Cerrar",confirmButtonColor:"#086b47"});
     }).fail(function(xhr){Swal.fire("Error",xhr.responseJSON && xhr.responseJSON.answer || "No se pudo consultar el historial.","error");});
 }
@@ -6296,30 +6634,42 @@ const inventarioEditable =
     (estadoInventario === 2 && tienePlan);
 
 const sinFirma = Number(v.tiene_firma) === 0;
+const puedeEditar = creditoEditable || contadoEditable;
+
+const puedeCancelar = contadoEditable || (
+    esNota && ["CREDITO","PARCIALIDADES"].includes(formaVenta)
+);
 
 if (window.CSM_ES_ADMIN && tipoEditable && inventarioEditable &&
-    sinFirma && (creditoEditable || contadoEditable)) {
+    sinFirma && (puedeEditar || puedeCancelar)) {
 
     $menu.append('<li><hr class="dropdown-divider"></li>');
 
-    $menu.append(
-        $("<li>").append(
-            $('<button type="button" class="dropdown-item js-editar-venta"></button>')
-                .attr("data-id",v.id)
-                .append(
-                    '<i class="bi bi-pencil-square me-2 text-success"></i>',
-                    document.createTextNode("Editar venta")
-                )
-        ),
-        $("<li>").append(
-            $('<button type="button" class="dropdown-item text-danger js-cancelar-venta"></button>')
-                .attr("data-id",v.id)
-                .append(
-                    '<i class="bi bi-x-circle me-2"></i>',
-                    document.createTextNode("Cancelar venta")
-                )
-        )
-    );
+    if (puedeEditar) {
+        $menu.append(
+            $("<li>").append(
+                $('<button type="button" class="dropdown-item js-editar-venta"></button>')
+                    .attr("data-id",v.id)
+                    .append(
+                        '<i class="bi bi-pencil-square me-2 text-success"></i>',
+                        document.createTextNode("Editar venta")
+                    )
+            )
+        );
+    }
+
+    if (puedeCancelar) {
+        $menu.append(
+            $("<li>").append(
+                $('<button type="button" class="dropdown-item text-danger js-cancelar-venta"></button>')
+                    .attr("data-id",v.id)
+                    .append(
+                        '<i class="bi bi-x-circle me-2"></i>',
+                        document.createTextNode("Cancelar venta")
+                    )
+            )
+        );
+    }
 }
 
     $acciones.append($('<div class="dropdown"></div>').append(

@@ -1031,6 +1031,221 @@ public function getVentas($data = []) {
     return $json;
 }
 
+private function validarCobrosCancelacion(
+    array $venta, array $cuentas, string $folio, string $lock
+): array {
+    $id = (int)$venta["id"];
+    $forma = strtoupper($venta["payment_method"]);
+    $credito = in_array($forma,["CREDITO","PARCIALIDADES"],true);
+    $total = $this->centavosVenta($venta["total_amount"]);
+    $inicial = $this->centavosVenta($venta["initial_paid"]);
+    $saldo = $this->centavosVenta($venta["pending_amount"]);
+
+    if ($total === null || $inicial === null || $saldo === null ||
+        $total <= 0 || $inicial > $total) {
+        throw new InvalidArgumentException("Los importes de la venta son inconsistentes.",409);
+    }
+
+    $cuenta = null;
+    $abonos = [];
+    $cobros = [];
+    $pagado = $inicial;
+
+    // VALIDAR CUENTA POR COBRAR
+
+    if ($credito) {
+        if (count($cuentas) !== 1 ||
+            ($forma === "CREDITO" && $inicial !== 0) ||
+            ($forma === "PARCIALIDADES" && ($inicial <= 0 || $inicial >= $total))) {
+            throw new InvalidArgumentException("El crédito presenta inconsistencias.",409);
+        }
+
+        $cuenta = $cuentas[0];
+        $pagado = $this->centavosVenta($cuenta["paid_amount"]);
+
+        if ($pagado === null || $pagado < $inicial || $pagado > $total ||
+            (int)$cuenta["client_id"] !== (int)$venta["cliente_id"] ||
+            $this->centavosVenta($cuenta["total_amount"]) !== $total ||
+            $this->centavosVenta($cuenta["pending_amount"]) !== $total-$pagado ||
+            $saldo !== $total-$pagado ||
+            $cuenta["status"] !== ($saldo === 0 ? "PAGADO" : "PENDIENTE")) {
+            throw new InvalidArgumentException("Los saldos del crédito no coinciden.",409);
+        }
+
+        $abonos = $this->filasCosteo(
+            "SELECT * FROM account_settlements
+             WHERE account_type='COBRAR' AND account_id=?
+             ORDER BY id".$lock,
+            [$cuenta["id"]]
+        );
+
+    } elseif ($cuentas || $inicial !== $total || $saldo !== 0) {
+        throw new InvalidArgumentException("El cobro original presenta inconsistencias.",409);
+    }
+
+    // VALIDAR COBRO INICIAL
+
+    $movimientos = $this->filasCosteo(
+        "SELECT * FROM account_moves
+         WHERE (link_type='VENTA' AND link_id=?) OR ticket_number=?
+         ORDER BY id".$lock,
+        [$id,$folio]
+    );
+
+    $cajaInicial = (int)$venta["cash_register_id"];
+
+    if ($inicial > 0) {
+        $m = $movimientos[0] ?? null;
+        $origen = $cajaInicial > 0 ? "CAJA" : "BANCO";
+
+        if (count($movimientos) !== 1 ||
+            $m["type"] !== "VENTA" ||
+            $m["link_type"] !== "VENTA" ||
+            (int)$m["link_id"] !== $id ||
+            $m["ticket_number"] !== $folio ||
+            $m["status"] !== "PAGADO" ||
+            $m["origin"] !== $origen ||
+            (int)$m["cash_register_id"] !== $cajaInicial ||
+            (int)$m["user_id"] !== (int)$venta["user_id"] ||
+            $this->centavosVenta($m["amount"]) !== $inicial ||
+            ($forma === "EFECTIVO" && $cajaInicial <= 0) ||
+            ($forma === "TRANSFERENCIA" && $cajaInicial > 0)) {
+            throw new InvalidArgumentException("No se pudo verificar el cobro inicial.",409);
+        }
+
+        $cobros[] = $m;
+
+    } elseif ($movimientos || $cajaInicial > 0 ||
+        $this->filaCosteo(
+            "SELECT id FROM cash_flows WHERE reference=? LIMIT 1".$lock,
+            [$folio]
+        )) {
+        throw new InvalidArgumentException("Existen cobros iniciales inesperados.",409);
+    }
+
+    // VALIDAR ABONOS INDIVIDUALES Y GLOBALES
+
+    $sumaAbonos = 0;
+    $grupos = [];
+
+    foreach ($abonos as $a) {
+        $importe = $this->centavosVenta($a["amount"]);
+        $movimientoId = (int)$a["account_move_id"];
+
+        if ($importe === null || $importe <= 0 || $movimientoId <= 0) {
+            throw new InvalidArgumentException("Existe un abono sin respaldo contable.",409);
+        }
+
+        $sumaAbonos += $importe;
+        $grupos[$movimientoId] = true;
+    }
+
+    if ($inicial+$sumaAbonos !== $pagado) {
+        throw new InvalidArgumentException("Los abonos no coinciden con el importe pagado.",409);
+    }
+
+    foreach (array_keys($grupos) as $movimientoId) {
+        $m = $this->filaCosteo(
+            "SELECT * FROM account_moves WHERE id=? LIMIT 1".$lock,
+            [$movimientoId]
+        );
+
+        if (!$m || $m["type"] !== "ENTRADA" ||
+            $m["link_type"] !== "CXC" || $m["status"] !== "PAGADO" ||
+            !in_array($m["origin"],["CAJA","BANCO"],true)) {
+            throw new InvalidArgumentException("Un abono tiene un movimiento contable inválido.",409);
+        }
+
+        // Un abono global puede pertenecer a varias cuentas.
+
+        $aplicaciones = $this->filasCosteo(
+            "SELECT * FROM account_settlements
+             WHERE account_move_id=? ORDER BY id".$lock,
+            [$movimientoId]
+        );
+
+        $sumaMovimiento = 0;
+        $cuentasMovimiento = [];
+        $metodo = $m["origin"] === "CAJA" ? "EFECTIVO" : "TRANSFERENCIA";
+
+        foreach ($aplicaciones as $a) {
+            $importe = $this->centavosVenta($a["amount"]);
+
+            if ($importe === null || $importe <= 0 ||
+                $a["account_type"] !== "COBRAR" ||
+                $a["method"] !== $metodo ||
+                (int)$a["cash_register_id"] !== (int)$m["cash_register_id"] ||
+                (int)$a["user_id"] !== (int)$m["user_id"]) {
+                throw new InvalidArgumentException("Un pago distribuido presenta inconsistencias.",409);
+            }
+
+            $sumaMovimiento += $importe;
+            $cuentasMovimiento[] = (int)$a["account_id"];
+        }
+
+        if ($sumaMovimiento !== $this->centavosVenta($m["amount"]) ||
+            !in_array((int)$m["link_id"],$cuentasMovimiento,true) ||
+            !in_array((int)$cuenta["id"],$cuentasMovimiento,true)) {
+            throw new InvalidArgumentException("No coincide la distribución del abono.",409);
+        }
+
+        $cobros[] = $m;
+    }
+
+    if ($cuenta) {
+        $movimientosCuenta = $this->filasCosteo(
+            "SELECT id FROM account_moves
+             WHERE link_type='CXC' AND link_id=? ORDER BY id".$lock,
+            [$cuenta["id"]]
+        );
+
+        foreach ($movimientosCuenta as $m) {
+            if (!isset($grupos[(int)$m["id"]])) {
+                throw new InvalidArgumentException("Existe un cobro sin abono relacionado.",409);
+            }
+        }
+    }
+
+    // VERIFICAR EL HISTORIAL DE EFECTIVO
+
+    $flujos = [];
+
+    foreach ($cobros as $m) {
+        $registros = $this->filasCosteo(
+            "SELECT * FROM cash_flows WHERE reference=? ORDER BY id".$lock,
+            [$m["ticket_number"]]
+        );
+
+        if ($m["origin"] === "CAJA") {
+            $f = $registros[0] ?? null;
+
+            if (count($registros) !== 1 ||
+                (int)$m["cash_register_id"] <= 0 ||
+                $f["type"] !== "IN" ||
+                (int)$f["cash_register_id"] !== (int)$m["cash_register_id"] ||
+                (int)$f["user_id"] !== (int)$m["user_id"] ||
+                $this->centavosVenta($f["amount"]) !==
+                    $this->centavosVenta($m["amount"])) {
+                throw new InvalidArgumentException("No coincide el historial de efectivo.",409);
+            }
+
+            $flujos[] = $f;
+
+        } elseif ($registros || (int)$m["cash_register_id"] !== 0) {
+            throw new InvalidArgumentException("El cobro bancario tiene movimientos inesperados.",409);
+        }
+    }
+
+    return [
+        "cuenta"=>$cuenta,
+        "abonos"=>$abonos,
+        "cobros"=>$cobros,
+        "flujos"=>$flujos,
+        "recibido_centavos"=>$pagado,
+        "recibido"=>number_format($pagado/100,2,".","")
+    ];
+}
+
 private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = false, bool $cancelacion = false): array {
     $lock = $bloquear ? " FOR UPDATE" : "";
 
@@ -1097,10 +1312,18 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
     $folio = $tipo === "NOTA" ? $venta["note_folio"] : $venta["ticket_barcode"];
     $total = $this->centavosVenta($venta["total_amount"]);
 
-    if (!in_array($tipo, ["NOTA", "RAPIDA"], true) ||
-        !in_array($forma, ["CREDITO", "EFECTIVO", "TRANSFERENCIA"], true) ||
+    $formasPermitidas = ["CREDITO","EFECTIVO","TRANSFERENCIA"];
+
+    if ($cancelacion) {
+        $formasPermitidas[] = "PARCIALIDADES";
+    }
+
+    if (!in_array($tipo,["NOTA","RAPIDA"],true) ||
+        !in_array($forma,$formasPermitidas,true) ||
         ($tipo === "RAPIDA" && $credito)) {
-        throw new InvalidArgumentException("La modalidad de esta venta no permite edición directa.", 409);
+        throw new InvalidArgumentException(
+            "La modalidad de esta venta no permite realizar la operación.",409
+        );
     }
 
     if (!$total || !$folio || !empty($venta["document_signature_png"])) {
@@ -1113,9 +1336,20 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
     $caja = null;
     $turno = null;
 
-    // VALIDAR CUENTA POR COBRAR O PAGO COMPLETO
+    $datosCancelacion = null;
 
-    if ($credito) {
+    if ($cancelacion) {
+        $datosCancelacion = $this->validarCobrosCancelacion(
+            $venta,$cuentas,$folio,$lock
+        );
+
+        $cuenta = $datosCancelacion["cuenta"];
+
+    } else {
+
+        // VALIDAR CUENTA POR COBRAR O PAGO COMPLETO
+
+        if ($credito) {
         if (count($cuentas) !== 1 ||
             $this->centavosVenta($venta["initial_paid"]) !== 0 ||
             $venta["cash_register_id"] !== null) {
@@ -1240,6 +1474,8 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         }
     }
 
+    }
+
     // VALIDAR OPERACIONES DEPENDIENTES
 
     $validaciones = [
@@ -1285,8 +1521,10 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         "turno" => $turno,
         "items" => $items,
         "folio" => $folio,
+        "datos_cancelacion" => $datosCancelacion,
         "version" => hash("sha256", serialize([
-            $venta, $cuenta, $items, $movimiento, $flujo
+            $venta, $cuenta, $items, $movimiento, $flujo,
+            $datosCancelacion
         ]))
     ];
 }
@@ -1366,6 +1604,7 @@ public function getVentaEdicion(array $data = []): array {
                 "total" => $venta["total_amount"],
                 "recibido" => $venta["initial_paid"],
                 "saldo" => $venta["pending_amount"],
+                "importe_reembolso" => $resultado["datos_cancelacion"]["recibido"] ?? null,
                 "items" => $items
             ],
             "code" => 200
@@ -1480,10 +1719,19 @@ public function cancelarVenta(array $data = []): array {
         }
 
         $forma = strtoupper($venta["payment_method"]);
-        $credito = $forma === "CREDITO";
-        $efectivo = $forma === "EFECTIVO";
+        $credito = in_array($forma,["CREDITO","PARCIALIDADES"],true);
         $total = $venta["total_amount"];
-        $centavos = $this->centavosVenta($total);
+        $reembolsoCentavos = $original["datos_cancelacion"]["recibido_centavos"] ?? null;
+        $importeDevuelto = $original["datos_cancelacion"]["recibido"] ?? null;
+
+        if (!is_int($reembolsoCentavos) ||
+            $reembolsoCentavos < 0 ||
+            $this->centavosVenta($importeDevuelto) !== $reembolsoCentavos ||
+            $reembolsoCentavos > $this->centavosVenta($total)) {
+            throw new RuntimeException(
+                "No fue posible verificar el importe de la devolución."
+            );
+        }
         $fecha = date("Y-m-d H:i:s");
         $planInventario = null;
 
@@ -1504,14 +1752,85 @@ public function cancelarVenta(array $data = []): array {
             unset($movimiento);
         }
 
-        // CANCELAR CRÉDITO O REGISTRAR DEVOLUCIÓN DEL DINERO
+        // VALIDAR DISTRIBUCIÓN DEL REEMBOLSO
+
+        $efectivoCentavos = 0;
+        $transferenciaCentavos = 0;
+        $cajaId = null;
+        $referencia = "";
+
+        if ($reembolsoCentavos > 0) {
+            if ((string)($data["confirmar_reembolso"] ?? "") !== "1") {
+                throw new InvalidArgumentException(
+                    "Confirma que el dinero fue devuelto al cliente."
+                );
+            }
+
+            $efectivoCentavos = $this->centavosVenta(
+                $data["reembolso_efectivo"] ?? ""
+            );
+
+            if ($efectivoCentavos === null ||
+                $efectivoCentavos > $reembolsoCentavos) {
+                throw new InvalidArgumentException("El importe de efectivo no es válido.");
+            }
+
+            $transferenciaCentavos = $reembolsoCentavos-$efectivoCentavos;
+
+            if ($transferenciaCentavos > 0) {
+                $referencia = $this->textoVenta($data,"referencia_reembolso",64);
+
+                if ($referencia === "") {
+                    throw new InvalidArgumentException(
+                        "Captura la referencia del reembolso bancario."
+                    );
+                }
+            }
+
+            // UTILIZAR UNA CAJA ACTUALMENTE ABIERTA
+
+            if ($efectivoCentavos > 0) {
+                $cajaId = $this->idCosteo($data,"caja_id");
+
+                $caja = $this->filaCosteo(
+                    "SELECT id,current_balance FROM cash_registers
+                     WHERE id=? AND kind='CASH' AND is_active=1
+                     LIMIT 1 FOR UPDATE",
+                    [$cajaId]
+                );
+
+                $turno = $this->filaCosteo(
+                    "SELECT id FROM cash_shifts
+                     WHERE cash_register_id=? AND status='ABIERTO'
+                     LIMIT 1 FOR UPDATE",
+                    [$cajaId]
+                );
+
+                if (!$caja || !$turno) {
+                    throw new InvalidArgumentException(
+                        "Selecciona una caja con turno abierto.",409
+                    );
+                }
+
+                $saldoCaja = $this->centavosVenta($caja["current_balance"]);
+
+                if ($saldoCaja === null || $saldoCaja < $efectivoCentavos) {
+                    throw new InvalidArgumentException(
+                        "La caja no tiene suficiente efectivo para el reembolso.",409
+                    );
+                }
+            }
+        }
+
+        // CANCELAR CUENTA POR COBRAR
 
         if ($credito) {
             $stmt = $this->ejecutarSqlVenta(
                 "UPDATE receivables SET status='CANCELADO',updated_at=NOW()
                  WHERE id=? AND sale_id=?
-                 AND status='PENDIENTE' AND paid_amount=0",
-                "ii",[$cuenta["id"],$id]
+                 AND status IN ('PENDIENTE','PAGADO')
+                 AND paid_amount=?",
+                "iis",[$cuenta["id"],$id,$importeDevuelto]
             );
 
             $afectados = $stmt->affected_rows;
@@ -1520,42 +1839,42 @@ public function cancelarVenta(array $data = []): array {
             if ($afectados !== 1) {
                 throw new RuntimeException("No fue posible cancelar el crédito.");
             }
+        }
 
-        } else {
-            if ((string)($data["confirmar_reembolso"] ?? "") !== "1") {
-                throw new InvalidArgumentException(
-                    "Confirma que el dinero fue devuelto al cliente."
-                );
-            }
+        // PREPARAR REEMBOLSOS
 
-            $codigo = "CV-".$id;
-            $origen = $efectivo ? "CAJA" : "BANCO";
-            $cajaId = $efectivo ? (int)$venta["cash_register_id"] : null;
-            $referencia = $efectivo
-                ? $codigo
-                : $this->textoVenta($data,"referencia_reembolso",64);
+        $reembolsos = [];
 
-            if ($referencia === "") {
-                throw new InvalidArgumentException(
-                    "Captura la referencia de la devolución bancaria."
-                );
-            }
+        if ($efectivoCentavos > 0) {
+            $reembolsos[] = [
+                "codigo"=>"CV-".$id."-E",
+                "origen"=>"CAJA",
+                "caja"=>$cajaId,
+                "referencia"=>null,
+                "importe"=>number_format($efectivoCentavos/100,2,".","")
+            ];
+        }
 
-            if ($efectivo) {
-                $saldoCaja = $this->centavosVenta(
-                    $original["caja"]["current_balance"]
-                );
+        if ($transferenciaCentavos > 0) {
+            $reembolsos[] = [
+                "codigo"=>"CV-".$id."-T",
+                "origen"=>"BANCO",
+                "caja"=>null,
+                "referencia"=>$referencia,
+                "importe"=>number_format($transferenciaCentavos/100,2,".","")
+            ];
+        }
 
-                if ($saldoCaja === null || $saldoCaja < $centavos) {
-                    throw new InvalidArgumentException(
-                        "No hay efectivo suficiente en la caja original.",409
-                    );
-                }
-            }
+        $descripcion = "Cancelación de venta ".$folio;
 
-            $descripcion = "Cancelación de venta ".$folio;
+        // REGISTRAR CONTRAMOVIMIENTOS
 
-            // REGISTRAR REEMBOLSO
+        foreach ($reembolsos as $r) {
+            $codigo = $r["codigo"];
+            $origen = $r["origen"];
+            $idCaja = $r["caja"];
+            $importe = $r["importe"];
+            $refMovimiento = $r["referencia"] ?? $codigo;
 
             $this->ejecutarSqlVenta(
                 "INSERT INTO refunds
@@ -1563,12 +1882,10 @@ public function cancelarVenta(array $data = []): array {
                   bank_reference,note,created_at)
                  VALUES (?,?,?,?,?,?,?,?)",
                 "ississss",[
-                    $id,$codigo,$total,$cajaId,$origen,
-                    $efectivo ? null : $referencia,$descripcion,$fecha
+                    $id,$codigo,$importe,$idCaja,$origen,
+                    $r["referencia"],$descripcion,$fecha
                 ]
             )->close();
-
-            // REGISTRAR CONTRAMOVIMIENTO CONTABLE
 
             $this->ejecutarSqlVenta(
                 "INSERT INTO account_moves
@@ -1579,24 +1896,22 @@ public function cancelarVenta(array $data = []): array {
                  VALUES (?,'SALIDA',?,?,?,?,?,?,'VENTA',?,?,
                          'PAGADO',?,?,?,?)",
                 "ssisssiisssss",[
-                    $fecha,$origen,$cajaId,$venta["client_name"],
-                    $referencia,$total,$this->usuarioOperador,
+                    $fecha,$origen,$idCaja,$venta["client_name"],
+                    $refMovimiento,$importe,$this->usuarioOperador,
                     $id,$codigo,$descripcion,
-                    "Devolución total del cobro original.",
+                    "Reembolso por cancelación de venta.",
                     $fecha,$fecha
                 ]
             )->close();
 
-            // DEVOLVER EFECTIVO
-
-            if ($efectivo) {
+            if ($origen === "CAJA") {
                 $this->ejecutarSqlVenta(
                     "INSERT INTO cash_flows
                      (cash_register_id,user_id,amount,`type`,
                       description,reference,created_at)
                      VALUES (?,?,?,'OUT',?,?,?)",
                     "iissss",[
-                        $cajaId,$this->usuarioOperador,$total,
+                        $idCaja,$this->usuarioOperador,$importe,
                         $descripcion,$codigo,$fecha
                     ]
                 )->close();
@@ -1606,7 +1921,7 @@ public function cancelarVenta(array $data = []): array {
                      SET current_balance=current_balance-?,updated_at=?
                      WHERE id=? AND kind='CASH' AND is_active=1
                      AND current_balance>=?",
-                    "ssis",[$total,$fecha,$cajaId,$total]
+                    "ssis",[$importe,$fecha,$idCaja,$importe]
                 );
 
                 $afectados = $stmt->affected_rows;
@@ -1665,7 +1980,9 @@ public function cancelarVenta(array $data = []): array {
                 "forma_pago"=>$forma,
                 "cancelada"=>true,
                 "credito_cancelado"=>$credito,
-                "importe_devuelto"=>$credito ? "0.00" : $total,
+                "importe_devuelto"=>$importeDevuelto,
+                "reembolso_efectivo"=>number_format($efectivoCentavos/100,2,".",""),
+                "reembolso_transferencia"=>number_format($transferenciaCentavos/100,2,".",""),
                 "inventario_pendiente"=>$pendiente,
                 "duplicada"=>false
             ],
@@ -4900,8 +5217,28 @@ WHERE id=? LIMIT 1","i",[(int)$cuenta["sale_id"]]);
             if ($cuenta["status"] === "CANCELADO") {
                 $cuenta["pending_amount"] = "0.00";
             }
-            $json["status"]="ok"; $json["answer"]="Detalle consultado correctamente.";
-            $json["results"]=["cuenta"=>$cuenta,"historial"=>$historial]; $json["code"]=200;
+            $json["status"]="ok"; 
+            $json["answer"]="Detalle consultado correctamente.";
+            $reembolsos = [];
+
+            if ($tipo === "COBRAR" && (int)$cuenta["sale_id"] > 0) {
+                $reembolsos = $this->filasCosteo(
+                    "SELECT f.id,f.code,f.amount,f.origin,f.cash_register_id,
+                            f.bank_reference,f.note,f.created_at
+                     FROM refunds f
+                     INNER JOIN sales s ON s.id=f.sale_id
+                     WHERE s.corp_id=? AND s.id=?
+                     ORDER BY f.id DESC",
+                    [$this->corpClientes(),$cuenta["sale_id"]]
+                );
+            }
+
+            $json["results"] = [
+                "cuenta"=>$cuenta,
+                "historial"=>$historial,
+                "reembolsos"=>$reembolsos
+            ];
+            $json["code"] = 200;
         } catch (InvalidArgumentException $e) {
             $json["status"]="warning"; $json["answer"]=$e->getMessage(); $json["code"]=400;
         } catch (Throwable $e) {
@@ -4960,7 +5297,7 @@ public function registrarAbonoCuenta($data) {
                 if ($centavos>$saldoAnterior) throw new InvalidArgumentException("El abono no puede superar el saldo pendiente.");
 
                 if ($tipo==="COBRAR" && (int)$cuenta["documento_id"]>0) {
-                    $stmt = $this->ejecutarSqlVenta("SELECT pending_amount FROM sales WHERE id=? FOR UPDATE","i",[(int)$cuenta["documento_id"]]);
+                    $stmt = $this->ejecutarSqlVenta("SELECT pending_amount FROM sales WHERE id=? AND corp_id=? AND eliminado=0 AND cancelado=0 FOR UPDATE", "is",[(int)$cuenta["documento_id"],$this->corpClientes()]);
                     $venta = $stmt->get_result()->fetch_assoc(); $stmt->close();
                     if (!$venta || $this->centavosVenta($venta["pending_amount"])!==$saldoAnterior) throw new RuntimeException("El saldo de la venta no coincide con su cuenta por cobrar.");
                 }
@@ -5031,7 +5368,7 @@ public function registrarAbonoCuenta($data) {
                 $stmt->close();
 
                 if ($tipo==="COBRAR" && (int)$cuenta["documento_id"]>0) {
-                    $stmt = $this->ejecutarSqlVenta("UPDATE sales SET pending_amount=?,updated_at=? WHERE id=?","ssi",[$saldoNuevo,$ahora,(int)$cuenta["documento_id"]]);
+                    $stmt = $this->ejecutarSqlVenta("UPDATE sales SET pending_amount=?,updated_at=? WHERE id=? AND corp_id=? AND eliminado=0 AND cancelado=0", "ssis",[$saldoNuevo,$ahora,(int)$cuenta["documento_id"], $this->corpClientes()]);
                     if ($stmt->affected_rows!==1) throw new RuntimeException("No se actualizó el saldo de la venta.");
                     $stmt->close();
                 }
@@ -5175,6 +5512,8 @@ AND (
     OR (
         s.corp_id = ?
         AND s.cliente_id = r.client_id
+        AND s.cancelado = 0
+        AND s.eliminado = 0
     )
 )
 
@@ -5756,6 +6095,7 @@ AND (
                         "SELECT pending_amount
                          FROM sales
                          WHERE id = ? AND corp_id = ?
+                         AND cancelado=0 AND eliminado=0
                          FOR UPDATE",
                         "is",
                         [
@@ -5783,7 +6123,8 @@ AND (
                         "UPDATE sales
                          SET pending_amount = ?,
                              updated_at = ?
-                         WHERE id = ? AND corp_id = ?",
+                         WHERE id = ? AND corp_id = ?
+                         AND cancelado=0 AND eliminado=0",
                         "ssis",
                         [
                             $saldoNuevo,
