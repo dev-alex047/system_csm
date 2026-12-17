@@ -299,6 +299,17 @@ switch ($action) {
         $response = $consultas->guardarMovimientoAlmacen($_POST);
         break;
 
+    case "getDatosEmpresa":
+        $response = $consultas->getDatosEmpresa();
+        break;
+
+    case "guardarDatosEmpresa":
+        $response = $consultas->guardarDatosEmpresa(
+            $_POST,
+            $_FILES["img_empresa"] ?? null
+        );
+        break;
+
     default:
         $response["status"] = "warning";
         $response["answer"] = "La acción solicitada no es válida.";

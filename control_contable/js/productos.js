@@ -1805,27 +1805,11 @@ function pintarFormularioProducto() {
                         <div class="row g-3">
 
                             ${campoProducto(
-                                "precio1",
-                                "Precio público general ($)",
-                                "number",
-                                "col-md-6",
-                                'min="0" max="1000000" step="0.01" placeholder="0.00"'
-                            )}
-
-                            ${campoProducto(
                                 "purchase_price",
                                 "Costo de compra ($)",
                                 "number",
                                 "col-md-6",
                                 'min="0" max="99999999.99" step="0.01" placeholder="0.00"'
-                            )}
-
-                            ${campoProducto(
-                                "min_price",
-                                "Precio mínimo ($)",
-                                "number",
-                                "col-md-6",
-                                'min="0" max="99999999.99" step="0.01" placeholder="Opcional"'
                             )}
 
                             ${campoProducto(
@@ -1835,6 +1819,160 @@ function pintarFormularioProducto() {
                                 "col-md-6",
                                 'min="0" max="99999999.99" step="0.01" placeholder="Opcional"'
                             )}
+
+                                                        <fieldset class="col-12">
+
+                                <legend class="form-label fs-6 fw-semibold mb-2">
+                                    Método de cálculo de ganancia
+                                </legend>
+
+                                <ul class="nav nav-pills nav-justified gap-2"
+                                    id="prodTipoMargen"
+                                    style="--bs-nav-pills-link-active-bg: #0b6d55;
+                                           --bs-nav-link-color: #0b6d55;">
+
+                                    <li class="nav-item">
+
+                                        <input type="radio"
+                                               class="btn-check"
+                                               name="tipo_margen"
+                                               id="prod_margen_costo"
+                                               value="COSTO"
+                                               autocomplete="off"
+                                               checked>
+
+                                        <label class="nav-link btn border w-100 active"
+                                               for="prod_margen_costo">
+
+                                            <i class="bi bi-box-seam me-1"></i>
+                                            Sobre el costo
+
+                                        </label>
+
+                                    </li>
+
+                                    <li class="nav-item">
+
+                                        <input type="radio"
+                                               class="btn-check"
+                                               name="tipo_margen"
+                                               id="prod_margen_venta"
+                                               value="VENTA"
+                                               autocomplete="off">
+
+                                        <label class="nav-link btn border w-100"
+                                               for="prod_margen_venta">
+
+                                            <i class="bi bi-graph-up me-1"></i>
+                                            Sobre la venta
+
+                                        </label>
+
+                                    </li>
+
+                                </ul>
+
+                                <small class="text-secondary d-block mt-2"
+                                       id="prodAyudaMetodoMargen">
+                                    El porcentaje se calcula sobre el costo de compra.
+                                </small>
+
+                            </fieldset>
+
+                            <div class="col-12">
+                                <div class="border rounded-3 p-3">
+
+                                    <div class="row g-3 align-items-end">
+
+                                        ${campoProducto(
+                                            "precio1",
+                                            "Precio público ($)",
+                                            "number",
+                                            "col-sm-6",
+                                            'min="0" max="1000000" step="0.01" placeholder="0.00"'
+                                        )}
+
+                                        <div class="col-sm-6">
+                                            <label class="form-label" for="prod_profit_margin">
+                                                Margen de ganancia
+                                            </label>
+                                            <div class="input-group">
+                                                <input type="number"
+                                                       class="form-control js-prod-margen"
+                                                       id="prod_profit_margin"
+                                                       step="0.01"
+                                                       inputmode="decimal"
+                                                       placeholder="0.00">
+                                                <span class="input-group-text">%</span>
+                                            </div>
+                                        </div>
+
+                                    </div>
+
+                                    <div class="d-flex justify-content-between align-items-center
+                                                border-top mt-3 pt-3">
+                                        <small class="text-secondary">
+                                            Ganancia por unidad
+                                        </small>
+                                        <strong id="prodGananciaPublico">—</strong>
+                                    </div>
+
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <div class="border rounded-3 p-3">
+
+                                    <div class="row g-3 align-items-end">
+
+                                        ${campoProducto(
+                                            "min_price",
+                                            "Precio mínimo ($)",
+                                            "number",
+                                            "col-sm-6",
+                                            'min="0" max="99999999.99" step="0.01" placeholder="Opcional"'
+                                        )}
+
+                                        <div class="col-sm-6">
+                                            <label class="form-label" for="prod_min_profit_margin">
+                                                Margen mínimo
+                                            </label>
+                                            <div class="input-group">
+                                                <input type="number"
+                                                       class="form-control js-prod-margen"
+                                                       id="prod_min_profit_margin"
+                                                       step="0.01"
+                                                       inputmode="decimal"
+                                                       placeholder="Opcional">
+                                                <span class="input-group-text">%</span>
+                                            </div>
+                                        </div>
+
+                                    </div>
+
+                                    <div class="d-flex justify-content-between align-items-center
+                                                border-top mt-3 pt-3">
+                                        <small class="text-secondary">
+                                            Ganancia mínima por unidad
+                                        </small>
+                                        <strong id="prodGananciaMinimo">—</strong>
+                                    </div>
+
+                                    <small class="text-danger d-none mt-2"
+                                           id="prodAvisoMinimo">
+                                        El precio mínimo no puede superar el precio público.
+                                    </small>
+
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <small class="text-secondary">
+                                    <i class="bi bi-info-circle me-1"></i>
+                                    Modifica el precio o el margen para calcular
+                                    automáticamente el otro valor.
+                                </small>
+                            </div>
 
                         </div>
 
@@ -2511,27 +2649,18 @@ function cargarProductoFormulario() {
     const p = estadoProductos;
 
     const datos = p.producto || {
-
         tipo_producto: "PRODUCTO",
-
         modo_precio: "NORMAL",
-
+        tipo_margen: "COSTO",
         unit: "PZA",
-
         precio_variable: 0,
-
         stock: 0,
-
         min_stock: 0,
-
         max_stock: 0,
-
         dias_garantia: 0
-
     };
 
     const $form = $("#formProducto");
-
 
     // UNIDADES ANTIGUAS
 
@@ -2843,11 +2972,184 @@ $("#btnGuardarProducto span").text(
 
 }
 
-function actualizarResumenProductos() {
+function actualizarMargenesProducto(origen = "", evento = "") {
+
+    const costoInput = document.getElementById("prod_purchase_price");
+
+    if (!costoInput) return;
+
+    const leerCentavos = input => {
+        if (!input || input.value === "" || !input.validity.valid) return null;
+
+        const valor = Number(input.value);
+
+        return Number.isFinite(valor) && valor >= 0
+            ? Math.round(valor * 100)
+            : null;
+    };
+
+    const costoCapturado = leerCentavos(costoInput);
+    const costo = costoCapturado > 0 ? costoCapturado : null;
+
+    const especial = $("#formProducto [name='modo_precio']:checked")
+        .val() === "ESPECIAL";
+
+    const metodo = $("#formProducto [name='tipo_margen']:checked").val();
+    const sobreCosto = metodo !== "VENTA";
+
+    // ACTUALIZAR SELECTOR Y ETIQUETAS
+
+    $('label[for="prod_margen_costo"]').toggleClass("active", sobreCosto);
+    $('label[for="prod_margen_venta"]').toggleClass("active", !sobreCosto);
+
+    $('label[for="prod_profit_margin"]').text(
+        sobreCosto ? "Incremento sobre costo" : "Margen sobre venta"
+    );
+
+    $('label[for="prod_min_profit_margin"]').text(
+        sobreCosto ? "Incremento mínimo" : "Margen mínimo"
+    );
+
+    $("#prodAyudaMetodoMargen").text(
+        sobreCosto
+            ? "El porcentaje se calcula sobre el costo de compra."
+            : "El porcentaje se calcula sobre el precio de venta."
+    );
+
+    const campos = [
+        ["prod_precio1", "prod_profit_margin", "prodGananciaPublico"],
+        ["prod_min_price", "prod_min_profit_margin", "prodGananciaMinimo"]
+    ];
+
+    campos.forEach(function([precioId, margenId, gananciaId]) {
+
+        if (origen && origen !== "prod_purchase_price" &&
+            origen !== precioId && origen !== margenId) return;
+
+        const precio = document.getElementById(precioId);
+        const margen = document.getElementById(margenId);
+        const $ganancia = $("#" + gananciaId);
+
+        if (!precio || !margen) return;
+
+        margen.readOnly = especial || costo === null;
+        margen.placeholder = costo === null ? "Indica costo" : "—";
+
+        const desdeMargen = origen === margenId && !margen.readOnly;
+
+        // CALCULAR PRECIO A PARTIR DEL PORCENTAJE
+
+        if (desdeMargen) {
+
+            margen.setCustomValidity("");
+
+            if (margen.value !== "" && margen.validity.valid) {
+
+                const porcentaje100 = Math.round(Number(margen.value) * 100);
+
+                const invalido =
+                    !Number.isSafeInteger(porcentaje100) ||
+                    Math.abs(porcentaje100) > 99999999 ||
+                    (sobreCosto
+                        ? porcentaje100 <= -10000
+                        : porcentaje100 >= 10000);
+
+                if (invalido) {
+
+                    margen.setCustomValidity(
+                        sobreCosto
+                            ? "Indica un incremento mayor a -100% y dentro del rango permitido."
+                            : "Indica un margen menor al 100% y dentro del rango permitido."
+                    );
+
+                } else {
+
+                    const nuevoPrecio = Math.round(
+                        sobreCosto
+                            ? costo * (10000 + porcentaje100) / 10000
+                            : costo * 10000 / (10000 - porcentaje100)
+                    );
+
+                    const maximo = Math.round(Number(precio.max) * 100);
+
+                    if (nuevoPrecio <= 0 || nuevoPrecio > maximo) {
+
+                        margen.setCustomValidity(
+                            "El precio calculado está fuera del rango permitido."
+                        );
+
+                    } else {
+
+                        precio.value = (nuevoPrecio / 100).toFixed(2);
+
+                    }
+                }
+            }
+        }
+
+        const venta = leerCentavos(precio);
+
+        // CALCULAR PORCENTAJE A PARTIR DEL PRECIO
+
+        if (!desdeMargen ||
+            (evento === "change" && margen.validity.valid)) {
+
+            margen.setCustomValidity("");
+
+            if (!especial && costo !== null && venta !== null && venta > 0) {
+
+                const diferencia = venta - costo;
+                const base = sobreCosto ? costo : venta;
+
+                const margen100 = Math.sign(diferencia) *
+                    Math.round(Math.abs(diferencia) * 10000 / base);
+
+                margen.value = Math.abs(margen100) <= 99999999
+                    ? (margen100 / 100).toFixed(2)
+                    : "";
+
+                if (Math.abs(margen100) > 99999999) {
+                    margen.placeholder = "Fuera de rango";
+                }
+
+            } else {
+
+                margen.value = "";
+
+            }
+        }
+
+        // MOSTRAR GANANCIA EN PESOS
+
+        const disponible = !especial && costo !== null &&
+            venta !== null && venta > 0;
+
+        const utilidad = disponible ? (venta - costo) / 100 : 0;
+
+        $ganancia
+            .text(disponible ? monedaMXN(utilidad) : "—")
+            .toggleClass("text-success", disponible && utilidad >= 0)
+            .toggleClass("text-danger", disponible && utilidad < 0);
+
+    });
+
+    const publico = leerCentavos(document.getElementById("prod_precio1"));
+    const minimo = leerCentavos(document.getElementById("prod_min_price"));
+
+    $("#prodAvisoMinimo").toggleClass(
+        "d-none",
+        !(publico > 0 && minimo !== null && minimo > publico)
+    );
+
+}
+
+function actualizarResumenProductos(origen = "", evento = "") {
 
     const $form = $("#formProducto");
 
     if (!$form.length) return;
+
+    actualizarMargenesProducto(origen, evento);
 
     const servicio = $form.find(
 
@@ -2954,16 +3256,11 @@ function actualizarResumenProductos() {
     );
 
     const disponible =
-
         !especial &&
-
-        precio !== "" &&
-
-        costo !== "" &&
-
         Number.isFinite(Number(precio)) &&
-
-        Number.isFinite(Number(costo));
+        Number.isFinite(Number(costo)) &&
+        Number(precio) > 0 &&
+        Number(costo) > 0;
 
     if (disponible) {
 
@@ -6048,54 +6345,37 @@ $doc.on(
     pintarConfiguracionMaterial();
 });
 
-
     // CAMBIOS DEL FORMULARIO
-
     $doc.on(
-
         "input change",
+        "#formProducto [name], #formProducto .js-prod-margen",
+        function(e) {
 
-        "#formProducto [name]",
+            if (p.guardando || p.resultadoIncierto) return;
 
-        
+            if (this.name === "categoria_id" ||
+                this.name === "tipo_producto") {
 
-        function() {
-
-            if (p.guardando) return;
-            
-            if (this.name === "categoria_id" || this.name === "tipo_producto") {
                 aplicarCategoriaProducto(true);
             }
 
             actualizarInterfazProductos();
-
-            actualizarResumenProductos();
-
+            actualizarResumenProductos(this.name === "tipo_margen" ? "" : this.id, e.type);
             detectarCambiosProducto();
 
         }
-
     );
-
 
     // GUARDAR PRODUCTO
 
     $doc.on(
-
         "submit",
-
         "#formProducto",
-
         function(e) {
-
             e.preventDefault();
-
             guardarProductoFormulario();
-
         }
-
     );
-
 
     // ELIMINAR
 

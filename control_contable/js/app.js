@@ -353,7 +353,6 @@ function bindConfiguracion() {
     const perfil = document.getElementById("menuPerfil");
     const modalEmpresa = document.getElementById("modalDatosEmpresa");
     const modalSucursales = document.getElementById("modalSucursales");
-    const logoOriginal = $("#configLogoPreview").attr("src");
 
     $(".menu-config-destino").on("click", function() {
         bootstrap.Dropdown.getOrCreateInstance(menu).hide();
@@ -366,18 +365,127 @@ function bindConfiguracion() {
             }).hide();
         });
 
-    // DATOS DE LA EMPRESA
+        // DATOS DE LA EMPRESA
 
-    $("#btnDatosEmpresa").on("click", function() {
-        if (!window.CSM_ES_ADMIN) return;
+    const formularioEmpresa = document.getElementById("formDatosEmpresa");
+    const $camposEmpresa = $("#configEmpresaCampos");
+    const $guardarEmpresa = $("#btnGuardarDatosEmpresa");
+    const $mensajeEmpresa = $("#configEmpresaMensaje");
 
-        $("#formDatosEmpresa")[0].reset();
-        $("#configEmpresaNombre").val($("#marcaSistema strong").text().trim());
-        $("#configLogoPreview").attr("src", logoOriginal);
+    let peticionEmpresa = 0;
+    let empresaCargada = false;
+    let guardandoEmpresa = false;
+    let logoEmpresaActual = "";
+
+    function mostrarLogoEmpresa(ruta) {
+        const $imagen = $("#configLogoPreview");
+
+        if (ruta) {
+            $imagen.attr("src", ruta).removeClass("d-none");
+            $("#configLogoPlaceholder").addClass("d-none");
+        } else {
+            $imagen.removeAttr("src").addClass("d-none");
+            $("#configLogoPlaceholder").removeClass("d-none");
+        }
+    }
+
+    $("#btnDatosEmpresa").on("click", async function() {
+        if (!window.CSM_ES_ADMIN || guardandoEmpresa) return;
+
+        const solicitud = ++peticionEmpresa;
+
+        empresaCargada = false;
+        logoEmpresaActual = "";
+
+        formularioEmpresa.reset();
+
+        $camposEmpresa.prop("disabled", true);
+        $guardarEmpresa.prop("disabled", true);
+
+        mostrarLogoEmpresa("");
+
         $("#configLogoError").addClass("d-none").empty();
-        $("#configEmpresaColor").trigger("input");
+
+        $mensajeEmpresa
+            .removeClass("text-danger")
+            .text("Consultando datos de la empresa...");
 
         bootstrap.Modal.getOrCreateInstance(modalEmpresa).show(this);
+
+        try {
+            const r = await $.ajax({
+                url: "php/index.php",
+                type: "POST",
+                dataType: "json",
+                data: {
+                    action: "getDatosEmpresa"
+                }
+            });
+
+            if (solicitud !== peticionEmpresa) return;
+
+            if (!r || r.status !== "ok" || !r.results) {
+                throw new Error(
+                    r?.answer || "No fue posible consultar la empresa."
+                );
+            }
+
+            const empresa = r.results;
+
+            // CARGAR LOS CAMPOS DEL FORMULARIO POR SU NAME
+            Object.entries(empresa).forEach(([nombre, valor]) => {
+                const campo = formularioEmpresa.elements.namedItem(nombre);
+
+                if (!campo || campo.type === "file") return;
+
+                if (campo.type === "checkbox") {
+                    campo.checked = Number(valor) === 1;
+                    return;
+                }
+
+                if (nombre === "monedas_adicionales") {
+                    const monedas = valor ? JSON.parse(valor) : [];
+
+                    if (
+                        !Array.isArray(monedas) ||
+                        monedas.some(moneda => typeof moneda !== "string")
+                    ) {
+                        throw new Error(
+                            "La configuración de divisas no es válida."
+                        );
+                    }
+
+                    campo.value = monedas.join(", ");
+                    return;
+                }
+
+                campo.value = valor ?? "";
+            });
+
+            // IMAGEN EMPRESARIAL ALMACENADA
+            logoEmpresaActual = empresa.img_empresa || "";
+
+            mostrarLogoEmpresa(logoEmpresaActual);
+
+            $("#configEmpresaColor").trigger("input");
+
+            empresaCargada = true;
+
+            $camposEmpresa.prop("disabled", false);
+            $guardarEmpresa.prop("disabled", false);
+            $mensajeEmpresa.empty();
+
+        } catch (error) {
+            if (solicitud !== peticionEmpresa) return;
+
+            $mensajeEmpresa
+                .addClass("text-danger")
+                .text(
+                    error.responseJSON?.answer ||
+                    error.message ||
+                    "No fue posible consultar los datos."
+                );
+        }
     });
 
     // COLOR INSTITUCIONAL
@@ -391,20 +499,24 @@ function bindConfiguracion() {
     $("#configLogo").on("change", function() {
         const campo = this;
         const archivo = campo.files[0];
-        const $error = $("#configLogoError").addClass("d-none").empty();
+        const $error = $("#configLogoError");
 
-        $("#configLogoPreview").attr("src", logoOriginal);
+        $error.addClass("d-none").empty();
+
+        mostrarLogoEmpresa(logoEmpresaActual);
 
         if (!archivo) return;
 
         if (
-            !["image/png","image/jpeg","image/webp"].includes(archivo.type) ||
+            !["image/png", "image/jpeg", "image/webp"].includes(archivo.type) ||
             archivo.size > 2 * 1024 * 1024
         ) {
             campo.value = "";
-            $error.text(
-                "Selecciona una imagen PNG, JPG o WebP de hasta 2 MB."
-            ).removeClass("d-none");
+
+            $error
+                .text("Selecciona una imagen PNG, JPG o WebP de hasta 2 MB.")
+                .removeClass("d-none");
+
             return;
         }
 
@@ -412,7 +524,7 @@ function bindConfiguracion() {
 
         lector.onload = function() {
             if (campo.files[0] === archivo) {
-                $("#configLogoPreview").attr("src", lector.result);
+                mostrarLogoEmpresa(lector.result);
             }
         };
 
@@ -420,10 +532,135 @@ function bindConfiguracion() {
             if (campo.files[0] !== archivo) return;
 
             campo.value = "";
-            $error.text("No se pudo leer la imagen.").removeClass("d-none");
+
+            mostrarLogoEmpresa(logoEmpresaActual);
+
+            $error
+                .text("No se pudo leer la imagen.")
+                .removeClass("d-none");
         };
 
         lector.readAsDataURL(archivo);
+    });
+
+    // GUARDAR DATOS DE LA EMPRESA
+
+    $("#formDatosEmpresa").on("submit", async function(e) {
+        e.preventDefault();
+
+        if (
+            !window.CSM_ES_ADMIN ||
+            !empresaCargada ||
+            guardandoEmpresa
+        ) return;
+
+        if (!this.reportValidity()) return;
+
+        const datos = new FormData(this);
+
+        datos.set("action", "guardarDatosEmpresa");
+
+        // INCLUIR TAMBIÉN LOS SWITCHES DESACTIVADOS
+        this.querySelectorAll(
+            'input[type="checkbox"][name]'
+        ).forEach(campo => {
+            datos.set(campo.name, campo.checked ? "1" : "0");
+        });
+
+        guardandoEmpresa = true;
+
+        $camposEmpresa.prop("disabled", true);
+
+        $guardarEmpresa
+            .prop("disabled", true)
+            .html(
+                '<span class="spinner-border spinner-border-sm me-2"></span>' +
+                'Guardando...'
+            );
+
+        $mensajeEmpresa
+            .removeClass("text-danger")
+            .text("Guardando datos...");
+
+        try {
+            const r = await $.ajax({
+                url: "php/index.php",
+                type: "POST",
+                dataType: "json",
+                data: datos,
+                processData: false,
+                contentType: false
+            });
+
+            if (!r || r.status !== "ok") {
+                throw new Error(
+                    r?.answer || "No fue posible guardar los datos."
+                );
+            }
+
+            empresaCargada = false;
+            guardandoEmpresa = false;
+
+            $(modalEmpresa).one("hidden.bs.modal", function() {
+                Swal.fire({
+                    icon: "success",
+                    title: "Datos actualizados",
+                    text: r.answer,
+                    timer: 1800,
+                    showConfirmButton: false
+                });
+            });
+
+            bootstrap.Modal.getOrCreateInstance(modalEmpresa).hide();
+
+        } catch (error) {
+            $mensajeEmpresa
+                .addClass("text-danger")
+                .text(
+                    error.responseJSON?.answer ||
+                    error.message ||
+                    "No fue posible guardar los datos."
+                );
+
+        } finally {
+            guardandoEmpresa = false;
+
+            $camposEmpresa.prop("disabled", !empresaCargada);
+
+            $guardarEmpresa
+                .prop("disabled", !empresaCargada)
+                .html(
+                    '<i class="bi bi-check2 me-1"></i> Guardar cambios'
+                );
+        }
+    });
+
+    // EVITAR CERRAR EL MODAL MIENTRAS SE ESTÁ GUARDANDO
+
+    $(modalEmpresa).on("hide.bs.modal", function(e) {
+        if (guardandoEmpresa) {
+            e.preventDefault();
+        }
+    });
+
+    // LIMPIAR EL FORMULARIO DE EMPRESA AL CERRAR
+
+    $(modalEmpresa).on("hidden.bs.modal", function() {
+        peticionEmpresa++;
+        empresaCargada = false;
+        logoEmpresaActual = "";
+
+        formularioEmpresa.reset();
+
+        $camposEmpresa.prop("disabled", true);
+        $guardarEmpresa.prop("disabled", true);
+        $mensajeEmpresa.removeClass("text-danger").empty();
+
+        mostrarLogoEmpresa("");
+
+        $("#configLogoError").addClass("d-none").empty();
+        $("#configEmpresaColor").trigger("input");
+        $("#btnConfiguracion").trigger("focus");
     });
 
     // LISTADO DE SUCURSALES
@@ -460,19 +697,11 @@ function bindConfiguracion() {
 
     // EVITAR ENVÍOS HASTA CONECTAR EL BACKEND
 
-    $("#formDatosEmpresa, #formNuevaSucursal").on("submit", function(e) {
+    $("#formNuevaSucursal").on("submit", function(e) {
         e.preventDefault();
     });
 
     // LIMPIAR FORMULARIOS AL CERRAR
-
-    $(modalEmpresa).on("hidden.bs.modal", function() {
-        $("#formDatosEmpresa")[0].reset();
-        $("#configLogoPreview").attr("src", logoOriginal);
-        $("#configLogoError").addClass("d-none").empty();
-        $("#configEmpresaColor").trigger("input");
-        $("#btnConfiguracion").trigger("focus");
-    });
 
     $(modalSucursales).on("hidden.bs.modal", function() {
         $("#formNuevaSucursal")[0].reset();

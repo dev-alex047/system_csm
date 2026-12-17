@@ -10686,6 +10686,550 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
         }
     }
 
+        public function getDatosEmpresa(): array {
+        try {
+            if (!$this->conn) {
+                throw new RuntimeException("Sin conexión.");
+            }
+
+            $this->exigirAdminClientes();
+            $corp = $this->corpClientes();
+
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT
+                    corp_id,
+                    nombre,
+                    razon_social,
+                    rfc,
+                    regimen_fiscal,
+                    tipo_sociedad,
+                    descripcion,
+                    telefono,
+                    whatsapp,
+                    correo,
+                    sitio_web,
+                    direccion,
+                    colonia,
+                    municipio,
+                    estado,
+                    codigo_postal,
+                    pais,
+                    latitud,
+                    longitud,
+                    img_empresa,
+                    color_institucional,
+                    moneda_principal,
+                    monedas_adicionales,
+                    idioma,
+                    zona_horaria,
+                    copias_ticket,
+                    copias_nota,
+                    copias_pedido,
+                    copias_abono,
+                    mostrar_img_ticket,
+                    mostrar_img_nota,
+                    mostrar_iva,
+                    mostrar_precio_unitario_ticket,
+                    mostrar_subtotales_documentos,
+                    ocultar_contacto_cliente,
+                    mensaje_debajo_total,
+                    pie_ticket,
+                    pie_nota,
+                    permitir_venta_sin_stock,
+                    permitir_pedido_sin_stock,
+                    permitir_cotizacion_sin_stock,
+                    fecha_modificacion
+                 FROM corporativos
+                 WHERE corp_id = ?
+                   AND id = 1
+                   AND activo = 1
+                   AND eliminado = 0
+                 LIMIT 1",
+                "s",
+                [$corp]
+            );
+
+            $empresa = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            if (!$empresa) {
+                return [
+                    "status" => "warning",
+                    "answer" => "No se encontró la empresa activa.",
+                    "code" => 404
+                ];
+            }
+
+            $empresa["version"] = hash(
+                "sha256",
+                json_encode(
+                    $empresa,
+                    JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR
+                )
+            );
+
+            return [
+                "status" => "ok",
+                "answer" => "Datos de la empresa consultados.",
+                "results" => $empresa,
+                "code" => 200
+            ];
+
+        } catch (DomainException $e) {
+            return [
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 403
+            ];
+
+        } catch (Throwable $e) {
+            error_log("getDatosEmpresa: " . $e->getMessage());
+
+            return [
+                "status" => "error",
+                "answer" => "No fue posible consultar los datos de la empresa.",
+                "code" => 500
+            ];
+        }
+    }
+
+        public function guardarDatosEmpresa(
+        array $data,
+        ?array $archivo = null
+    ): array {
+        try {
+            $consulta = $this->getDatosEmpresa();
+
+            if ($consulta["status"] !== "ok") {
+                return $consulta;
+            }
+
+            $original = $consulta["results"];
+            $corp = $this->corpClientes();
+
+            // VALIDAR VERSIÓN DE LOS DATOS
+            if (
+                !is_string($data["version"] ?? null) ||
+                !hash_equals($original["version"], $data["version"])
+            ) {
+                return [
+                    "status" => "warning",
+                    "answer" => "Los datos cambiaron. Cierra y vuelve a abrir el formulario.",
+                    "code" => 409
+                ];
+            }
+
+            // CAMPOS EDITABLES Y LONGITUDES PERMITIDAS
+            $longitudes = [
+                "nombre" => 150,
+                "razon_social" => 200,
+                "rfc" => 13,
+                "regimen_fiscal" => 50,
+                "tipo_sociedad" => 100,
+                "descripcion" => 255,
+                "telefono" => 30,
+                "whatsapp" => 30,
+                "correo" => 150,
+                "sitio_web" => 255,
+                "direccion" => 255,
+                "colonia" => 120,
+                "municipio" => 120,
+                "estado" => 120,
+                "codigo_postal" => 10,
+                "pais" => 2,
+                "color_institucional" => 7,
+                "idioma" => 10,
+                "zona_horaria" => 64,
+                "mensaje_debajo_total" => 500,
+                "pie_ticket" => 500,
+                "pie_nota" => 500
+            ];
+
+            $valores = [];
+
+            foreach ($longitudes as $campo => $maximo) {
+                if (!is_string($data[$campo] ?? null)) {
+                    throw new InvalidArgumentException(
+                        "Falta un valor válido para: " . $campo
+                    );
+                }
+
+                $valor = trim($data[$campo]);
+
+                if (
+                    !preg_match('//u', $valor) ||
+                    strpos($valor, "\0") !== false ||
+                    preg_match_all('/./us', $valor) > $maximo
+                ) {
+                    throw new InvalidArgumentException(
+                        "Revisa el contenido de: " . $campo
+                    );
+                }
+
+                $valores[$campo] = $valor === "" ? null : $valor;
+            }
+
+            if ($valores["nombre"] === null) {
+                throw new InvalidArgumentException(
+                    "El nombre de la empresa es obligatorio."
+                );
+            }
+
+            if ($valores["rfc"] !== null) {
+                $valores["rfc"] = strtoupper($valores["rfc"]);
+            }
+
+            // CORREO ELECTRÓNICO
+            if (
+                $valores["correo"] !== null &&
+                !filter_var($valores["correo"], FILTER_VALIDATE_EMAIL)
+            ) {
+                throw new InvalidArgumentException(
+                    "Introduce un correo electrónico válido."
+                );
+            }
+
+            // SITIO WEB
+            if ($valores["sitio_web"] !== null) {
+                if (
+                    !filter_var($valores["sitio_web"], FILTER_VALIDATE_URL) ||
+                    !in_array(
+                        strtolower((string)parse_url(
+                            $valores["sitio_web"],
+                            PHP_URL_SCHEME
+                        )),
+                        ["http", "https"],
+                        true
+                    )
+                ) {
+                    throw new InvalidArgumentException(
+                        "Introduce una dirección web válida."
+                    );
+                }
+            }
+
+            // COLOR INSTITUCIONAL
+            $valores["color_institucional"] = strtoupper(
+                $valores["color_institucional"] ?? ""
+            );
+
+            if (!preg_match(
+                '/^#[0-9A-F]{6}$/D',
+                $valores["color_institucional"]
+            )) {
+                throw new InvalidArgumentException(
+                    "El color institucional no es válido."
+                );
+            }
+
+            // PAÍS, IDIOMA Y ZONA HORARIA
+            $valores["pais"] = strtoupper($valores["pais"] ?? "");
+
+            if (!preg_match('/^[A-Z]{2}$/D', $valores["pais"])) {
+                throw new InvalidArgumentException(
+                    "El código de país no es válido."
+                );
+            }
+
+            if (!preg_match(
+                '/^[a-z]{2}(?:-[A-Z]{2})?$/D',
+                $valores["idioma"] ?? ""
+            )) {
+                throw new InvalidArgumentException("Idioma no válido.");
+            }
+
+            if (!in_array(
+                $valores["zona_horaria"],
+                DateTimeZone::listIdentifiers(),
+                true
+            )) {
+                throw new InvalidArgumentException("Zona horaria no válida.");
+            }
+
+            // COORDENADAS GEOGRÁFICAS
+            foreach (["latitud" => 90, "longitud" => 180] as $campo => $limite) {
+                if (!is_string($data[$campo] ?? null)) {
+                    throw new InvalidArgumentException(
+                        "Coordenada no válida: " . $campo
+                    );
+                }
+
+                $valor = trim($data[$campo]);
+
+                if ($valor === "") {
+                    $valores[$campo] = null;
+                    continue;
+                }
+
+                if (
+                    !preg_match('/^-?\d{1,3}(?:\.\d{1,6})?$/D', $valor) ||
+                    abs((float)$valor) > $limite
+                ) {
+                    throw new InvalidArgumentException(
+                        "Coordenada no válida: " . $campo
+                    );
+                }
+
+                $valores[$campo] = number_format((float)$valor, 6, ".", "");
+            }
+
+            if (
+                ($valores["latitud"] === null) !==
+                ($valores["longitud"] === null)
+            ) {
+                throw new InvalidArgumentException(
+                    "Introduce ambas coordenadas o deja ambas vacías."
+                );
+            }
+
+            // MONEDAS ADICIONALES
+            // LA MONEDA PRINCIPAL NO SE MODIFICA TODAVÍA
+            if (
+                !is_string($data["monedas_adicionales"] ?? null) ||
+                strlen($data["monedas_adicionales"]) > 200
+            ) {
+                throw new InvalidArgumentException(
+                    "Revisa las monedas adicionales."
+                );
+            }
+
+            $monedas = preg_split(
+                '/\s*,\s*/',
+                strtoupper(trim($data["monedas_adicionales"])),
+                -1,
+                PREG_SPLIT_NO_EMPTY
+            );
+
+            $divisas = [];
+
+            foreach ($monedas as $moneda) {
+                if (!preg_match('/^[A-Z]{3}$/D', $moneda)) {
+                    throw new InvalidArgumentException(
+                        "Código de moneda no válido: " . $moneda
+                    );
+                }
+
+                if ($moneda !== $original["moneda_principal"]) {
+                    $divisas[] = $moneda;
+                }
+            }
+
+            $divisas = array_values(array_unique($divisas));
+
+            $valores["monedas_adicionales"] = $divisas
+                ? json_encode($divisas, JSON_THROW_ON_ERROR)
+                : null;
+
+            // CANTIDAD DE IMPRESIONES
+            foreach ([
+                "copias_ticket",
+                "copias_nota",
+                "copias_pedido",
+                "copias_abono"
+            ] as $campo) {
+                if (!in_array($data[$campo] ?? null, ["1", "2"], true)) {
+                    throw new InvalidArgumentException(
+                        "Número de copias no válido: " . $campo
+                    );
+                }
+
+                $valores[$campo] = (int)$data[$campo];
+            }
+
+            // CONFIGURACIONES DE IMPRESIÓN E INVENTARIO
+            foreach ([
+                "mostrar_img_ticket",
+                "mostrar_img_nota",
+                "mostrar_iva",
+                "mostrar_precio_unitario_ticket",
+                "mostrar_subtotales_documentos",
+                "ocultar_contacto_cliente",
+                "permitir_venta_sin_stock",
+                "permitir_pedido_sin_stock",
+                "permitir_cotizacion_sin_stock"
+            ] as $campo) {
+                if (!in_array($data[$campo] ?? null, ["0", "1"], true)) {
+                    throw new InvalidArgumentException(
+                        "Configuración no válida: " . $campo
+                    );
+                }
+
+                $valores[$campo] = (int)$data[$campo];
+            }
+
+            // PROCESAR NUEVA IMAGEN, SI FUE SELECCIONADA
+            $archivoNuevo = null;
+
+            if (
+                $archivo !== null &&
+                ($archivo["error"] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE
+            ) {
+                if (
+                    ($archivo["error"] ?? null) !== UPLOAD_ERR_OK ||
+                    !is_string($archivo["tmp_name"] ?? null) ||
+                    !is_uploaded_file($archivo["tmp_name"])
+                ) {
+                    throw new InvalidArgumentException(
+                        "No fue posible recibir la imagen."
+                    );
+                }
+
+                $tamano = filesize($archivo["tmp_name"]);
+
+                if ($tamano === false || $tamano < 1 || $tamano > 2 * 1024 * 1024) {
+                    throw new InvalidArgumentException(
+                        "La imagen debe pesar como máximo 2 MB."
+                    );
+                }
+
+                $contenido = file_get_contents($archivo["tmp_name"]);
+
+                if ($contenido === false) {
+                    throw new RuntimeException("No se pudo leer la imagen.");
+                }
+
+                // REUTILIZAR EL PROCESAMIENTO EXISTENTE
+                $imagen = $this->prepararImagenProducto($contenido);
+
+                $directorio = dirname(__DIR__) . "/uploads/empresas";
+
+                if (!is_dir($directorio) || !is_writable($directorio)) {
+                    throw new RuntimeException(
+                        "El directorio de imágenes no está disponible."
+                    );
+                }
+
+                $nombreArchivo = bin2hex(random_bytes(16)) . ".jpg";
+                $archivoNuevo = $directorio . "/" . $nombreArchivo;
+
+                if (
+                    @file_put_contents($archivoNuevo, $imagen, LOCK_EX)
+                    !== strlen($imagen)
+                ) {
+                    @unlink($archivoNuevo);
+                    throw new RuntimeException("No se pudo guardar la imagen.");
+                }
+
+                $valores["img_empresa"] = "uploads/empresas/" . $nombreArchivo;
+            }
+
+            // ACTUALIZAR ÚNICAMENTE LOS CAMPOS MODIFICADOS
+            $set = [];
+            $parametros = [];
+
+            foreach ($valores as $campo => $valor) {
+                if (
+                    $original[$campo] === $valor ||
+                    (
+                        $original[$campo] !== null &&
+                        $valor !== null &&
+                        (string)$original[$campo] === (string)$valor
+                    )
+                ) {
+                    continue;
+                }
+
+                $set[] = "`" . $campo . "` = ?";
+                $parametros[] = $valor;
+            }
+
+            if (!$set) {
+                return [
+                    "status" => "ok",
+                    "answer" => "No hay cambios pendientes.",
+                    "code" => 200
+                ];
+            }
+
+            // AUDITORÍA
+            $ip = filter_var(
+                $_SERVER["REMOTE_ADDR"] ?? "",
+                FILTER_VALIDATE_IP
+            ) ?: null;
+
+            $set[] = "fecha_modificacion = UTC_TIMESTAMP()";
+            $set[] = "ip_modificacion = ?";
+            $parametros[] = $ip;
+
+            $sql = "UPDATE corporativos
+                    SET " . implode(", ", $set) . "
+                    WHERE corp_id = ?
+                      AND id = 1
+                      AND activo = 1
+                      AND eliminado = 0";
+
+            $parametros[] = $corp;
+
+            // EVITAR SOBREESCRIBIR MODIFICACIONES CONCURRENTES
+            unset($original["corp_id"], $original["version"]);
+
+            foreach ($original as $campo => $valor) {
+                $sql .= " AND CAST(`" . $campo . "` AS BINARY)
+                          <=> CAST(? AS BINARY)";
+                $parametros[] = $valor;
+            }
+
+            $stmt = $this->ejecutarSqlVenta(
+                $sql,
+                str_repeat("s", count($parametros)),
+                $parametros
+            );
+
+            $afectadas = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($afectadas === 0) {
+                if ($archivoNuevo !== null) {
+                    @unlink($archivoNuevo);
+                }
+
+                $actual = $this->getDatosEmpresa();
+
+                if (
+                    $actual["status"] === "ok" &&
+                    hash_equals(
+                        $consulta["results"]["version"],
+                        $actual["results"]["version"]
+                    )
+                ) {
+                    return [
+                        "status" => "ok",
+                        "answer" => "No hay cambios pendientes.",
+                        "code" => 200
+                    ];
+                }
+
+                return [
+                    "status" => "warning",
+                    "answer" => "La empresa fue modificada. Vuelve a consultar los datos.",
+                    "code" => 409
+                ];
+            }
+
+            return [
+                "status" => "ok",
+                "answer" => "Datos de la empresa actualizados correctamente.",
+                "code" => 200
+            ];
+
+        } catch (InvalidArgumentException $e) {
+            return [
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 400
+            ];
+
+        } catch (Throwable $e) {
+            error_log("guardarDatosEmpresa: " . $e->getMessage());
+
+            return [
+                "status" => "error",
+                "answer" => "No fue posible actualizar los datos de la empresa.",
+                "code" => 500
+            ];
+        }
+    }
+
     public function getClientes(array $data = []): array {
         try {
             if (!$this->conn) throw new RuntimeException('Sin conexión.');
@@ -16998,6 +17542,61 @@ if ($categoriaId > 0) {
                         $campos["precio_variable"]
                     )
                 );
+
+                // CALCULAR MARGEN DE GANANCIA
+
+                $tipoMargen = $d["tipo_margen"] ?? "COSTO";
+
+                if (!in_array($tipoMargen, ["COSTO", "VENTA"], true)) {
+
+                    throw new InvalidArgumentException(
+                        "Selecciona un método de cálculo de ganancia válido."
+                    );
+
+                }
+
+                $campos["tipo_margen"] = $tipoMargen;
+                $campos["profit_margin"] = null;
+
+                // CALCULAR MARGEN O INCREMENTO
+
+                if ($modo === "NORMAL") {
+
+                    $costo = $this->centavosVenta(
+                        $campos["purchase_price"]
+                    );
+
+                    $publico = $this->centavosVenta(
+                        $campos["public_price"]
+                    );
+
+                    if ($costo !== null && $costo > 0 &&
+                        $publico !== null && $publico > 0) {
+
+                        $base = $tipoMargen === "COSTO"
+                            ? $costo
+                            : $publico;
+
+                        $margen100 = round(
+                            ($publico - $costo) * 10000 / $base,
+                            0,
+                            PHP_ROUND_HALF_UP
+                        );
+
+                        if (abs($margen100) <= 99999999) {
+
+                            $campos["profit_margin"] = number_format(
+                                $margen100 / 10000,
+                                4,
+                                ".",
+                                ""
+                            );
+
+                        }
+
+                    }
+
+                }
 
                 if (
                     $modo === "NORMAL" &&

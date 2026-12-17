@@ -3433,185 +3433,518 @@
 
             <div class="modal-body config-modal-body">
 
-                <!-- IDENTIDAD COMERCIAL -->
+                <fieldset id="configEmpresaCampos" class="border-0 p-0 m-0" disabled>
 
-                <section class="config-seccion">
+                    <input type="hidden" name="version">
 
-                    <h3>
-                        <i class="bi bi-building"></i>
-                        Identidad comercial
-                    </h3>
+                    <!-- IDENTIDAD COMERCIAL -->
+                    <section class="config-seccion">
 
-                    <div class="config-logo-fila">
+                        <h3>
+                            <i class="bi bi-building"></i>
+                            Identidad comercial
+                        </h3>
 
-                        <div class="config-logo-preview">
-                            <img id="configLogoPreview"
-                                 src="https://www.sanmncorp.com/control_contable/recursos/logo.png"
-                                 alt="Logotipo de la empresa">
+                        <div class="config-logo-fila">
+
+                            <div class="config-logo-preview">
+                                <img id="configLogoPreview"
+                                     class="d-none"
+                                     alt="Logotipo de la empresa">
+
+                                <i id="configLogoPlaceholder"
+                                   class="bi bi-building fs-1"></i>
+                            </div>
+
+                            <div class="flex-grow-1">
+                                <label for="configLogo" class="form-label">
+                                    Logotipo de la empresa
+                                </label>
+
+                                <input type="file" class="form-control"
+                                       id="configLogo" name="img_empresa"
+                                       accept="image/png,image/jpeg,image/webp">
+
+                                <small class="config-ayuda">
+                                    PNG, JPG o WebP. Máximo 2 MB.
+                                </small>
+
+                                <small class="text-danger d-none"
+                                       id="configLogoError" role="alert"></small>
+                            </div>
+
                         </div>
 
-                        <div class="flex-grow-1">
-                            <label for="configLogo" class="form-label">
-                                Logotipo de la empresa
+                        <div class="row g-3">
+
+                            <div class="col-md-7">
+                                <label for="configEmpresaNombre" class="form-label">
+                                    Nombre comercial
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaNombre" name="nombre"
+                                       maxlength="150" required>
+                            </div>
+
+                            <div class="col-md-5">
+                                <label for="configEmpresaColor" class="form-label">
+                                    Color institucional
+                                </label>
+
+                                <div class="config-color-control">
+                                    <input type="color" id="configEmpresaColor"
+                                           name="color_institucional" value="#086b47">
+                                    <output id="configColorHex">#086B47</output>
+                                </div>
+                            </div>
+
+                            <div class="col-md-7">
+                                <label for="configEmpresaRazon" class="form-label">
+                                    Razón social
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaRazon" name="razon_social"
+                                       maxlength="200">
+                            </div>
+
+                            <div class="col-md-5">
+                                <label for="configEmpresaRfc" class="form-label">RFC</label>
+                                <input type="text" class="form-control text-uppercase"
+                                       id="configEmpresaRfc" name="rfc" maxlength="13">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaRegimen" class="form-label">
+                                    Régimen fiscal
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaRegimen" name="regimen_fiscal"
+                                       maxlength="50">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaSociedad" class="form-label">
+                                    Tipo de sociedad
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaSociedad" name="tipo_sociedad"
+                                       maxlength="100">
+                            </div>
+
+                            <div class="col-12">
+                                <label for="configEmpresaDescripcion" class="form-label">
+                                    Descripción de la empresa
+                                </label>
+                                <textarea class="form-control"
+                                          id="configEmpresaDescripcion"
+                                          name="descripcion" rows="2"
+                                          maxlength="255"></textarea>
+                            </div>
+
+                        </div>
+
+                    </section>
+
+                    <!-- CONTACTO -->
+                    <section class="config-seccion">
+
+                        <h3>
+                            <i class="bi bi-person-lines-fill"></i>
+                            Información de contacto
+                        </h3>
+
+                        <div class="row g-3">
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaTelefono" class="form-label">
+                                    Teléfono
+                                </label>
+                                <input type="tel" class="form-control"
+                                       id="configEmpresaTelefono" name="telefono"
+                                       maxlength="30">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaWhatsapp" class="form-label">
+                                    WhatsApp
+                                </label>
+                                <input type="tel" class="form-control"
+                                       id="configEmpresaWhatsapp" name="whatsapp"
+                                       maxlength="30">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaCorreo" class="form-label">
+                                    Correo electrónico
+                                </label>
+                                <input type="email" class="form-control"
+                                       id="configEmpresaCorreo" name="correo"
+                                       maxlength="150">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaWeb" class="form-label">
+                                    Página web
+                                </label>
+                                <input type="url" class="form-control"
+                                       id="configEmpresaWeb" name="sitio_web"
+                                       placeholder="https://"
+                                       maxlength="255">
+                            </div>
+
+                        </div>
+
+                    </section>
+
+                    <!-- DOMICILIO Y UBICACIÓN -->
+                    <section class="config-seccion">
+
+                        <h3>
+                            <i class="bi bi-geo-alt"></i>
+                            Domicilio y ubicación
+                        </h3>
+
+                        <div class="row g-3">
+
+                            <div class="col-12">
+                                <label for="configEmpresaDireccion" class="form-label">
+                                    Dirección
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaDireccion" name="direccion"
+                                       maxlength="255">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaColonia" class="form-label">
+                                    Colonia
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaColonia" name="colonia"
+                                       maxlength="120">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaMunicipio" class="form-label">
+                                    Municipio
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaMunicipio" name="municipio"
+                                       maxlength="120">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaEstado" class="form-label">
+                                    Estado
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaEstado" name="estado"
+                                       maxlength="120">
+                            </div>
+
+                            <div class="col-md-3">
+                                <label for="configEmpresaCP" class="form-label">
+                                    Código postal
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configEmpresaCP" name="codigo_postal"
+                                       maxlength="10">
+                            </div>
+
+                            <div class="col-md-3">
+                                <label for="configEmpresaPais" class="form-label">
+                                    País
+                                </label>
+                                <input type="text" class="form-control text-uppercase"
+                                       id="configEmpresaPais" name="pais"
+                                       maxlength="2" placeholder="MX" required>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaLatitud" class="form-label">
+                                    Latitud
+                                </label>
+                                <input type="number" class="form-control"
+                                       id="configEmpresaLatitud" name="latitud"
+                                       min="-90" max="90" step="0.000001">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configEmpresaLongitud" class="form-label">
+                                    Longitud
+                                </label>
+                                <input type="number" class="form-control"
+                                       id="configEmpresaLongitud" name="longitud"
+                                       min="-180" max="180" step="0.000001">
+                            </div>
+
+                        </div>
+
+                    </section>
+
+                    <!-- MONEDAS Y REGIÓN -->
+                    <section class="config-seccion">
+
+                        <h3>
+                            <i class="bi bi-currency-exchange"></i>
+                            Monedas y región
+                        </h3>
+
+                        <div class="row g-3">
+
+                            <div class="col-md-6">
+                                <label for="configMonedaPrincipal" class="form-label">
+                                    Moneda principal
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configMonedaPrincipal"
+                                       name="moneda_principal" readonly>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configMonedasAdicionales" class="form-label">
+                                    Divisas adicionales
+                                </label>
+                                <input type="text" class="form-control text-uppercase"
+                                       id="configMonedasAdicionales"
+                                       name="monedas_adicionales"
+                                       placeholder="USD, EUR, CAD" maxlength="200">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configIdioma" class="form-label">Idioma</label>
+                                <select class="form-select"
+                                        id="configIdioma" name="idioma" required>
+                                    <option value="es-MX">Español (México)</option>
+                                    <option value="es-ES">Español (España)</option>
+                                    <option value="en-US">Inglés (Estados Unidos)</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configZonaHoraria" class="form-label">
+                                    Zona horaria
+                                </label>
+                                <input type="text" class="form-control"
+                                       id="configZonaHoraria" name="zona_horaria"
+                                       maxlength="64" required>
+                            </div>
+
+                        </div>
+
+                    </section>
+
+                    <!-- IMPRESIÓN -->
+                    <section class="config-seccion">
+
+                        <h3>
+                            <i class="bi bi-printer"></i>
+                            Impresión de documentos
+                        </h3>
+
+                        <div class="row g-3">
+
+                            <div class="col-md-6">
+                                <label for="configCopiasTicket" class="form-label">
+                                    Copias de ticket
+                                </label>
+                                <select class="form-select"
+                                        id="configCopiasTicket" name="copias_ticket">
+                                    <option value="1">1 copia</option>
+                                    <option value="2">2 copias</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configCopiasNota" class="form-label">
+                                    Copias de nota
+                                </label>
+                                <select class="form-select"
+                                        id="configCopiasNota" name="copias_nota">
+                                    <option value="1">1 copia</option>
+                                    <option value="2">2 copias</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configCopiasPedido" class="form-label">
+                                    Copias de pedido
+                                </label>
+                                <select class="form-select"
+                                        id="configCopiasPedido" name="copias_pedido">
+                                    <option value="1">1 copia</option>
+                                    <option value="2">2 copias</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label for="configCopiasAbono" class="form-label">
+                                    Copias de abono
+                                </label>
+                                <select class="form-select"
+                                        id="configCopiasAbono" name="copias_abono">
+                                    <option value="1">1 copia</option>
+                                    <option value="2">2 copias</option>
+                                </select>
+                            </div>
+
+                        </div>
+
+                        <hr>
+
+                        <div class="d-grid gap-3">
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="mostrar_img_ticket">
+                                <span class="form-check-label">
+                                    Mostrar logotipo en tickets
+                                </span>
                             </label>
 
-                            <input type="file" class="form-control"
-                                   id="configLogo"
-                                   accept="image/png,image/jpeg,image/webp">
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="mostrar_img_nota">
+                                <span class="form-check-label">
+                                    Mostrar logotipo en notas
+                                </span>
+                            </label>
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="mostrar_iva">
+                                <span class="form-check-label">
+                                    Mostrar IVA en los documentos
+                                </span>
+                            </label>
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="mostrar_precio_unitario_ticket">
+                                <span class="form-check-label">
+                                    Mostrar precios unitarios en tickets
+                                </span>
+                            </label>
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="mostrar_subtotales_documentos">
+                                <span class="form-check-label">
+                                    Mostrar subtotales por concepto
+                                </span>
+                            </label>
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="ocultar_contacto_cliente">
+                                <span class="form-check-label">
+                                    Ocultar información de contacto del cliente
+                                </span>
+                            </label>
+
+                        </div>
+
+                        <hr>
+
+                        <div class="row g-3">
+
+                            <div class="col-12">
+                                <label for="configMensajeTotal" class="form-label">
+                                    Mensaje debajo del total
+                                </label>
+                                <textarea class="form-control"
+                                          id="configMensajeTotal"
+                                          name="mensaje_debajo_total"
+                                          placeholder="Gracias por su compra"
+                                          rows="2" maxlength="500"></textarea>
+                            </div>
+
+                            <div class="col-12">
+                                <label for="configPieTicket" class="form-label">
+                                    Pie del ticket
+                                </label>
+                                <textarea class="form-control"
+                                          id="configPieTicket" name="pie_ticket"
+                                          placeholder="Gracias por su preferencia"
+                                          rows="2" maxlength="500"></textarea>
+                            </div>
+
+                            <div class="col-12">
+                                <label for="configPieNota" class="form-label">
+                                    Pie de la nota de venta
+                                </label>
+                                <textarea class="form-control"
+                                          id="configPieNota" name="pie_nota"
+                                          rows="2" maxlength="500"></textarea>
+                            </div>
+
+                        </div>
+
+                    </section>
+
+                    <!-- INVENTARIO -->
+                    <section class="config-seccion">
+
+                        <h3>
+                            <i class="bi bi-box-seam"></i>
+                            Configuración de inventario
+                        </h3>
+
+                        <div class="d-grid gap-3">
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="permitir_venta_sin_stock">
+                                <span class="form-check-label">
+                                    Permitir ventas sin existencias
+                                </span>
+                            </label>
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="permitir_pedido_sin_stock">
+                                <span class="form-check-label">
+                                    Permitir pedidos sin existencias
+                                </span>
+                            </label>
+
+                            <label class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox"
+                                       name="permitir_cotizacion_sin_stock">
+                                <span class="form-check-label">
+                                    Permitir cotizaciones sin existencias
+                                </span>
+                            </label>
 
                             <small class="config-ayuda">
-                                PNG, JPG o WebP. Máximo 2 MB.
+                                Estas preferencias se aplicarán al integrar la
+                                configuración con el módulo correspondiente.
                             </small>
 
-                            <small class="text-danger d-none"
-                                   id="configLogoError" role="alert"></small>
                         </div>
 
-                    </div>
+                    </section>
 
-                    <div class="row g-3">
-
-                        <div class="col-md-7">
-                            <label for="configEmpresaNombre" class="form-label">
-                                Nombre comercial
-                            </label>
-                            <input type="text" class="form-control"
-                                   id="configEmpresaNombre" name="nombre"
-                                   maxlength="120" required>
-                        </div>
-
-                        <div class="col-md-5">
-                            <label for="configEmpresaColor" class="form-label">
-                                Color institucional
-                            </label>
-
-                            <div class="config-color-control">
-                                <input type="color" id="configEmpresaColor"
-                                       name="color" value="#086b47">
-                                <output id="configColorHex">#086B47</output>
-                            </div>
-                        </div>
-
-                        <div class="col-md-7">
-                            <label for="configEmpresaRazon" class="form-label">
-                                Razón social
-                            </label>
-                            <input type="text" class="form-control"
-                                   id="configEmpresaRazon" name="razon_social"
-                                   maxlength="180">
-                        </div>
-
-                        <div class="col-md-5">
-                            <label for="configEmpresaRfc" class="form-label">
-                                RFC
-                            </label>
-                            <input type="text" class="form-control"
-                                   id="configEmpresaRfc" name="rfc"
-                                   maxlength="13">
-                        </div>
-
-                    </div>
-
-                </section>
-
-                <!-- CONTACTO -->
-
-                <section class="config-seccion">
-
-                    <h3>
-                        <i class="bi bi-geo-alt"></i>
-                        Información de contacto
-                    </h3>
-
-                    <div class="row g-3">
-
-                        <div class="col-12">
-                            <label for="configEmpresaDireccion" class="form-label">
-                                Dirección
-                            </label>
-                            <input type="text" class="form-control"
-                                   id="configEmpresaDireccion"
-                                   name="direccion" maxlength="250">
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="configEmpresaTelefono" class="form-label">
-                                Teléfono
-                            </label>
-                            <input type="tel" class="form-control"
-                                   id="configEmpresaTelefono"
-                                   name="telefono" maxlength="30">
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="configEmpresaCorreo" class="form-label">
-                                Correo electrónico
-                            </label>
-                            <input type="email" class="form-control"
-                                   id="configEmpresaCorreo"
-                                   name="correo" maxlength="150">
-                        </div>
-
-                    </div>
-
-                </section>
-
-                <!-- IMPRESIÓN -->
-
-                <section class="config-seccion">
-
-                    <h3>
-                        <i class="bi bi-printer"></i>
-                        Impresión de ventas
-                    </h3>
-
-                    <div class="row g-3">
-
-                        <div class="col-md-6">
-                            <label for="configCopiasTicket" class="form-label">
-                                Copias de ticket
-                            </label>
-
-                            <select class="form-select"
-                                    id="configCopiasTicket" name="copias_ticket">
-                                <option value="1">1 copia - Cliente</option>
-                                <option value="2">2 copias - Cliente y negocio</option>
-                            </select>
-                        </div>
-
-                        <div class="col-md-6">
-                            <label for="configCopiasNota" class="form-label">
-                                Copias de nota
-                            </label>
-
-                            <select class="form-select"
-                                    id="configCopiasNota" name="copias_nota">
-                                <option value="1">1 copia - Cliente</option>
-                                <option value="2">2 copias - Cliente y negocio</option>
-                            </select>
-                        </div>
-
-                    </div>
-
-                </section>
+                </fieldset>
 
             </div>
 
             <div class="modal-footer config-modal-footer">
 
-                <small class="config-ayuda me-auto">
-                    Guardado pendiente de habilitar.
-                </small>
-
+                <small class="config-ayuda me-auto"
+       id="configEmpresaMensaje"
+       role="status"
+       aria-live="polite"></small>
                 <button type="button" class="btn btn-outline-secondary"
                         data-bs-dismiss="modal">
                     Cerrar
                 </button>
 
-                <button type="submit" class="btn config-btn-primario" disabled>
-                    <i class="bi bi-check2 me-1"></i>
-                    Guardar cambios
-                </button>
+                <button type="submit" class="btn config-btn-primario"
+        id="btnGuardarDatosEmpresa" disabled>
+    <i class="bi bi-check2 me-1"></i>
+    Guardar cambios
+</button>
 
             </div>
 
@@ -3730,7 +4063,7 @@
 
                 <input type="text" class="form-control"
                        id="configSucursalNombre" name="nombre"
-                       placeholder="Ej. Centro o Patio"
+                       placeholder=""
                        maxlength="120" required>
             </div>
 
