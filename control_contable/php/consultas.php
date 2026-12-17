@@ -6737,33 +6737,37 @@ public function generarConcentradoCxc($data) {
                 str_repeat('i',count($ids)),$ids
             );*/
 
-$stmt = $this->ejecutarSqlVenta(
-    "SELECT si.sale_id, si.product_id, si.manual_name,
-            si.manual_code, si.quantity, si.price, si.total,
-            
-COALESCE(
-    NULLIF(TRIM(si.unit_code), ''),
-    NULLIF(TRIM(p_id.unit), ''),
-    p_codigo.unit,
-    '-'
-) AS unidad
-
-     FROM sale_items si
-     LEFT JOIN products p_id
-         ON p_id.id = si.product_id
-     LEFT JOIN (
-         SELECT code, MAX(NULLIF(TRIM(unit), '')) AS unit
-         FROM products
-         WHERE code IS NOT NULL AND code <> ''
-         GROUP BY code
-         HAVING COUNT(*) = 1
-     ) p_codigo
-         ON p_codigo.code = si.manual_code
-     WHERE si.sale_id IN ($marcas)
-     ORDER BY si.sale_id, si.id",
-    str_repeat('i', count($ids)),
-    $ids
-);
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT si.sale_id, si.product_id, si.manual_name,
+                        si.manual_code, si.quantity, si.price, si.total,
+                        COALESCE(
+                            NULLIF(TRIM(si.unit_code), ''),
+                            NULLIF(TRIM(p_id.unit), ''),
+                            p_codigo.unit,
+                            '-'
+                        ) AS unidad
+                 FROM sale_items si
+                 INNER JOIN sales s
+                    ON s.id = si.sale_id
+                    AND s.corp_id = ?
+                 LEFT JOIN products p_id
+                    ON p_id.id = si.product_id
+                    AND p_id.corp_id = s.corp_id
+                 LEFT JOIN (
+                    SELECT corp_id, code,
+                           MAX(NULLIF(TRIM(unit), '')) AS unit
+                    FROM products
+                    WHERE code IS NOT NULL AND code <> ''
+                    GROUP BY corp_id, code
+                    HAVING COUNT(*) = 1
+                 ) p_codigo
+                    ON p_codigo.code = si.manual_code
+                    AND p_codigo.corp_id = s.corp_id
+                 WHERE si.sale_id IN ($marcas)
+                 ORDER BY si.sale_id, si.id",
+                's' . str_repeat('i', count($ids)),
+                array_merge([$this->corpClientes()], $ids)
+            );
 
             $filas=$stmt->get_result();
 
@@ -10831,8 +10835,11 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
         }
     }
 
-    public function guardarSucursal(array $data = []): array {
-        $transaccion = false;
+        public function guardarSucursal(array $data = []): array {
+
+        $creada = false;
+        $nuevoCorp = '';
+        $corp = '';
 
         try {
 
@@ -10841,7 +10848,7 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
             $nombre = $this->textoVenta($data, 'nombre', 120);
             $password = $data['password'] ?? null;
 
-            // VALIDAR NOMBRE
+            // VALIDAR NOMBRE DE LA SUCURSAL.
 
             if (
                 $nombre === '' ||
@@ -10855,7 +10862,7 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 );
             }
 
-            // VALIDAR CONTRASEÑA INICIAL
+            // VALIDAR CONTRASEÑA.
 
             if (
                 !is_string($password) ||
@@ -10870,7 +10877,7 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 );
             }
 
-            // VALIDAR SWITCHES
+            // OPCIONES DE COPIA.
 
             $copiar = [];
 
@@ -10900,13 +10907,15 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 );
             }
 
-            // GENERAR IDENTIFICADOR DE LA SUCURSAL
+            // GENERAR CORP_ID DE LA SUCURSAL.
 
             $slug = strtr($nombre, [
-                'Á'=>'a', 'É'=>'e', 'Í'=>'i',
-                'Ó'=>'o', 'Ú'=>'u', 'Ü'=>'u', 'Ñ'=>'n',
-                'á'=>'a', 'é'=>'e', 'í'=>'i',
-                'ó'=>'o', 'ú'=>'u', 'ü'=>'u', 'ñ'=>'n'
+                'Á' => 'a', 'É' => 'e', 'Í' => 'i',
+                'Ó' => 'o', 'Ú' => 'u', 'Ü' => 'u',
+                'Ñ' => 'n',
+                'á' => 'a', 'é' => 'e', 'í' => 'i',
+                'ó' => 'o', 'ú' => 'u', 'ü' => 'u',
+                'ñ' => 'n'
             ]);
 
             $slug = strtolower($slug);
@@ -10919,11 +10928,11 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
 
             if ($slug === '' || strlen($nuevoCorp) > 80) {
                 throw new InvalidArgumentException(
-                    'El nombre de la sucursal no permite generar una clave válida.'
+                    'El nombre no permite generar una clave válida.'
                 );
             }
 
-            // EVITAR DUPLICADOS, INCLUSO LOS ELIMINADOS
+            // VALIDAR QUE NO EXISTA.
 
             $existente = $this->filaCosteo(
                 "SELECT corp_id
@@ -10940,65 +10949,6 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 );
             }
 
-            // VALIDAR DISPONIBILIDAD DE LAS COPIAS
-
-            if ($copiar['productos'] || $copiar['proveedores']) {
-                throw new UnexpectedValueException(
-                    'La copia de productos y proveedores todavía requiere '
-                    . 'completar la configuración de sus catálogos relacionados.'
-                );
-            }
-
-            $requiereCopia = $copiar['clientes'] || $copiar['prospectos'];
-
-            if ($requiereCopia) {
-
-                $base = $this->filaCosteo(
-                    "SELECT DATABASE() AS nombre"
-                );
-
-                if (($base['nombre'] ?? '') !== 'inventario_pruebas') {
-                    throw new UnexpectedValueException(
-                        'La copia de catálogos debe validarse primero '
-                        . 'en una base de datos de pruebas independiente.'
-                    );
-                }
-
-                $motores = $this->filasCosteo(
-                    "SELECT TABLE_NAME, ENGINE
-                     FROM information_schema.TABLES
-                     WHERE TABLE_SCHEMA = DATABASE()
-                       AND TABLE_NAME IN (
-                           'corporativos',
-                           'clientes',
-                           'clientes_grupos'
-                       )"
-                );
-
-                if (count($motores) !== 3) {
-                    throw new RuntimeException(
-                        'No se encontraron todas las tablas necesarias.'
-                    );
-                }
-
-                foreach ($motores as $tabla) {
-                    if (strcasecmp($tabla['ENGINE'], 'InnoDB') !== 0) {
-                        throw new UnexpectedValueException(
-                            'Las tablas de copia deben admitir transacciones '
-                            . 'para garantizar un alta completa.'
-                        );
-                    }
-                }
-
-                if (!$this->conn->begin_transaction()) {
-                    throw new RuntimeException(
-                        'No fue posible iniciar la operación.'
-                    );
-                }
-
-                $transaccion = true;
-            }
-
             $passwordHash = password_hash(
                 $password,
                 PASSWORD_BCRYPT,
@@ -11010,7 +10960,7 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 FILTER_VALIDATE_IP
             ) ?: null;
 
-            // CREAR SUCURSAL
+            // CREAR LA SUCURSAL.
 
             $stmt = $this->ejecutarSqlVenta(
                 "INSERT INTO corporativos (
@@ -11028,6 +10978,7 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                     zona_horaria,
                     color_institucional,
                     ambiente,
+                    configuracion,
                     activo,
                     eliminado,
                     fecha_alta,
@@ -11049,6 +11000,10 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                     zona_horaria,
                     color_institucional,
                     ambiente,
+                    JSON_OBJECT(
+                        'alta_sucursal',
+                        JSON_OBJECT('estado', 'COPIANDO')
+                    ),
                     0,
                     0,
                     UTC_TIMESTAMP(),
@@ -11079,42 +11034,65 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 );
             }
 
-            // COPIAR LOS CATÁLOGOS SOLICITADOS
+            $creada = true;
 
-            $copiados = [
-                'productos' => 0,
-                'proveedores' => 0,
-                'clientes' => 0,
-                'prospectos' => 0
-            ];
+            // COPIAR PRODUCTOS, SERVICIOS Y PROVEEDORES.
 
-            if ($requiereCopia) {
+            $copiados = $this->copiarCatalogosSucursal(
+                $corp,
+                $nuevoCorp,
+                $copiar
+            );
 
-                $personas = $this->copiarPersonasSucursal(
-                    $corp,
-                    $nuevoCorp,
-                    $copiar['clientes'],
-                    $copiar['prospectos']
+            // COPIAR CLIENTES Y PROSPECTOS.
+
+            $personas = $this->copiarPersonasSucursal(
+                $corp,
+                $nuevoCorp,
+                $copiar['clientes'],
+                $copiar['prospectos']
+            );
+
+            $copiados['clientes'] = $personas['clientes'];
+            $copiados['prospectos'] = $personas['prospectos'];
+
+            // FINALIZAR LA PREPARACIÓN.
+
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE corporativos
+                 SET configuracion = JSON_SET(
+                        configuracion,
+                        '$.alta_sucursal.estado',
+                        'LISTA'
+                     ),
+                     fecha_modificacion = UTC_TIMESTAMP()
+                 WHERE corp_id = ?
+                   AND corp_padre_id = ?
+                   AND id = 1
+                   AND activo = 0
+                   AND eliminado = 0
+                   AND JSON_UNQUOTE(
+                       JSON_EXTRACT(
+                           configuracion,
+                           '$.alta_sucursal.estado'
+                       )
+                   ) = 'COPIANDO'",
+                'ss',
+                [$nuevoCorp, $corp]
+            );
+
+            $afectadas = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($afectadas !== 1) {
+                throw new RuntimeException(
+                    'No fue posible confirmar el alta de la sucursal.'
                 );
-
-                $copiados['clientes'] = $personas['clientes'];
-                $copiados['prospectos'] = $personas['prospectos'];
-            }
-
-            if ($transaccion) {
-
-                if (!$this->conn->commit()) {
-                    throw new RuntimeException(
-                        'No fue posible confirmar el alta.'
-                    );
-                }
-
-                $transaccion = false;
             }
 
             return [
                 'status' => 'ok',
-                'answer' => 'Sucursal creada correctamente. Pendiente de activación.',
+                'answer' => 'Sucursal creada correctamente.',
                 'results' => [
                     'corp_id' => $nuevoCorp,
                     'nombre' => $nombre,
@@ -11126,21 +11104,578 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
 
         } catch (Throwable $e) {
 
-            if ($transaccion) {
+            if ($creada) {
+
                 try {
-                    $this->conn->rollback();
-                } catch (Throwable $errorRollback) {
-                    error_log('[SUCURSALES] Error al revertir el alta.');
-                    return [
-                        'status' => 'error',
-                        'answer' => 'Se requiere verificar el estado del alta antes de reintentar.',
-                        'code' => 500
-                    ];
+
+                    $stmt = $this->ejecutarSqlVenta(
+                        "UPDATE corporativos
+                         SET configuracion = JSON_SET(
+                                configuracion,
+                                '$.alta_sucursal.estado',
+                                'ERROR'
+                             ),
+                             fecha_modificacion = UTC_TIMESTAMP()
+                         WHERE corp_id = ?
+                           AND corp_padre_id = ?
+                           AND id = 1
+                           AND activo = 0
+                           AND eliminado = 0
+                           AND JSON_UNQUOTE(
+                               JSON_EXTRACT(
+                                   configuracion,
+                                   '$.alta_sucursal.estado'
+                               )
+                           ) = 'COPIANDO'",
+                        'ss',
+                        [$nuevoCorp, $corp]
+                    );
+
+                    $stmt->close();
+
+                } catch (Throwable $errorEstado) {
+
+                    error_log(
+                        '[SUCURSALES] Error al registrar estado: '
+                        . $nuevoCorp
+                    );
                 }
+
+                error_log(
+                    '[SUCURSALES] ' . $nuevoCorp . ': '
+                    . $e->getMessage()
+                );
+
+                return [
+                    'status' => 'error',
+                    'answer' => 'La preparación de la sucursal no terminó. '
+                        . 'Permanece inactiva y requiere revisión.',
+                    'results' => [
+                        'corp_id' => $nuevoCorp,
+                        'activo' => 0
+                    ],
+                    'code' => 500
+                ];
             }
 
             return $this->errorSucursal($e);
         }
+    }
+
+    private function copiarCatalogosSucursal(
+        string $origen,
+        string $destino,
+        array $copiar
+    ): array {
+
+        $resultados = [
+            'productos' => 0,
+            'proveedores' => 0,
+            'categorias' => 0,
+            'materiales' => 0,
+            'presentaciones' => 0,
+            'listas_precios' => 0,
+            'tarifas' => 0,
+            'precios' => 0
+        ];
+
+        // VERIFICAR QUE LA SUCURSAL ESTÉ INACTIVA.
+
+        $sucursal = $this->filaCosteo(
+            "SELECT corp_id
+             FROM corporativos
+             WHERE corp_id = ?
+               AND corp_padre_id = ?
+               AND id = 1
+               AND activo = 0
+               AND eliminado = 0
+             LIMIT 1",
+            [$destino, $origen]
+        );
+
+        if (!$sucursal || $origen === $destino) {
+            throw new DomainException(
+                'La sucursal de destino no es válida.'
+            );
+        }
+
+        // EVITAR COPIAR SOBRE CATÁLOGOS PREEXISTENTES.
+
+        $tablas = [];
+
+        if ($copiar['proveedores']) {
+            $tablas[] = 'suppliers';
+        }
+
+        if ($copiar['productos']) {
+            $tablas = array_merge($tablas, [
+                'categorias',
+                'products',
+                'materiales_costeo',
+                'materiales_presentaciones',
+                'listas_precios_costeo',
+                'tarifas_material_costeo',
+                'materiales_precios_historial'
+            ]);
+        }
+
+        if ($copiar['clientes'] || $copiar['prospectos']) {
+            $tablas[] = 'clientes';
+            $tablas[] = 'clientes_grupos';
+        }
+
+        foreach ($tablas as $tabla) {
+
+            $registro = $this->filaCosteo(
+                "SELECT COUNT(*) AS total
+                 FROM `{$tabla}`
+                 WHERE corp_id = ?",
+                [$destino]
+            );
+
+            if ((int)$registro['total'] !== 0) {
+                throw new UnexpectedValueException(
+                    'La sucursal ya contiene registros en ' . $tabla
+                );
+            }
+        }
+
+        // INSERTAR REGISTRO Y OBTENER EL NUEVO ID.
+
+        $insertar = function (
+            string $tabla,
+            array $registro
+        ) use ($destino): int {
+
+            $registro['corp_id'] = $destino;
+
+            $columnas = '`' .
+                implode('`,`', array_keys($registro)) . '`';
+
+            $marcas = implode(
+                ',',
+                array_fill(0, count($registro), '?')
+            );
+
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO `{$tabla}` ({$columnas})
+                 VALUES ({$marcas})",
+                str_repeat('s', count($registro)),
+                array_values($registro)
+            );
+
+            $id = (int)$this->conn->insert_id;
+            $afectadas = $stmt->affected_rows;
+
+            $stmt->close();
+
+            if ($afectadas !== 1 || $id <= 0) {
+                throw new RuntimeException(
+                    'No fue posible insertar un registro en ' . $tabla
+                );
+            }
+
+            return $id;
+        };
+
+        // COPIAR UNA TABLA Y CONSTRUIR SU MAPA DE IDS.
+
+        $copiarTabla = function (
+            string $tabla,
+            array $columnas,
+            ?callable $adaptar = null
+        ) use ($origen, $insertar): array {
+
+            $campos = '`' . implode('`,`', $columnas) . '`';
+
+            $registros = $this->filasCosteo(
+                "SELECT id, {$campos}
+                 FROM `{$tabla}`
+                 WHERE corp_id = ?
+                   AND eliminado = 0
+                 ORDER BY id ASC",
+                [$origen]
+            );
+
+            $mapa = [];
+
+            foreach ($registros as $registro) {
+
+                $anterior = (int)$registro['id'];
+
+                unset($registro['id']);
+
+                if ($adaptar !== null) {
+                    $registro = $adaptar($registro);
+                }
+
+                $mapa[$anterior] = $insertar(
+                    $tabla,
+                    $registro
+                );
+            }
+
+            return $mapa;
+        };
+
+        // RELACIONAR IDS OBLIGATORIOS.
+
+        $relacionar = static function (
+            array $mapa,
+            $anterior,
+            string $campo,
+            bool $opcional = false
+        ) {
+
+            if ($anterior === null || (int)$anterior === 0) {
+                if ($opcional) {
+                    return null;
+                }
+
+                throw new UnexpectedValueException(
+                    'Relación no válida: ' . $campo
+                );
+            }
+
+            $anterior = (int)$anterior;
+
+            if (!isset($mapa[$anterior])) {
+                throw new UnexpectedValueException(
+                    'No se encontró la relación de ' . $campo
+                );
+            }
+
+            return $mapa[$anterior];
+        };
+
+        // PROVEEDORES.
+
+        $proveedores = [];
+
+        if ($copiar['proveedores']) {
+
+            $proveedores = $copiarTabla(
+                'suppliers',
+                [
+                    'name',
+                    'contact_name',
+                    'phone_number',
+                    'mobile_number',
+                    'email',
+                    'address',
+                    'company',
+                    'rfc',
+                    'legal_name',
+                    'postal_code',
+                    'bank',
+                    'interbank_key',
+                    'branch',
+                    'account_number',
+                    'account_holder'
+                ]
+            );
+
+            $resultados['proveedores'] = count($proveedores);
+        }
+
+        if (!$copiar['productos']) {
+            return $resultados;
+        }
+
+        // CATEGORÍAS.
+
+        $categorias = $copiarTabla(
+            'categorias',
+            [
+                'tipo',
+                'nombre',
+                'descripcion',
+                'perfil_presentacion',
+                'imagen',
+                'activo'
+            ]
+        );
+
+        $resultados['categorias'] = count($categorias);
+
+        // PRODUCTOS Y SERVICIOS.
+
+        $columnasProductos = [
+            'code',
+            'name',
+            'tipo_producto',
+            'modo_precio',
+            'description',
+            'ficha_tecnica',
+            'unit',
+            'purchase_price',
+            'min_price',
+            'profit_margin',
+            'tipo_margen',
+            'public_price',
+            'precio_variable',
+            'competitor_price',
+            'barcode',
+            'image_path',
+            'min_stock',
+            'max_stock',
+            'classification',
+            'categoria_id',
+            'supplier_id',
+            'presentation',
+            'brand',
+            'content',
+            'clave_prod_serv_sat',
+            'clave_unidad_sat',
+            'objeto_impuesto_sat',
+            'tipo_iva',
+            'tasa_iva',
+            'tipo_ieps',
+            'valor_ieps',
+            'precios_incluyen_impuestos',
+            'dias_garantia',
+            'terminos_garantia'
+        ];
+
+        for ($i = 2; $i <= 10; $i++) {
+            $columnasProductos[] = 'precio' . $i;
+            $columnasProductos[] = 'desde' . $i;
+        }
+
+        $productos = $copiarTabla(
+            'products',
+            $columnasProductos,
+            function (array $producto) use (
+                $categorias,
+                $proveedores,
+                $relacionar
+            ): array {
+
+                $producto['categoria_id'] = $relacionar(
+                    $categorias,
+                    $producto['categoria_id'],
+                    'categoria_id',
+                    true
+                );
+
+                $proveedorAnterior = (int)($producto['supplier_id'] ?? 0);
+
+                $producto['supplier_id'] =
+                    $proveedores[$proveedorAnterior] ?? null;
+
+                // LA SUCURSAL EMPIEZA SIN INVENTARIO.
+
+                $producto['stock'] = 0;
+                $producto['last_purchase'] = null;
+                $producto['version_catalogo'] = 1;
+
+                return $producto;
+            }
+        );
+
+        $resultados['productos'] = count($productos);
+
+        // LISTAS DE PRECIOS.
+
+        $listas = $copiarTabla(
+            'listas_precios_costeo',
+            ['nombre', 'tipo_precio_id', 'activo']
+        );
+
+        $resultados['listas_precios'] = count($listas);
+
+        // MATERIALES DE COSTEO.
+
+        $materiales = $copiarTabla(
+            'materiales_costeo',
+            [
+                'producto_id',
+                'codigo',
+                'nombre',
+                'unidad',
+                'costo_unitario',
+                'activo',
+                'grupo_flete',
+                'peso_unitario_kg'
+            ],
+            function (array $material) use (
+                $productos,
+                $relacionar
+            ): array {
+
+                $material['producto_id'] = $relacionar(
+                    $productos,
+                    $material['producto_id'],
+                    'producto_id',
+                    true
+                );
+
+                return $material;
+            }
+        );
+
+        $resultados['materiales'] = count($materiales);
+
+        // PRESENTACIONES.
+
+        $presentaciones = $copiarTabla(
+            'materiales_presentaciones',
+            [
+                'material_id',
+                'codigo',
+                'nombre',
+                'factor_numerador',
+                'factor_denominador',
+                'factor_comercial',
+                'permite_entrada',
+                'permite_venta',
+                'permite_mezcla',
+                'cantidad_entera',
+                'activo'
+            ],
+            function (array $presentacion) use (
+                $materiales,
+                $relacionar
+            ): array {
+
+                $presentacion['material_id'] = $relacionar(
+                    $materiales,
+                    $presentacion['material_id'],
+                    'material_id'
+                );
+
+                return $presentacion;
+            }
+        );
+
+        $resultados['presentaciones'] = count($presentaciones);
+
+        // TARIFAS COMERCIALES DE MATERIALES.
+
+        $tarifas = $copiarTabla(
+            'tarifas_material_costeo',
+            [
+                'material_id',
+                'lista_id',
+                'recargo_pct',
+                'activo'
+            ],
+            function (array $tarifa) use (
+                $materiales,
+                $listas,
+                $relacionar
+            ): array {
+
+                $tarifa['material_id'] = $relacionar(
+                    $materiales,
+                    $tarifa['material_id'],
+                    'material_id'
+                );
+
+                $tarifa['lista_id'] = $relacionar(
+                    $listas,
+                    $tarifa['lista_id'],
+                    'lista_id'
+                );
+
+                return $tarifa;
+            }
+        );
+
+        $resultados['tarifas'] = count($tarifas);
+
+        // COPIAR ÚNICAMENTE LOS PRECIOS BASE VIGENTES.
+
+        $precios = $this->filasCosteo(
+            "SELECT
+                h.material_id,
+                h.presentacion_id,
+                h.lista_id,
+                h.costo_unitario,
+                h.factor_numerador,
+                h.factor_denominador,
+                h.recargo_pct,
+                h.adicional,
+                h.precio_calculado,
+                h.precio,
+                h.precio_manual
+             FROM materiales_precios_historial h
+             INNER JOIN materiales_costeo m
+                ON m.corp_id = h.corp_id
+                AND m.id = h.material_id
+             INNER JOIN materiales_presentaciones p
+                ON p.corp_id = h.corp_id
+                AND p.id = h.presentacion_id
+                AND p.material_id = m.id
+             INNER JOIN listas_precios_costeo l
+                ON l.corp_id = h.corp_id
+                AND l.id = h.lista_id
+             WHERE h.corp_id = ?
+               AND h.destino_id = 0
+               AND h.activo = 1
+               AND h.eliminado = 0
+               AND h.fecha_vigencia <= NOW()
+               AND m.activo = 1
+               AND m.eliminado = 0
+               AND p.activo = 1
+               AND p.eliminado = 0
+               AND p.permite_venta = 1
+               AND l.activo = 1
+               AND l.eliminado = 0
+               AND p.factor_numerador = h.factor_numerador
+               AND p.factor_denominador = h.factor_denominador
+             ORDER BY h.fecha_vigencia DESC, h.id DESC",
+            [$origen]
+        );
+
+        $vigentes = [];
+
+        foreach ($precios as $precio) {
+
+            $clave = $precio['material_id'] . ':' .
+                $precio['presentacion_id'] . ':' .
+                $precio['lista_id'];
+
+            if (isset($vigentes[$clave])) {
+                continue;
+            }
+
+            $vigentes[$clave] = true;
+
+            $precio['material_id'] = $relacionar(
+                $materiales,
+                $precio['material_id'],
+                'material_id'
+            );
+
+            $precio['presentacion_id'] = $relacionar(
+                $presentaciones,
+                $precio['presentacion_id'],
+                'presentacion_id'
+            );
+
+            $precio['lista_id'] = $relacionar(
+                $listas,
+                $precio['lista_id'],
+                'lista_id'
+            );
+
+            $precio['destino_id'] = 0;
+            $precio['entrada_id'] = null;
+            $precio['adquisicion_id'] = null;
+            $precio['usuario_id'] = $this->usuarioOperador;
+            $precio['observaciones'] =
+                'Precio inicial copiado desde la matriz';
+
+            $insertar(
+                'materiales_precios_historial',
+                $precio
+            );
+
+            $resultados['precios']++;
+        }
+
+        return $resultados;
     }
 
     private function copiarPersonasSucursal(
@@ -11377,7 +11912,20 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                    AND corp_padre_id = ?
                    AND id = 1
                    AND eliminado = 0
-                   AND activo = 0",
+                   AND activo = 0
+                   AND COALESCE(
+                       JSON_UNQUOTE(
+                           JSON_EXTRACT(
+                               CASE
+                                   WHEN JSON_VALID(configuracion)
+                                   THEN configuracion
+                                   ELSE '{}'
+                               END,
+                               '$.alta_sucursal.estado'
+                           )
+                       ),
+                       ''
+                   ) <> 'COPIANDO'",
                 'sss',
                 [$ip, $sucursal, $corp]
             );
@@ -13069,6 +13617,7 @@ public function getPreparacionValesMaterial(array $data = []): array {
              FROM sale_items si
              LEFT JOIN products p
                 ON p.id=si.product_id
+                AND p.corp_id=?
              LEFT JOIN (
                 SELECT venta_item_id,
                        SUM(cantidad) AS cantidad_asignada
@@ -13083,8 +13632,8 @@ public function getPreparacionValesMaterial(array $data = []): array {
              WHERE si.sale_id=?
              AND si.es_flete=0
              ORDER BY si.id",
-            'sii',
-            [$corp, $ventaId, $ventaId]
+            'ssii',
+            [$corp, $corp, $ventaId, $ventaId]
         );
 
         $articulos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -13317,6 +13866,7 @@ public function guardarValeMaterial(array $data = []): array {
                 ON s.id=si.sale_id
              LEFT JOIN products p
                 ON p.id=si.product_id
+                AND p.corp_id=s.corp_id
              WHERE s.corp_id=?
                AND s.id=?
                AND si.id=?
@@ -17494,10 +18044,7 @@ public function getProducto(array $data = []): array {
 
             }
 
-            unset(
-                $producto["myuser_id"],
-                $producto["corp_id"]
-            );
+            unset($producto["corp_id"]);
 
             $producto["id"] = (int)$producto["id"];
             $producto["precio1"] = $producto["public_price"];

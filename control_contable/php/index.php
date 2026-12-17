@@ -3,8 +3,8 @@
 date_default_timezone_set('America/Mexico_City');
 //define("DEBUG_NOTA_PDF", true);
 define("DEBUG_NOTA_PDF", false);
-define("DEBUG_ABONOS", true);
-define("DEBUG_PRODUCTOS", true);
+define("DEBUG_ABONOS", false);
+define("DEBUG_PRODUCTOS", false);
 
 header("Content-Type: application/json; charset=utf-8");
 
@@ -14,6 +14,18 @@ error_reporting(E_ALL);
 
 require_once __DIR__ . '/sesion.php';
 csmExigirSesion();
+
+if ((string)($_SESSION['csm_corp_id'] ?? '') !== '1') {
+    http_response_code(403);
+
+    print json_encode([
+        'status' => 'warning',
+        'answer' => 'El acceso a este corporativo todavía no está habilitado.',
+        'code' => 403
+    ], JSON_UNESCAPED_UNICODE);
+
+    exit;
+}
 
 
 require_once __DIR__ . "/conexion.php";
