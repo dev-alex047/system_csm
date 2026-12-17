@@ -181,6 +181,7 @@ let consultaActual = 0;
 
 const CLAVE_CARTO = "cb1_5cab_1_ef215a02384cb8ac2be62fe5";
 const CLAVE_LOCATIONIQ = "pk.131467ff150f4f89b6d436411a5f8052";
+const CLAVE_ARCGIS = "AAPTaw6HfneveEMbsFazco8T2HQ..x7EjljavPfyjYoul0G0fgy3D9y_ZA1VgVeRD0DYlStN6o0F2o-2P-gPH-niBvcF8f5pQySS4O2FWt7sArBdHil6qEEb3IWaYtYeyNjUQZfHSnH2stUnFKpoqt_P5XPIBaqXQ3VUpZOrPjHiWAtUlzVLxp7MgyFjmOc2dfm-ObYR5a_gbDQ3Waau5Q7ppEkN-Oze_3KbyXojnLZAuY7ClzMr-WM6tbpjZqcKpgUKcMHi0DguwbzbyLA..AT1_2xsIjD7R";
 const CENTRO_MAPA = [17.27, -97.68];
 
 let temporizadorLugar = null;
@@ -276,28 +277,224 @@ function crearMapaCosteo(elemento, centro, zoom = 14, mostrarCapas = false) {
     }).addTo(mapa);
 
     if (mostrarCapas) {
-        const capaOpenStreetMap = L.tileLayer(
-            "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
-            {
-                minZoom: 3,
-                maxZoom: 20,
-                maxNativeZoom: 19,
-                attribution:
-                    '&copy; <a href="https://www.openstreetmap.org/copyright" ' +
-                    'target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
-            }
-        );
 
-        L.control.layers(
-            {
-                "CARTO": capaCarto,
-                "OpenStreetMap": capaOpenStreetMap
-            },
-            null,
-            {
-                position: "topright"
+        const capas = {
+            estandar: L.tileLayer(
+                "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+                {
+                    minZoom: 3,
+                    maxZoom: 20,
+                    maxNativeZoom: 19,
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+                }
+            ),
+            urbano: capaCarto,
+            satelite: null
+        };
+
+        const sateliteDisponible =
+            CLAVE_ARCGIS.trim() !== "" &&
+            typeof L.esri?.tiledMapLayer === "function";
+
+        let capaActual = "urbano";
+        let cerrarPanel = null;
+
+        const controlCapas = L.control({
+            position: "bottomleft"
+        });
+
+        controlCapas.onAdd = function() {
+
+            const contenedor = L.DomUtil.create(
+                "div",
+                "cc-control-capas"
+            );
+
+            contenedor.innerHTML = `
+                <div class="cc-panel-capas" hidden>
+
+                    <div class="cc-capas-cabecera">
+                        <span>Tipo de mapa</span>
+
+                        <button type="button"
+                                class="cc-capas-cerrar"
+                                aria-label="Cerrar selector">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    </div>
+
+                    <div class="cc-capas-opciones">
+
+                        <button type="button"
+                                class="cc-capa-opcion"
+                                data-capa="estandar"
+                                aria-pressed="false">
+
+                            <span class="cc-capa-mini cc-capa-estandar">
+                                <i class="bi bi-map"></i>
+                            </span>
+
+                            <span>Estándar</span>
+                        </button>
+
+                        <button type="button"
+                                class="cc-capa-opcion activa"
+                                data-capa="urbano"
+                                aria-pressed="true">
+
+                            <span class="cc-capa-mini cc-capa-urbano">
+                                <i class="bi bi-signpost-split"></i>
+                            </span>
+
+                            <span>Urbano</span>
+                        </button>
+
+                        <button type="button"
+                                class="cc-capa-opcion"
+                                data-capa="satelite"
+                                aria-pressed="false">
+
+                            <span class="cc-capa-mini cc-capa-satelite">
+                                <i class="bi bi-globe-americas"></i>
+                            </span>
+
+                            <span>Satélite</span>
+                        </button>
+
+                    </div>
+
+                    <small class="cc-capas-aviso" hidden>
+                        Vista satelital pendiente de configurar.
+                    </small>
+
+                </div>
+
+                <button type="button"
+                        class="cc-capas-toggle"
+                        aria-expanded="false"
+                        aria-label="Cambiar tipo de mapa">
+
+                    <i class="bi bi-layers"></i>
+                    <span>Mapa</span>
+                    <i class="bi bi-chevron-up cc-capas-flecha"></i>
+
+                </button>
+            `;
+
+            const panel = contenedor.querySelector(".cc-panel-capas");
+            const boton = contenedor.querySelector(".cc-capas-toggle");
+            const opciones = contenedor.querySelectorAll(".cc-capa-opcion");
+
+            const mostrarPanel = abierto => {
+                panel.hidden = !abierto;
+                boton.setAttribute("aria-expanded", String(abierto));
+                contenedor.classList.toggle("abierto", abierto);
+            };
+
+            cerrarPanel = () => mostrarPanel(false);
+
+            if (!sateliteDisponible) {
+                const opcion = contenedor.querySelector(
+                    '[data-capa="satelite"]'
+                );
+
+                opcion.disabled = true;
+                opcion.title = "Vista satelital no configurada";
+
+                contenedor.querySelector(
+                    ".cc-capas-aviso"
+                ).hidden = false;
             }
-        ).addTo(mapa);
+
+            boton.addEventListener("click", function() {
+                mostrarPanel(panel.hidden);
+            });
+
+            contenedor.querySelector(".cc-capas-cerrar")
+                .addEventListener("click", function() {
+                    cerrarPanel();
+                    boton.focus();
+                });
+
+            opciones.forEach(opcion => {
+
+                opcion.addEventListener("click", function() {
+
+                    const tipo = this.dataset.capa;
+
+                    if (tipo === "satelite" && !sateliteDisponible) return;
+
+                    if (tipo === "satelite" && !capas.satelite) {
+
+                        capas.satelite = L.esri.tiledMapLayer({
+                            url: "https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer",
+                            token: CLAVE_ARCGIS.trim(),
+                            minZoom: 3,
+                            maxZoom: 20
+                        });
+                    }
+
+                    if (!capas[tipo]) return;
+
+                    if (tipo !== capaActual) {
+
+                        mapa.removeLayer(capas[capaActual]);
+
+                        if (capaActual === "satelite") {
+                            mapa.attributionControl.removeAttribution(
+                                "Powered by Esri"
+                            );
+                        }
+
+                        capas[tipo].addTo(mapa);
+
+                        if (tipo === "satelite") {
+                            mapa.attributionControl.addAttribution(
+                                "Powered by Esri"
+                            );
+                        }
+
+                        capaActual = tipo;
+                    }
+
+                    opciones.forEach(item => {
+                        const activo = item.dataset.capa === capaActual;
+
+                        item.classList.toggle("activa", activo);
+                        item.setAttribute("aria-pressed", String(activo));
+                    });
+
+                    cerrarPanel();
+                    boton.focus();
+                });
+            });
+
+            contenedor.addEventListener("keydown", function(e) {
+                e.stopPropagation();
+
+                if (e.key === "Escape" && !panel.hidden) {
+                    e.preventDefault();
+                    cerrarPanel();
+                    boton.focus();
+                }
+            });
+
+            L.DomEvent.disableClickPropagation(contenedor);
+            L.DomEvent.disableScrollPropagation(contenedor);
+
+            mapa.on("click", cerrarPanel);
+
+            return contenedor;
+        };
+
+        controlCapas.onRemove = function() {
+
+            if (cerrarPanel) {
+                mapa.off("click", cerrarPanel);
+            }
+        };
+
+        controlCapas.addTo(mapa);
     }
 
     L.control.zoom({

@@ -1155,3 +1155,236 @@
 .csc-total strong { display:block; color:#086b47; font-size:1.85rem; font-weight:750; font-variant-numeric:tabular-nums; }
 @media(max-width:1100px) { .csc-layout { grid-template-columns:1fr; } .csc-resumen { position:static; } }
 @media(max-width:560px) { .csc-card { padding:14px; } .csc-fields { grid-template-columns:1fr; } .csc-estimate { grid-template-columns:1fr; } .csc-concepto { grid-template-columns:1fr 1fr; } .csc-concepto > div:first-child { grid-column:1/-1; } .csc-importe { text-align:left; } }
+
+/* SELECTOR DE CAPAS DEL MAPA */
+
+.cc-control-capas {
+    position: relative;
+    font-family: inherit;
+}
+
+.cc-capas-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 11px 15px;
+    background: #fff;
+    color: #263a30;
+    border: 1px solid #dce5df;
+    border-radius: 14px;
+    box-shadow: 0 3px 12px rgba(0, 0, 0, .12);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .2s ease;
+}
+
+.cc-capas-toggle:hover,
+.cc-control-capas.abierto .cc-capas-toggle {
+    background: #eaf4ee;
+    color: #086b47;
+    border-color: #a2cbb7;
+}
+
+.cc-capas-toggle > .bi-layers {
+    font-size: 19px;
+    color: #086b47;
+}
+
+.cc-capas-flecha {
+    font-size: 11px;
+    transition: transform .2s ease;
+}
+
+.cc-control-capas.abierto .cc-capas-flecha {
+    transform: rotate(180deg);
+}
+
+/* PANEL FLOTANTE */
+
+.cc-panel-capas {
+    position: absolute;
+    bottom: calc(100% + 9px);
+    left: 0;
+    width: max-content;
+    padding: 12px;
+    background: #fff;
+    border: 1px solid #dce5df;
+    border-radius: 17px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, .15);
+    animation: ccMostrarCapas .18s ease-out;
+}
+
+.cc-panel-capas[hidden],
+.cc-capas-aviso[hidden] {
+    display: none !important;
+}
+
+.cc-capas-cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #263a30;
+}
+
+.cc-capas-cerrar {
+    padding: 4px;
+    border: 0;
+    background: transparent;
+    color: #78857e;
+    cursor: pointer;
+    border-radius: 6px;
+}
+
+.cc-capas-cerrar:hover {
+    background: #edf3ef;
+    color: #086b47;
+}
+
+.cc-capas-opciones {
+    display: flex;
+    gap: 7px;
+}
+
+/* OPCIONES INDIVIDUALES */
+
+.cc-capa-opcion {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    width: 84px;
+    padding: 5px;
+    border: 2px solid transparent;
+    border-radius: 12px;
+    background: transparent;
+    color: #52605a;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all .18s ease;
+}
+
+.cc-capa-opcion:hover:not(:disabled) {
+    background: #f2f6f3;
+}
+
+.cc-capa-opcion.activa {
+    border-color: #086b47;
+    background: #eaf4ee;
+    color: #086b47;
+}
+
+.cc-capa-opcion:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.cc-capa-mini {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 51px;
+    border-radius: 8px;
+    font-size: 25px;
+}
+
+.cc-capa-estandar {
+    background: #dce8d3;
+    color: #4e7745;
+}
+
+.cc-capa-urbano {
+    background: #e9e9e3;
+    color: #65716c;
+}
+
+.cc-capa-satelite {
+    background: #405b48;
+    color: #fff;
+}
+
+.cc-capas-aviso {
+    display: block;
+    max-width: 240px;
+    margin: 8px auto 0;
+    color: #78857e;
+    font-size: 10px;
+    text-align: center;
+}
+
+.cc-control-capas button:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: 2px;
+}
+
+@keyframes ccMostrarCapas {
+    from {
+        opacity: 0;
+        transform: translateY(6px);
+    }
+
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (max-width: 576px) {
+
+    .cc-capas-toggle {
+        width: 43px;
+        height: 43px;
+        padding: 0;
+        border-radius: 50%;
+    }
+
+    .cc-capas-toggle > span,
+    .cc-capas-flecha {
+        display: none;
+    }
+
+    .cc-panel-capas {
+        padding: 8px;
+        border-radius: 15px;
+    }
+
+    .cc-capas-opciones {
+        gap: 3px;
+    }
+
+    .cc-capa-opcion {
+        width: 61px;
+        padding: 3px 2px;
+        border-radius: 12px;
+        font-size: 10px;
+    }
+
+    .cc-capa-mini {
+        width: 43px;
+        height: 43px;
+        border-radius: 50%;
+        font-size: 20px;
+    }
+
+    .cc-capas-aviso {
+        max-width: 185px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .cc-panel-capas {
+        animation: none;
+    }
+
+    .cc-control-capas button,
+    .cc-capas-flecha {
+        transition: none;
+    }
+}
