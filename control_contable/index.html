@@ -17,7 +17,7 @@
     <!-- Bootstrap Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://code.jquery.com/ui/1.14.1/themes/base/jquery-ui.css">
-
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.0.13/dist/css/select2.min.css">
 
     <!-- Estilos propios -->
     <link href="css/app.css" rel="stylesheet">
@@ -3678,6 +3678,71 @@
                                        min="-180" max="180" step="0.000001">
                             </div>
 
+                                                        <div class="col-12">
+
+                                <div class="position-relative mb-3"
+                                     id="configEmpresaBusqueda">
+
+                                    <label for="configEmpresaBuscarLugar"
+                                           class="form-label">
+                                        Buscar ubicación
+                                    </label>
+
+                                    <div class="input-group">
+                                        <span class="input-group-text bg-white">
+                                            <i class="bi bi-search"></i>
+                                        </span>
+
+                                        <input type="search"
+                                               class="form-control"
+                                               id="configEmpresaBuscarLugar"
+                                               maxlength="200"
+                                               autocomplete="off"
+                                               placeholder="Busca una dirección, comunidad o negocio...">
+                                    </div>
+
+                                    <div id="configEmpresaLugares"
+                                         class="list-group config-empresa-resultados d-none"
+                                         aria-label="Resultados de ubicación">
+                                    </div>
+
+                                </div>
+
+                                <div id="configMapaEmpresa"
+                                     class="config-mapa-empresa"
+                                     aria-label="Mapa de ubicación de la empresa">
+                                </div>
+
+                                <div class="d-flex justify-content-between
+                                            align-items-center flex-wrap gap-2 mt-3">
+
+                                    <small class="config-ayuda">
+                                        Selecciona un punto o arrastra el marcador.
+                                    </small>
+
+                                    <button type="button"
+                                            class="btn btn-outline-secondary btn-sm"
+                                            id="configEmpresaQuitarUbicacion">
+                                        <i class="bi bi-geo-alt me-1"></i>
+                                        Quitar ubicación
+                                    </button>
+
+                                </div>
+
+                                <small id="configMapaEmpresaAviso"
+                                       class="d-block text-danger mt-2"
+                                       role="status"></small>
+
+                                <small>
+                                    <a href="https://locationiq.com"
+                                       target="_blank"
+                                       rel="noopener noreferrer">
+                                        Búsqueda por LocationIQ
+                                    </a>
+                                </small>
+
+                            </div>
+
                         </div>
 
                     </section>
@@ -3691,24 +3756,33 @@
                         </h3>
 
                         <div class="row g-3">
-
                             <div class="col-md-6">
-                                <label for="configMonedaPrincipal" class="form-label">
+                                <label for="configMonedaPrincipal"
+                                       class="form-label">
                                     Moneda principal
                                 </label>
-                                <input type="text" class="form-control"
-                                       id="configMonedaPrincipal"
-                                       name="moneda_principal" readonly>
+
+                                <select class="form-select"
+                                        id="configMonedaPrincipal"
+                                        name="moneda_principal" disabled>
+                                </select>
+
+                                <small class="config-ayuda">
+                                    Moneda base de las operaciones contables.
+                                </small>
                             </div>
 
                             <div class="col-md-6">
-                                <label for="configMonedasAdicionales" class="form-label">
+                                <label for="configMonedasAdicionales"
+                                       class="form-label">
                                     Divisas adicionales
                                 </label>
-                                <input type="text" class="form-control text-uppercase"
-                                       id="configMonedasAdicionales"
-                                       name="monedas_adicionales"
-                                       placeholder="USD, EUR, CAD" maxlength="200">
+
+                                <select class="form-select"
+                                        id="configMonedasAdicionales"
+                                        name="monedas_adicionales"
+                                        multiple size="4">
+                                </select>
                             </div>
 
                             <div class="col-md-6">
@@ -4119,9 +4193,9 @@
 <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 <script src="https://code.jquery.com/ui/1.14.1/jquery-ui.min.js"></script>
 
-
 <!-- Bootstrap -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/select2@4.0.13/dist/js/select2.min.js"></script>
 
 <!-- SweetAlert2 -->
 <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.all.min.js"></script>

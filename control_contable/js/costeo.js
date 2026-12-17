@@ -249,7 +249,7 @@ function coordenadasDestino(registro) {
     return [lat, lng];
 }
 
-function crearMapaCosteo(elemento, centro, zoom = 14) {
+function crearMapaCosteo(elemento, centro, zoom = 14, mostrarCapas = false) {
     if (!window.L) {
         throw new Error("No se cargó Leaflet.");
     }
@@ -267,13 +267,38 @@ function crearMapaCosteo(elemento, centro, zoom = 14) {
     const url = "https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png?key=" +
         encodeURIComponent(CLAVE_CARTO.trim());
 
-    L.tileLayer(url, {
+    const capaCarto = L.tileLayer(url, {
         subdomains: "abcd",
         minZoom: 3,
         maxZoom: 20,
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, ' +
             '&copy; <a href="https://carto.com/attribution/" target="_blank">CARTO</a>'
     }).addTo(mapa);
+
+    if (mostrarCapas) {
+        const capaOpenStreetMap = L.tileLayer(
+            "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+            {
+                minZoom: 3,
+                maxZoom: 20,
+                maxNativeZoom: 19,
+                attribution:
+                    '&copy; <a href="https://www.openstreetmap.org/copyright" ' +
+                    'target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'
+            }
+        );
+
+        L.control.layers(
+            {
+                "CARTO": capaCarto,
+                "OpenStreetMap": capaOpenStreetMap
+            },
+            null,
+            {
+                position: "topright"
+            }
+        ).addTo(mapa);
+    }
 
     L.control.zoom({
         position: "bottomright"

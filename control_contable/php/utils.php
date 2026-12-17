@@ -114,6 +114,102 @@ class utils{
         }
     }
 
+    public function getMonedas(): array {
+        $monedas = [
+            "AFN" => "Afgani afgano",
+            "AMD" => "Dram armenio",
+            "AUD" => "Dólar australiano",
+            "AZN" => "Manat azerbaiyano",
+            "ETB" => "Birr etíope",
+            "BOB" => "Boliviano",
+            "VES" => "Bolívar venezolano",
+            "GHS" => "Cedi ghanés",
+            "KES" => "Chelín keniano",
+            "CRC" => "Colón costarricense",
+            "CZK" => "Corona checa",
+            "DKK" => "Corona danesa",
+            "ISK" => "Corona islandesa",
+            "NOK" => "Corona noruega",
+            "DZD" => "Dinar argelino",
+            "BHD" => "Dinar bareiní",
+            "IQD" => "Dinar iraquí",
+            "KWD" => "Dinar kuwaití",
+            "AED" => "Dirham de Emiratos Árabes Unidos",
+            "CAD" => "Dólar canadiense",
+            "BSD" => "Dólar de Bahamas",
+            "BBD" => "Dólar de Barbados",
+            "BZD" => "Dólar de Belice",
+            "BMD" => "Dólar de Bermudas",
+            "BND" => "Dólar de Brunéi",
+            "FJD" => "Dólar de Fiyi",
+            "GYD" => "Dólar de Guyana",
+            "HKD" => "Dólar de Hong Kong",
+            "FKP" => "Libra de las Islas Malvinas",
+            "USD" => "Dólar estadounidense",
+            "UYU" => "Peso uruguayo",
+            "CVE" => "Escudo caboverdiano",
+            "EUR" => "Euro",
+            "AWG" => "Florín de Aruba",
+            "HUF" => "Forinto húngaro",
+            "BIF" => "Franco burundés",
+            "CDF" => "Franco congoleño",
+            "GNF" => "Franco guineano",
+            "CHF" => "Franco suizo",
+            "DJF" => "Franco yibutiano",
+            "AOA" => "Kwanza angoleño",
+            "GEL" => "Lari georgiano",
+            "ALL" => "Lek albanés",
+            "HNL" => "Lempira hondureño",
+            "BGN" => "Lev búlgaro",
+            "GIP" => "Libra de Gibraltar",
+            "EGP" => "Libra egipcia",
+            "GBP" => "Libra esterlina",
+            "BAM" => "Marco convertible de Bosnia-Herzegovina",
+            "BTN" => "Ngultrum butanés",
+            "ARS" => "Peso argentino",
+            "CLP" => "Peso chileno",
+            "COP" => "Peso colombiano",
+            "CUP" => "Peso cubano",
+            "DOP" => "Peso dominicano",
+            "MXN" => "Peso mexicano",
+            "PYG" => "Guaraní paraguayo",
+            "PHP" => "Peso filipino",
+            "BWP" => "Pula de Botsuana",
+            "GTQ" => "Quetzal guatemalteco",
+            "BRL" => "Real brasileño",
+            "QAR" => "Rial catarí",
+            "IRR" => "Rial iraní",
+            "SAR" => "Riyal saudita",
+            "MYR" => "Ringgit malayo",
+            "BYN" => "Rublo bielorruso",
+            "RUB" => "Rublo ruso",
+            "INR" => "Rupia india",
+            "PEN" => "Sol peruano",
+            "BDT" => "Taka bangladesí",
+            "JPY" => "Yen japonés",
+            "CNY" => "Yuan chino",
+            "ZAR" => "Rand sudafricano"
+        ];
+
+        asort($monedas, SORT_NATURAL | SORT_FLAG_CASE);
+
+        $resultados = [];
+
+        foreach ($monedas as $codigo => $moneda) {
+            $resultados[] = [
+                "moneda" => $moneda,
+                "code" => $codigo
+            ];
+        }
+
+        return [
+            "status" => "ok",
+            "code" => 200,
+            "answer" => "Catálogo de monedas consultado.",
+            "results" => $resultados
+        ];
+    }
+
     public function getPaisesEstados_old(array $data = []): array {
         try {
             $nivel = trim((string)($data['nivel'] ?? ''));

@@ -371,6 +371,8 @@ function bindConfiguracion() {
     const $camposEmpresa = $("#configEmpresaCampos");
     const $guardarEmpresa = $("#btnGuardarDatosEmpresa");
     const $mensajeEmpresa = $("#configEmpresaMensaje");
+    const $monedaPrincipal = $("#configMonedaPrincipal");
+    const $divisasEmpresa = $("#configMonedasAdicionales");
 
     let peticionEmpresa = 0;
     let empresaCargada = false;
@@ -413,14 +415,10 @@ function bindConfiguracion() {
         bootstrap.Modal.getOrCreateInstance(modalEmpresa).show(this);
 
         try {
-            const r = await $.ajax({
-                url: "php/index.php",
-                type: "POST",
-                dataType: "json",
-                data: {
-                    action: "getDatosEmpresa"
-                }
-            });
+            const [r, catalogo] = await Promise.all([
+                api({action: "getDatosEmpresa"}),
+                api({action: "getMonedas"})
+            ]);
 
             if (solicitud !== peticionEmpresa) return;
 
@@ -432,8 +430,14 @@ function bindConfiguracion() {
 
             const empresa = r.results;
 
-            // CARGAR LOS CAMPOS DEL FORMULARIO POR SU NAME
+            // CARGAR CAMPOS DEL FORMULARIO
+
             Object.entries(empresa).forEach(([nombre, valor]) => {
+                if (
+                    nombre === "moneda_principal" ||
+                    nombre === "monedas_adicionales"
+                ) return;
+
                 const campo = formularioEmpresa.elements.namedItem(nombre);
 
                 if (!campo || campo.type === "file") return;
@@ -443,24 +447,77 @@ function bindConfiguracion() {
                     return;
                 }
 
-                if (nombre === "monedas_adicionales") {
-                    const monedas = valor ? JSON.parse(valor) : [];
-
-                    if (
-                        !Array.isArray(monedas) ||
-                        monedas.some(moneda => typeof moneda !== "string")
-                    ) {
-                        throw new Error(
-                            "La configuración de divisas no es válida."
-                        );
-                    }
-
-                    campo.value = monedas.join(", ");
-                    return;
-                }
-
                 campo.value = valor ?? "";
             });
+
+            // VALIDAR CATÁLOGO DE MONEDAS
+
+            if (
+                !catalogo ||
+                catalogo.status !== "ok" ||
+                !Array.isArray(catalogo.results) ||
+                !catalogo.results.length
+            ) {
+                throw new Error("No fue posible cargar el catálogo de monedas.");
+            }
+
+            const monedas = catalogo.results.slice().sort((a, b) =>
+                a.moneda.localeCompare(b.moneda, "es")
+            );
+
+            const codigos = new Set(monedas.map(item => item.code));
+
+            const principal = String(empresa.moneda_principal || "");
+
+            if (!codigos.has(principal)) {
+                throw new Error(
+                    "La moneda principal registrada no existe en el catálogo."
+                );
+            }
+
+            const adicionales = empresa.monedas_adicionales
+                ? JSON.parse(empresa.monedas_adicionales)
+                : [];
+
+            if (
+                !Array.isArray(adicionales) ||
+                adicionales.some(codigo =>
+                    typeof codigo !== "string" || !codigos.has(codigo)
+                )
+            ) {
+                throw new Error(
+                    "Existen divisas registradas que no están en el catálogo."
+                );
+            }
+
+            if ($divisasEmpresa.hasClass("select2-hidden-accessible")) {
+                $divisasEmpresa.select2("destroy");
+            }
+
+            $monedaPrincipal.empty();
+            $divisasEmpresa.empty();
+
+            // LLENAR AMBOS SELECTORES DESDE EL MISMO CATÁLOGO
+
+            monedas.forEach(moneda => {
+                const nombre = moneda.moneda + " (" + moneda.code + ")";
+
+                $monedaPrincipal.append(
+                    new Option(nombre, moneda.code)
+                );
+
+                if (moneda.code !== principal) {
+                    $divisasEmpresa.append(
+                        new Option(nombre, moneda.code)
+                    );
+                }
+            });
+
+            $monedaPrincipal.val(principal);
+
+            $divisasEmpresa.val(
+                [...new Set(adicionales.filter(codigo => codigo !== principal))]
+            );
 
             // IMAGEN EMPRESARIAL ALMACENADA
             logoEmpresaActual = empresa.img_empresa || "";
@@ -469,14 +526,47 @@ function bindConfiguracion() {
 
             $("#configEmpresaColor").trigger("input");
 
+            $camposEmpresa.prop("disabled", false);
+
+            $monedaPrincipal.prop("disabled", true);
+            $divisasEmpresa.prop("disabled", false);
+
+            if ($.fn.select2) {
+                $divisasEmpresa.select2({
+                    dropdownParent: $(modalEmpresa),
+                    width: "100%",
+                    placeholder: "Selecciona las monedas",
+                    closeOnSelect: false,
+                    allowClear: true,
+                    tags: false,
+                    language: {
+                        noResults: function() {
+                            return "No se encontraron monedas.";
+                        },
+                        searching: function() {
+                            return "Buscando...";
+                        },
+                        removeAllItems: function() {
+                            return "Quitar todas las monedas";
+                        }
+                    }
+                });
+            }
+
             empresaCargada = true;
 
-            $camposEmpresa.prop("disabled", false);
             $guardarEmpresa.prop("disabled", false);
             $mensajeEmpresa.empty();
 
+            iniciarMapaEmpresa();
+
         } catch (error) {
             if (solicitud !== peticionEmpresa) return;
+
+            empresaCargada = false;
+
+            $camposEmpresa.prop("disabled", true);
+            $guardarEmpresa.prop("disabled", true);
 
             $mensajeEmpresa
                 .addClass("text-danger")
@@ -486,6 +576,408 @@ function bindConfiguracion() {
                     "No fue posible consultar los datos."
                 );
         }
+    });
+
+    // UBICACIÓN GEOGRÁFICA DE LA EMPRESA
+
+    const $latitudEmpresa = $("#configEmpresaLatitud");
+    const $longitudEmpresa = $("#configEmpresaLongitud");
+    const $buscarLugarEmpresa = $("#configEmpresaBuscarLugar");
+    const $lugaresEmpresa = $("#configEmpresaLugares");
+    const $avisoMapaEmpresa = $("#configMapaEmpresaAviso");
+
+    let mapaEmpresa = null;
+    let marcadorEmpresa = null;
+    let modalEmpresaVisible = false;
+
+    let temporizadorLugarEmpresa = null;
+    let solicitudLugarEmpresa = null;
+    let folioLugarEmpresa = 0;
+
+    function colocarPinEmpresa(latitud, longitud, centrar = true) {
+        if (
+            !empresaCargada ||
+            guardandoEmpresa ||
+            !Number.isFinite(latitud) ||
+            !Number.isFinite(longitud) ||
+            latitud < -90 ||
+            latitud > 90 ||
+            longitud < -180 ||
+            longitud > 180
+        ) return;
+
+        $latitudEmpresa.val(latitud.toFixed(6));
+        $longitudEmpresa.val(longitud.toFixed(6));
+
+        if (!mapaEmpresa) return;
+
+        const posicion = [latitud, longitud];
+
+        if (!marcadorEmpresa) {
+            marcadorEmpresa = L.marker(posicion, {
+                draggable: true,
+                autoPan: true,
+                icon: iconoDestinoCosteo()
+            }).addTo(mapaEmpresa);
+
+            marcadorEmpresa.on("dragend", function() {
+                const punto = this.getLatLng().wrap();
+
+                colocarPinEmpresa(
+                    punto.lat,
+                    punto.lng,
+                    false
+                );
+            });
+
+        } else {
+            marcadorEmpresa.setLatLng(posicion);
+        }
+
+        if (centrar) {
+            mapaEmpresa.setView(
+                posicion,
+                Math.max(mapaEmpresa.getZoom(), 16)
+            );
+        }
+    }
+
+    // INICIALIZAR MAPA CUANDO EL MODAL Y LOS DATOS ESTÉN LISTOS
+
+    function iniciarMapaEmpresa() {
+        if (
+            !modalEmpresaVisible ||
+            !empresaCargada ||
+            mapaEmpresa
+        ) return;
+
+        const posicion = coordenadasDestino({
+            latitud: $latitudEmpresa.val(),
+            longitud: $longitudEmpresa.val()
+        });
+
+        $avisoMapaEmpresa.empty();
+
+        try {
+            mapaEmpresa = crearMapaCosteo(
+                "configMapaEmpresa",
+                posicion || CENTRO_MAPA,
+                posicion ? 16 : 10,
+                true
+            );
+
+            mapaEmpresa.on("click", function(e) {
+                const punto = e.latlng.wrap();
+
+                colocarPinEmpresa(
+                    punto.lat,
+                    punto.lng,
+                    false
+                );
+            });
+
+            if (posicion) {
+                colocarPinEmpresa(
+                    posicion[0],
+                    posicion[1],
+                    false
+                );
+            }
+
+            requestAnimationFrame(function() {
+                mapaEmpresa?.invalidateSize();
+            });
+
+        } catch (error) {
+            $avisoMapaEmpresa.text(
+                "El mapa no está disponible. Puedes introducir las coordenadas manualmente."
+            );
+        }
+    }
+
+    // SINCRONIZAR LAS COORDENADAS ESCRITAS MANUALMENTE
+
+    $("#configEmpresaLatitud, #configEmpresaLongitud")
+        .on("change", function() {
+            if (!empresaCargada || guardandoEmpresa) return;
+
+            const posicion = coordenadasDestino({
+                latitud: $latitudEmpresa.val(),
+                longitud: $longitudEmpresa.val()
+            });
+
+            if (posicion) {
+                colocarPinEmpresa(posicion[0], posicion[1]);
+
+            } else if (marcadorEmpresa) {
+                marcadorEmpresa.remove();
+                marcadorEmpresa = null;
+            }
+        });
+
+    // CANCELAR BÚSQUEDAS ANTERIORES
+
+    function cancelarBusquedaEmpresa() {
+        folioLugarEmpresa++;
+
+        clearTimeout(temporizadorLugarEmpresa);
+
+        if (solicitudLugarEmpresa) {
+            solicitudLugarEmpresa.abort();
+            solicitudLugarEmpresa = null;
+        }
+
+        $lugaresEmpresa.empty().addClass("d-none");
+    }
+
+    // BUSCADOR DE UBICACIONES CON LOCATIONIQ
+
+    $buscarLugarEmpresa.on("input", function() {
+        cancelarBusquedaEmpresa();
+
+        const texto = this.value.trim();
+        const folio = folioLugarEmpresa;
+
+        if (
+            texto.length < 3 ||
+            !empresaCargada ||
+            guardandoEmpresa ||
+            !modalEmpresaVisible
+        ) return;
+
+        temporizadorLugarEmpresa = setTimeout(function() {
+            if (
+                folio !== folioLugarEmpresa ||
+                !empresaCargada ||
+                guardandoEmpresa
+            ) return;
+
+            if (
+                typeof CLAVE_LOCATIONIQ === "undefined" ||
+                !CLAVE_LOCATIONIQ.trim()
+            ) {
+                $avisoMapaEmpresa.text(
+                    "El servicio de búsqueda no está configurado."
+                );
+                return;
+            }
+
+            const parametros = {
+                key: CLAVE_LOCATIONIQ.trim(),
+                q: texto,
+                "accept-language": "es",
+                limit: 6
+            };
+
+            const pais = String(
+                $("#configEmpresaPais").val() || ""
+            ).trim().toLowerCase();
+
+            if (/^[a-z]{2}$/.test(pais)) {
+                parametros.countrycodes = pais;
+            }
+
+            $lugaresEmpresa.empty().removeClass("d-none")
+                .append($("<div>", {
+                    class: "list-group-item text-secondary",
+                    text: "Buscando ubicaciones..."
+                }));
+
+            solicitudLugarEmpresa = $.ajax({
+                url: "https://api.locationiq.com/v1/autocomplete",
+                method: "GET",
+                dataType: "json",
+                timeout: 10000,
+                data: parametros
+
+            }).done(function(resultados) {
+                if (
+                    folio !== folioLugarEmpresa ||
+                    !empresaCargada ||
+                    guardandoEmpresa ||
+                    !modalEmpresaVisible
+                ) return;
+
+                $lugaresEmpresa.empty();
+
+                (Array.isArray(resultados) ? resultados : [])
+                    .forEach(function(lugar) {
+                        const posicion = coordenadasDestino({
+                            latitud: lugar.lat,
+                            longitud: lugar.lon
+                        });
+
+                        if (!posicion) return;
+
+                        const nombre = lugar.display_place ||
+                            lugar.display_name || "Ubicación";
+
+                        const direccion = lugar.display_address ||
+                            lugar.display_name || "";
+
+                        const $opcion = $("<button>", {
+                            type: "button",
+                            class: "list-group-item list-group-item-action"
+                        });
+
+                        $opcion.append(
+                            $("<strong>", {
+                                class: "d-block",
+                                text: nombre
+                            }),
+                            $("<small>", {
+                                class: "text-secondary",
+                                text: direccion
+                            })
+                        );
+
+                        $opcion.data("lugar", lugar).appendTo($lugaresEmpresa);
+                    });
+
+                if (!$lugaresEmpresa.children().length) {
+                    $lugaresEmpresa.append($("<div>", {
+                        class: "list-group-item text-secondary",
+                        text: "No se encontraron ubicaciones."
+                    }));
+                }
+
+            }).fail(function(xhr, estado) {
+                if (
+                    estado === "abort" ||
+                    folio !== folioLugarEmpresa
+                ) return;
+
+                $lugaresEmpresa.empty().removeClass("d-none")
+                    .append($("<div>", {
+                        class: "list-group-item text-secondary",
+                        text: xhr.status === 429
+                            ? "Se alcanzó el límite de búsquedas. Inténtalo después."
+                            : "No se pudieron consultar ubicaciones."
+                    }));
+
+            }).always(function() {
+                if (folio === folioLugarEmpresa) {
+                    solicitudLugarEmpresa = null;
+                }
+            });
+
+        }, 350);
+    });
+
+    // SELECCIONAR RESULTADO DEL BUSCADOR
+
+    $lugaresEmpresa.on("click", "button", function() {
+        if (!empresaCargada || guardandoEmpresa) return;
+
+        const lugar = $(this).data("lugar");
+
+        if (!lugar) return;
+
+        const posicion = coordenadasDestino({
+            latitud: lugar.lat,
+            longitud: lugar.lon
+        });
+
+        if (!posicion) return;
+
+        cancelarBusquedaEmpresa();
+
+        $buscarLugarEmpresa.val(
+            lugar.display_name || lugar.display_place || ""
+        );
+
+        colocarPinEmpresa(posicion[0], posicion[1]);
+
+        $buscarLugarEmpresa.trigger("focus");
+    });
+
+    // NAVEGACIÓN POR TECLADO
+
+    $buscarLugarEmpresa.on("keydown", function(e) {
+        const $opciones = $lugaresEmpresa.find("button:visible");
+
+        if (e.key === "Enter") {
+            e.preventDefault();
+
+            if ($opciones.length) {
+                $opciones.first().trigger("click");
+            }
+
+        } else if (e.key === "ArrowDown" && $opciones.length) {
+            e.preventDefault();
+            $opciones.first().trigger("focus");
+
+        } else if (
+            e.key === "Escape" &&
+            !$lugaresEmpresa.hasClass("d-none")
+        ) {
+            e.preventDefault();
+            e.stopPropagation();
+
+            cancelarBusquedaEmpresa();
+        }
+    });
+
+    $lugaresEmpresa.on("keydown", "button", function(e) {
+        const $opciones = $lugaresEmpresa.find("button:visible");
+        const indice = $opciones.index(this);
+
+        if (e.key === "ArrowDown") {
+            e.preventDefault();
+            $opciones.eq(
+                Math.min(indice + 1, $opciones.length - 1)
+            ).trigger("focus");
+
+        } else if (e.key === "ArrowUp") {
+            e.preventDefault();
+
+            if (indice === 0) {
+                $buscarLugarEmpresa.trigger("focus");
+            } else {
+                $opciones.eq(indice - 1).trigger("focus");
+            }
+
+        } else if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+
+            cancelarBusquedaEmpresa();
+            $buscarLugarEmpresa.trigger("focus");
+        }
+    });
+
+    // CERRAR RESULTADOS AL PULSAR FUERA
+
+    $(modalEmpresa).on("click", function(e) {
+        if (!$(e.target).closest("#configEmpresaBusqueda").length) {
+            cancelarBusquedaEmpresa();
+        }
+    });
+
+    $("#configEmpresaPais").on("change", cancelarBusquedaEmpresa);
+
+    // QUITAR UBICACIÓN
+
+    $("#configEmpresaQuitarUbicacion").on("click", function() {
+        if (!empresaCargada || guardandoEmpresa) return;
+
+        $latitudEmpresa.val("");
+        $longitudEmpresa.val("");
+        $buscarLugarEmpresa.val("");
+
+        cancelarBusquedaEmpresa();
+
+        if (marcadorEmpresa) {
+            marcadorEmpresa.remove();
+            marcadorEmpresa = null;
+        }
+    });
+
+    // MOSTRAR EL MAPA DESPUÉS DE ABRIR EL MODAL
+
+    $(modalEmpresa).on("shown.bs.modal", function() {
+        modalEmpresaVisible = true;
+        iniciarMapaEmpresa();
     });
 
     // COLOR INSTITUCIONAL
@@ -560,6 +1052,11 @@ function bindConfiguracion() {
 
         datos.set("action", "guardarDatosEmpresa");
 
+        // ENVIAR MONEDA PRINCIPAL Y SELECCIÓN MÚLTIPLE
+
+        datos.set("moneda_principal", $monedaPrincipal.val() || "");
+        datos.set("monedas_adicionales", JSON.stringify($divisasEmpresa.val() || []));
+
         // INCLUIR TAMBIÉN LOS SWITCHES DESACTIVADOS
         this.querySelectorAll(
             'input[type="checkbox"][name]'
@@ -568,6 +1065,16 @@ function bindConfiguracion() {
         });
 
         guardandoEmpresa = true;
+
+        cancelarBusquedaEmpresa();
+
+        if ($divisasEmpresa.hasClass("select2-hidden-accessible")) {
+            $divisasEmpresa.select2("close");
+        }
+
+        $divisasEmpresa.prop("disabled", true);
+
+        marcadorEmpresa?.dragging?.disable();
 
         $camposEmpresa.prop("disabled", true);
 
@@ -627,6 +1134,12 @@ function bindConfiguracion() {
 
             $camposEmpresa.prop("disabled", !empresaCargada);
 
+            $divisasEmpresa.prop("disabled", !empresaCargada);
+
+            if (empresaCargada) {
+                marcadorEmpresa?.dragging?.enable();
+            }
+
             $guardarEmpresa
                 .prop("disabled", !empresaCargada)
                 .html(
@@ -649,6 +1162,31 @@ function bindConfiguracion() {
         peticionEmpresa++;
         empresaCargada = false;
         logoEmpresaActual = "";
+
+        // LIBERAR MAPA Y BÚSQUEDAS
+
+        modalEmpresaVisible = false;
+
+        cancelarBusquedaEmpresa();
+
+        if (mapaEmpresa) {
+            mapaEmpresa.remove();
+            mapaEmpresa = null;
+        }
+
+        marcadorEmpresa = null;
+
+        $buscarLugarEmpresa.val("");
+        $avisoMapaEmpresa.empty();
+
+        // LIBERAR SELECT2
+
+        if ($divisasEmpresa.hasClass("select2-hidden-accessible")) {
+            $divisasEmpresa.select2("destroy");
+        }
+
+        $monedaPrincipal.empty();
+        $divisasEmpresa.empty();
 
         formularioEmpresa.reset();
 

@@ -10983,38 +10983,90 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
             }
 
             // MONEDAS ADICIONALES
-            // LA MONEDA PRINCIPAL NO SE MODIFICA TODAVÍA
+             // VALIDAR MONEDAS CONTRA EL CATÁLOGO CENTRAL
+            $catalogoMonedas = (new utils())->getMonedas();
+
+            $monedasPermitidas = array_column(
+                $catalogoMonedas["results"],
+                "moneda",
+                "code"
+            );
+
+            $monedaPrincipal = $data["moneda_principal"] ?? null;
+
             if (
-                !is_string($data["monedas_adicionales"] ?? null) ||
-                strlen($data["monedas_adicionales"]) > 200
+                !is_string($monedaPrincipal) ||
+                !isset($monedasPermitidas[$monedaPrincipal])
             ) {
                 throw new InvalidArgumentException(
-                    "Revisa las monedas adicionales."
+                    "Selecciona una moneda principal válida."
                 );
             }
 
-            $monedas = preg_split(
-                '/\s*,\s*/',
-                strtoupper(trim($data["monedas_adicionales"])),
-                -1,
-                PREG_SPLIT_NO_EMPTY
-            );
+            // CONSERVAR LA MONEDA BASE DE EMPRESAS EXISTENTES
+            if ($monedaPrincipal !== $original["moneda_principal"]) {
+                throw new InvalidArgumentException(
+                    "No se puede cambiar la moneda principal hasta habilitar la migración monetaria."
+                );
+            }
+
+            $monedasJson = $data["monedas_adicionales"] ?? null;
+
+            if (
+                !is_string($monedasJson) ||
+                strlen($monedasJson) > 4096
+            ) {
+                throw new InvalidArgumentException(
+                    "Selecciona las divisas adicionales correctamente."
+                );
+            }
+
+            try {
+                $monedas = json_decode(
+                    $monedasJson,
+                    false,
+                    32,
+                    JSON_THROW_ON_ERROR
+                );
+            } catch (JsonException $e) {
+                throw new InvalidArgumentException(
+                    "El formato de las divisas no es válido."
+                );
+            }
+
+            if (
+                !is_array($monedas) ||
+                !array_is_list($monedas) ||
+                count($monedas) > count($monedasPermitidas)
+            ) {
+                throw new InvalidArgumentException(
+                    "La selección de divisas no es válida."
+                );
+            }
 
             $divisas = [];
 
             foreach ($monedas as $moneda) {
-                if (!preg_match('/^[A-Z]{3}$/D', $moneda)) {
+                if (
+                    !is_string($moneda) ||
+                    !isset($monedasPermitidas[$moneda])
+                ) {
                     throw new InvalidArgumentException(
-                        "Código de moneda no válido: " . $moneda
+                        "Se seleccionó una moneda que no existe en el catálogo."
                     );
                 }
 
-                if ($moneda !== $original["moneda_principal"]) {
-                    $divisas[] = $moneda;
+                if ($moneda === $monedaPrincipal) {
+                    throw new InvalidArgumentException(
+                        "La moneda principal no puede ser una divisa adicional."
+                    );
                 }
+
+                $divisas[] = $moneda;
             }
 
             $divisas = array_values(array_unique($divisas));
+            sort($divisas, SORT_STRING);
 
             $valores["monedas_adicionales"] = $divisas
                 ? json_encode($divisas, JSON_THROW_ON_ERROR)

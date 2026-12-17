@@ -254,6 +254,10 @@ switch ($action) {
     case "getPaisesEstados":
         $response = $utils->getPaisesEstados($_POST);
         break;
+
+    case "getMonedas":
+        $response = $utils->getMonedas();
+        break;
         
     case "getColaboradores":
         $response = $consultas->getColaboradores($_POST);
