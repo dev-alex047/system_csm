@@ -1201,50 +1201,417 @@ function bindConfiguracion() {
         $("#btnConfiguracion").trigger("focus");
     });
 
-    // LISTADO DE SUCURSALES
+        // ADMINISTRACIÓN DE SUCURSALES
 
-    $("#btnSucursales").on("click", function() {
-        if (!window.CSM_ES_ADMIN) return;
+    const $formSucursal = $("#formNuevaSucursal");
+    const $tablaSucursales = $("#tablaSucursales");
+    const $btnCrearSucursal = $("#btnCrearSucursal");
+    const $btnNuevaSucursal = $("#btnNuevaSucursal");
 
-        $("#formNuevaSucursal")[0].reset();
-        $("#formNuevaSucursal").addClass("d-none");
+    let guardandoSucursal = false;
+    let peticionSucursales = 0;
+
+    // MOSTRAR LISTADO
+
+    function mostrarListadoSucursales() {
+
+        $formSucursal[0].reset();
+        $formSucursal.addClass("d-none");
+
         $("#configSucursalListado").removeClass("d-none");
 
-        bootstrap.Modal.getOrCreateInstance(modalSucursales).show(this);
+        $("#configSucursalPassword").attr("type", "password");
+
+        $("#btnVerPasswordSucursal")
+            .attr("aria-pressed", "false")
+            .attr("aria-label", "Mostrar contraseña")
+            .html('<i class="bi bi-eye"></i>');
+    }
+
+    // CONSULTAR SUCURSALES
+
+    async function cargarSucursales() {
+
+        const peticion = ++peticionSucursales;
+
+        $btnNuevaSucursal.prop("disabled", true);
+
+        $tablaSucursales.html(`
+            <tr>
+                <td colspan="5" class="text-center py-4">
+                    <span class="spinner-border spinner-border-sm me-2"></span>
+                    Consultando sucursales...
+                </td>
+            </tr>
+        `);
+
+        try {
+
+            const r = await api({
+                action: "getSucursales"
+            });
+
+            if (peticion !== peticionSucursales) return;
+
+            if (!r || r.status !== "ok" || !Array.isArray(r.results)) {
+                throw new Error(
+                    r?.answer || "No fue posible consultar las sucursales."
+                );
+            }
+
+            $tablaSucursales.empty();
+
+            if (!r.results.length) {
+
+                $tablaSucursales.html(`
+                    <tr>
+                        <td colspan="5" class="config-listado-vacio">
+
+                            <span class="config-vacio-icon">
+                                <i class="bi bi-shop-window"></i>
+                            </span>
+
+                            <strong>Aún no tienes sucursales</strong>
+
+                            <p>Agrega tu primer establecimiento.</p>
+
+                        </td>
+                    </tr>
+                `);
+
+                return;
+            }
+
+            r.results.forEach(sucursal => {
+
+                const activa = Number(sucursal.activo) === 1;
+
+                const $fila = $("<tr>")
+                    .data("sucursal", sucursal);
+
+                const $nombre = $("<td>");
+
+                $("<strong>")
+                    .text(sucursal.nombre)
+                    .appendTo($nombre);
+
+                $("<small>", {
+                    class: "d-block text-secondary"
+                })
+                    .text(sucursal.clave_acceso)
+                    .appendTo($nombre);
+
+                $fila.append($nombre);
+
+                $("<td>")
+                    .text(Number(sucursal.usuarios || 0))
+                    .appendTo($fila);
+
+                $("<td>")
+                    .text(Number(sucursal.ventas || 0))
+                    .appendTo($fila);
+
+                const $estado = $("<td>");
+
+                $("<span>", {
+                    class: activa
+                        ? "badge text-bg-success"
+                        : "badge text-bg-warning"
+                })
+                    .text(activa ? "Activa" : "Pendiente")
+                    .appendTo($estado);
+
+                $fila.append($estado);
+
+                const $acciones = $("<td>", {
+                    class: "text-end text-nowrap"
+                });
+
+                if (!activa) {
+
+                    $acciones.append(`
+                        <button type="button"
+                                class="btn btn-sm btn-outline-danger"
+                                data-accion="eliminar"
+                                title="Eliminar sucursal"
+                                aria-label="Eliminar sucursal">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    `);
+
+                } else {
+
+                    $acciones.text("—");
+                }
+
+                $fila.append($acciones);
+
+                $tablaSucursales.append($fila);
+            });
+
+        } catch (error) {
+
+            if (peticion !== peticionSucursales) return;
+
+            $tablaSucursales.empty();
+
+            const $fila = $("<tr>");
+
+            $("<td>", {
+                colspan: 5,
+                class: "text-center text-danger py-4"
+            })
+                .text(
+                    error.responseJSON?.answer ||
+                    error.message ||
+                    "No fue posible consultar las sucursales."
+                )
+                .appendTo($fila);
+
+            $tablaSucursales.append($fila);
+
+        } finally {
+
+            if (peticion === peticionSucursales) {
+                $btnNuevaSucursal.prop("disabled", guardandoSucursal);
+            }
+        }
+    }
+
+    // EJECUTAR OPERACIÓN DE SUCURSAL
+
+    async function ejecutarCambioSucursal(accion, datos) {
+
+        if (guardandoSucursal) return;
+
+        guardandoSucursal = true;
+
+        const $controles = $(
+            "#configSucursalCampos, #btnCrearSucursal, " +
+            "#btnVolverSucursales, #btnCancelarNuevaSucursal, " +
+            "#btnNuevaSucursal, #tablaSucursales button"
+        );
+
+        $controles.prop("disabled", true);
+
+        if (accion === "guardarSucursal") {
+
+            $btnCrearSucursal.html(`
+                <span class="spinner-border spinner-border-sm me-2"></span>
+                Creando sucursal...
+            `);
+        }
+
+        try {
+
+            const r = await api({
+                ...datos,
+                action: accion
+            });
+
+            if (!r || r.status !== "ok") {
+                throw new Error(
+                    r?.answer || "No fue posible completar la operación."
+                );
+            }
+
+            mostrarListadoSucursales();
+
+            await cargarSucursales();
+
+            await Swal.fire({
+                icon: "success",
+                title: accion === "guardarSucursal"
+                    ? "Sucursal creada"
+                    : "Sucursal eliminada",
+                text: r.answer,
+                target: modalSucursales,
+                keydownListenerCapture: true,
+                confirmButtonColor: "#086b47"
+            });
+
+        } catch (error) {
+
+            await Swal.fire({
+                icon: "warning",
+                title: "No fue posible continuar",
+                text:
+                    error.responseJSON?.answer ||
+                    error.message ||
+                    "Intenta nuevamente.",
+                target: modalSucursales,
+                keydownListenerCapture: true,
+                confirmButtonColor: "#086b47"
+            });
+
+        } finally {
+
+            guardandoSucursal = false;
+
+            $controles.prop("disabled", false);
+
+            $("#tablaSucursales button").prop("disabled", false);
+
+            $btnCrearSucursal.html(`
+                <i class="bi bi-plus-lg me-1"></i>
+                Crear sucursal
+            `);
+        }
+    }
+
+    // ABRIR MODAL DE SUCURSALES
+
+    $("#btnSucursales").on("click", function() {
+
+        if (!window.CSM_ES_ADMIN) return;
+
+        mostrarListadoSucursales();
+
+        bootstrap.Modal
+            .getOrCreateInstance(modalSucursales)
+            .show(this);
+
+        cargarSucursales();
     });
 
     // NUEVA SUCURSAL
 
-    $("#btnNuevaSucursal").on("click", function() {
-        if (!window.CSM_ES_ADMIN) return;
+    $btnNuevaSucursal.on("click", function() {
 
-        $("#formNuevaSucursal")[0].reset();
+        if (!window.CSM_ES_ADMIN || guardandoSucursal) return;
+
+        $formSucursal[0].reset();
+
         $("#configSucursalListado").addClass("d-none");
-        $("#formNuevaSucursal").removeClass("d-none");
+
+        $formSucursal.removeClass("d-none");
+
         $("#configSucursalNombre").trigger("focus");
     });
 
     // REGRESAR AL LISTADO
 
-    $("#btnVolverSucursales, #btnCancelarNuevaSucursal").on("click", function() {
-        $("#formNuevaSucursal")[0].reset();
-        $("#formNuevaSucursal").addClass("d-none");
-        $("#configSucursalListado").removeClass("d-none");
-        $("#btnNuevaSucursal").trigger("focus");
+    $("#btnVolverSucursales, #btnCancelarNuevaSucursal")
+        .on("click", function() {
+
+            if (guardandoSucursal) return;
+
+            mostrarListadoSucursales();
+
+            $btnNuevaSucursal.trigger("focus");
+        });
+
+    // MOSTRAR U OCULTAR CONTRASEÑA INICIAL
+
+    $("#btnVerPasswordSucursal").on("click", function() {
+
+        const $password = $("#configSucursalPassword");
+
+        const visible = $password.attr("type") === "password";
+
+        $password.attr("type", visible ? "text" : "password");
+
+        $(this)
+            .attr("aria-pressed", visible ? "true" : "false")
+            .attr(
+                "aria-label",
+                visible ? "Ocultar contraseña" : "Mostrar contraseña"
+            )
+            .html(
+                visible
+                    ? '<i class="bi bi-eye-slash"></i>'
+                    : '<i class="bi bi-eye"></i>'
+            );
     });
 
-    // EVITAR ENVÍOS HASTA CONECTAR EL BACKEND
+    // GUARDAR NUEVA SUCURSAL
 
-    $("#formNuevaSucursal").on("submit", function(e) {
+    $formSucursal.on("submit", function(e) {
+
         e.preventDefault();
+
+        if (
+            !window.CSM_ES_ADMIN ||
+            guardandoSucursal ||
+            !this.reportValidity()
+        ) return;
+
+        const datos = Object.fromEntries(new FormData(this));
+
+        // ENVIAR LOS CUATRO SWITCHES
+
+        [
+            "productos",
+            "proveedores",
+            "clientes",
+            "prospectos"
+        ].forEach(catalogo => {
+
+            const campo = "copiar_" + catalogo;
+
+            datos[campo] = $formSucursal
+                .find(`input[name="${campo}"]`)
+                .is(":checked") ? 1 : 0;
+        });
+
+        ejecutarCambioSucursal("guardarSucursal", datos);
     });
 
-    // LIMPIAR FORMULARIOS AL CERRAR
+    // ELIMINAR SUCURSAL
+
+    $tablaSucursales.on(
+        "click",
+        'button[data-accion="eliminar"]',
+        async function() {
+
+            if (!window.CSM_ES_ADMIN || guardandoSucursal) return;
+
+            const sucursal = $(this)
+                .closest("tr")
+                .data("sucursal");
+
+            if (!sucursal || Number(sucursal.activo) === 1) return;
+
+            const r = await Swal.fire({
+                icon: "warning",
+                title: "¿Eliminar sucursal?",
+                text: `Se dará de baja la sucursal "${sucursal.nombre}".`,
+                showCancelButton: true,
+                confirmButtonText: "Sí, eliminar",
+                cancelButtonText: "Cancelar",
+                confirmButtonColor: "#dc3545",
+                target: modalSucursales,
+                keydownListenerCapture: true
+            });
+
+            if (!r.isConfirmed) return;
+
+            await ejecutarCambioSucursal(
+                "eliminarSucursal",
+                {
+                    corp_id: sucursal.corp_id
+                }
+            );
+        }
+    );
+
+    // EVITAR CERRAR EL MODAL DURANTE UNA OPERACIÓN
+
+    $(modalSucursales).on("hide.bs.modal", function(e) {
+
+        if (guardandoSucursal) {
+            e.preventDefault();
+        }
+    });
+
+    // LIMPIAR FORMULARIO AL CERRAR
 
     $(modalSucursales).on("hidden.bs.modal", function() {
-        $("#formNuevaSucursal")[0].reset();
-        $("#formNuevaSucursal").addClass("d-none");
-        $("#configSucursalListado").removeClass("d-none");
+
+        peticionSucursales++;
+
+        mostrarListadoSucursales();
+
         $("#btnConfiguracion").trigger("focus");
     });
 }

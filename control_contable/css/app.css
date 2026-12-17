@@ -3435,3 +3435,80 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
         height: 270px;
     }
 }
+
+/* =========================================
+   SUCURSALES - COPIA DE CATÁLOGOS
+========================================= */
+
+.config-opcion-copia {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    min-height: 88px;
+    height: 100%;
+    background: #fff;
+    border: 1px solid #dfe6e2;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: background .2s, border-color .2s, box-shadow .2s;
+}
+
+.config-opcion-copia:hover {
+    border-color: #8dbba8;
+    background: #f7faf8;
+}
+
+.config-opcion-copia:has(input:checked) {
+    background: #eef7f2;
+    border-color: #79af98;
+}
+
+.config-opcion-copia:focus-within {
+    box-shadow: 0 0 0 3px rgba(8, 107, 71, .12);
+}
+
+.config-copia-icono {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    background: #e5f2eb;
+    color: #086b47;
+    font-size: 20px;
+}
+
+.config-opcion-copia strong {
+    display: block;
+    font-size: 14px;
+}
+
+.config-opcion-copia small {
+    display: block;
+    margin-top: 4px;
+    color: #68766f;
+    font-size: 12px;
+    font-weight: 400;
+}
+
+.config-opcion-copia .form-check-input {
+    width: 2.5em;
+    height: 1.35em;
+    margin-top: 0;
+    cursor: pointer;
+}
+
+.config-opcion-copia .form-check-input:checked {
+    background-color: #086b47;
+    border-color: #086b47;
+}
+
+@media (max-width: 575.98px) {
+    .config-opcion-copia {
+        min-height: 76px;
+        padding: 12px;
+    }
+}

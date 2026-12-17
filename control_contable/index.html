@@ -4115,63 +4115,186 @@
 
                 <form class="d-none" id="formNuevaSucursal">
 
-    <button type="button" class="config-btn-regresar"
-            id="btnVolverSucursales">
-        <i class="bi bi-arrow-left me-1"></i>
-        Volver a sucursales
-    </button>
+                    <button type="button" class="config-btn-regresar"
+                            id="btnVolverSucursales">
+                        <i class="bi bi-arrow-left me-1"></i>
+                        Volver a sucursales
+                    </button>
 
-    <section class="config-seccion">
+                    <fieldset id="configSucursalCampos">
 
-        <h3>
-            <i class="bi bi-shop"></i>
-            Nueva sucursal
-        </h3>
+                        <section class="config-seccion">
 
-        <div class="row g-3">
+                            <h3>
+                                <i class="bi bi-shop"></i>
+                                Nueva sucursal
+                            </h3>
 
-            <div class="col-md-6">
-                <label for="configSucursalNombre" class="form-label">
-                    Nombre de la sucursal
-                </label>
+                            <div class="row g-3">
 
-                <input type="text" class="form-control"
-                       id="configSucursalNombre" name="nombre"
-                       placeholder=""
-                       maxlength="120" required>
-            </div>
+                                <div class="col-md-6">
+                                    <label for="configSucursalNombre" class="form-label">
+                                        Nombre de la sucursal
+                                    </label>
 
-            <div class="col-md-6">
-                <label for="configSucursalPassword" class="form-label">
-                    Contraseña del administrador
-                </label>
+                                    <input type="text" class="form-control"
+                                           id="configSucursalNombre" name="nombre"
+                                           placeholder="Ej. Centro o Patio"
+                                           maxlength="120" required>
+                                </div>
 
-                <input type="password" class="form-control"
-                       id="configSucursalPassword" name="password"
-                       placeholder="Introduce una contraseña"
-                       autocomplete="new-password"
-                       minlength="12" required>
-            </div>
+                                <div class="col-md-6">
+                                    <label for="configSucursalPassword" class="form-label">
+                                        Contraseña del administrador
+                                    </label>
 
-        </div>
+                                    <div class="input-group">
 
-    </section>
+                                        <input type="password" class="form-control"
+                                               id="configSucursalPassword" name="password"
+                                               placeholder="Introduce una contraseña"
+                                               autocomplete="new-password"
+                                               minlength="12" maxlength="72" required>
 
-    <div class="d-flex justify-content-end gap-2 mt-4">
+                                        <button type="button" class="btn btn-outline-secondary"
+                                                id="btnVerPasswordSucursal"
+                                                aria-label="Mostrar contraseña"
+                                                aria-pressed="false">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
 
-        <button type="button" class="btn btn-outline-secondary"
-                id="btnCancelarNuevaSucursal">
-            Cancelar
-        </button>
+                                    </div>
 
-        <button type="submit" class="btn config-btn-primario" disabled>
-            <i class="bi bi-plus-lg me-1"></i>
-            Crear sucursal
-        </button>
+                                    <div class="form-text">
+                                        Mínimo 12 caracteres.
+                                    </div>
+                                </div>
 
-    </div>
+                            </div>
 
-</form>
+                        </section>
+
+                        <section class="config-seccion mt-3">
+
+                            <h3>
+                                <i class="bi bi-copy"></i>
+                                Copiar datos desde la matriz
+                            </h3>
+
+                            <p class="text-secondary small mb-3">
+                                Selecciona los catálogos que deseas utilizar
+                                en la nueva sucursal.
+                            </p>
+
+                            <div class="row g-3">
+
+                                <div class="col-md-6">
+                                    <label class="config-opcion-copia">
+
+                                        <span class="config-copia-icono">
+                                            <i class="bi bi-box-seam"></i>
+                                        </span>
+
+                                        <span class="flex-grow-1">
+                                            <strong>Productos y servicios</strong>
+                                            <small>Catálogos, precios y categorías.</small>
+                                        </span>
+
+                                        <span class="form-check form-switch m-0">
+                                            <input type="checkbox" class="form-check-input"
+                                                   name="copiar_productos" value="1">
+                                        </span>
+
+                                    </label>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="config-opcion-copia">
+
+                                        <span class="config-copia-icono">
+                                            <i class="bi bi-truck"></i>
+                                        </span>
+
+                                        <span class="flex-grow-1">
+                                            <strong>Proveedores</strong>
+                                            <small>Información y contactos.</small>
+                                        </span>
+
+                                        <span class="form-check form-switch m-0">
+                                            <input type="checkbox" class="form-check-input"
+                                                   name="copiar_proveedores" value="1">
+                                        </span>
+
+                                    </label>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="config-opcion-copia">
+
+                                        <span class="config-copia-icono">
+                                            <i class="bi bi-people"></i>
+                                        </span>
+
+                                        <span class="flex-grow-1">
+                                            <strong>Clientes</strong>
+                                            <small>Directorio de clientes, sin deudas.</small>
+                                        </span>
+
+                                        <span class="form-check form-switch m-0">
+                                            <input type="checkbox" class="form-check-input"
+                                                   name="copiar_clientes" value="1">
+                                        </span>
+
+                                    </label>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="config-opcion-copia">
+
+                                        <span class="config-copia-icono">
+                                            <i class="bi bi-person-plus"></i>
+                                        </span>
+
+                                        <span class="flex-grow-1">
+                                            <strong>Prospectos</strong>
+                                            <small>Contactos de clientes potenciales.</small>
+                                        </span>
+
+                                        <span class="form-check form-switch m-0">
+                                            <input type="checkbox" class="form-check-input"
+                                                   name="copiar_prospectos" value="1">
+                                        </span>
+
+                                    </label>
+                                </div>
+
+                            </div>
+
+                            <p class="small text-secondary mt-3 mb-0">
+                                La selección se guardará para preparar la sucursal
+                                antes de habilitar su acceso.
+                            </p>
+
+                        </section>
+
+                    </fieldset>
+
+                    <div class="d-flex justify-content-end gap-2 mt-4">
+
+                        <button type="button" class="btn btn-outline-secondary"
+                                id="btnCancelarNuevaSucursal">
+                            Cancelar
+                        </button>
+
+                        <button type="submit" class="btn config-btn-primario"
+                                id="btnCrearSucursal">
+                            <i class="bi bi-plus-lg me-1"></i>
+                            Crear sucursal
+                        </button>
+
+                    </div>
+
+                </form>
 
             </div>
 

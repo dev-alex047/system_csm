@@ -314,6 +314,18 @@ switch ($action) {
         );
         break;
 
+    case "getSucursales":
+        $response = $consultas->getSucursales();
+        break;
+
+    case "guardarSucursal":
+        $response = $consultas->guardarSucursal($_POST);
+        break;
+
+    case "eliminarSucursal":
+        $response = $consultas->eliminarSucursal($_POST);
+        break;
+
     default:
         $response["status"] = "warning";
         $response["answer"] = "La acción solicitada no es válida.";

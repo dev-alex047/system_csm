@@ -10686,7 +10686,723 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
         }
     }
 
-        public function getDatosEmpresa(): array {
+    private function corpMatrizSucursales(): string {
+        if (!$this->conn) {
+            throw new RuntimeException('Sin conexión con MySQL.');
+        }
+
+        $corp = $this->corpClientes();
+
+        if (
+            !preg_match('/^[1-9][0-9]*$/D', $corp) ||
+            $this->usuarioOperador <= 0
+        ) {
+            throw new DomainException(
+                'Esta operación únicamente está disponible desde la matriz.'
+            );
+        }
+
+        $matriz = $this->filaCosteo(
+            "SELECT c.corp_id
+             FROM corporativos c
+             INNER JOIN users u
+                 ON u.corp_id = c.corp_id
+                AND u.id = ?
+                AND u.role_id = 1
+                AND u.is_active = 1
+             WHERE c.corp_id = ?
+               AND c.id = 1
+               AND c.activo = 1
+               AND c.eliminado = 0
+               AND (
+                   c.corp_padre_id IS NULL
+                   OR c.corp_padre_id = ''
+               )
+             LIMIT 1",
+            [$this->usuarioOperador, $corp]
+        );
+
+        if (!$matriz) {
+            throw new DomainException(
+                'No tienes permisos para administrar sucursales.'
+            );
+        }
+
+        return $corp;
+    }
+
+    private function errorSucursal(Throwable $e): array {
+        if ($e instanceof InvalidArgumentException) {
+            return [
+                'status' => 'warning',
+                'answer' => $e->getMessage(),
+                'code' => 400
+            ];
+        }
+
+        if ($e instanceof DomainException) {
+            return [
+                'status' => 'warning',
+                'answer' => $e->getMessage(),
+                'code' => 403
+            ];
+        }
+
+        if ($e instanceof UnexpectedValueException) {
+            return [
+                'status' => 'warning',
+                'answer' => $e->getMessage(),
+                'code' => 409
+            ];
+        }
+
+        if ((int)$e->getCode() === 1062) {
+            return [
+                'status' => 'warning',
+                'answer' => 'Ya existe una sucursal o un registro con esa clave.',
+                'code' => 409
+            ];
+        }
+
+        error_log(
+            '[SUCURSALES] Error interno: ' . (int)$e->getCode()
+        );
+
+        return [
+            'status' => 'error',
+            'answer' => 'No fue posible completar la operación.',
+            'code' => 500
+        ];
+    }
+
+    public function getSucursales(): array {
+        try {
+
+            $corp = $this->corpMatrizSucursales();
+
+            $sucursales = $this->filasCosteo(
+                "SELECT
+                    c.corp_id,
+                    c.nombre,
+                    c.clave_acceso,
+                    c.activo,
+                    c.fecha_alta,
+
+                    (
+                        SELECT COUNT(*)
+                        FROM users u
+                        WHERE u.corp_id = c.corp_id
+                          AND u.is_active = 1
+                    ) AS usuarios,
+
+                    (
+                        SELECT COUNT(*)
+                        FROM sales s
+                        WHERE s.corp_id = c.corp_id
+                          AND s.eliminado = 0
+                          AND s.cancelado = 0
+                    ) AS ventas
+
+                 FROM corporativos c
+                 WHERE c.corp_padre_id = ?
+                   AND c.id = 1
+                   AND c.eliminado = 0
+                 ORDER BY c.nombre ASC",
+                [$corp]
+            );
+
+            foreach ($sucursales as &$sucursal) {
+                $sucursal['activo'] = (int)$sucursal['activo'];
+                $sucursal['usuarios'] = (int)$sucursal['usuarios'];
+                $sucursal['ventas'] = (int)$sucursal['ventas'];
+            }
+
+            unset($sucursal);
+
+            return [
+                'status' => 'ok',
+                'answer' => 'Sucursales consultadas correctamente.',
+                'results' => $sucursales,
+                'code' => 200
+            ];
+
+        } catch (Throwable $e) {
+            return $this->errorSucursal($e);
+        }
+    }
+
+    public function guardarSucursal(array $data = []): array {
+        $transaccion = false;
+
+        try {
+
+            $corp = $this->corpMatrizSucursales();
+
+            $nombre = $this->textoVenta($data, 'nombre', 120);
+            $password = $data['password'] ?? null;
+
+            // VALIDAR NOMBRE
+
+            if (
+                $nombre === '' ||
+                !preg_match(
+                    '/^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/uD',
+                    $nombre
+                )
+            ) {
+                throw new InvalidArgumentException(
+                    'Introduce un nombre válido para la sucursal.'
+                );
+            }
+
+            // VALIDAR CONTRASEÑA INICIAL
+
+            if (
+                !is_string($password) ||
+                !preg_match('//u', $password) ||
+                preg_match_all('/./us', $password) < 12 ||
+                strlen($password) > 72 ||
+                strpos($password, "\0") !== false
+            ) {
+                throw new InvalidArgumentException(
+                    'Introduce una contraseña de al menos 12 caracteres '
+                    . 'y máximo 72 bytes.'
+                );
+            }
+
+            // VALIDAR SWITCHES
+
+            $copiar = [];
+
+            foreach ([
+                'productos',
+                'proveedores',
+                'clientes',
+                'prospectos'
+            ] as $catalogo) {
+
+                $valor = $data['copiar_' . $catalogo] ?? '0';
+
+                if (!in_array(
+                    $valor,
+                    [0, 1, '0', '1', true, false, 'true', 'false'],
+                    true
+                )) {
+                    throw new InvalidArgumentException(
+                        'Selección de catálogos no válida.'
+                    );
+                }
+
+                $copiar[$catalogo] = in_array(
+                    $valor,
+                    [1, '1', true, 'true'],
+                    true
+                );
+            }
+
+            // GENERAR IDENTIFICADOR DE LA SUCURSAL
+
+            $slug = strtr($nombre, [
+                'Á'=>'a', 'É'=>'e', 'Í'=>'i',
+                'Ó'=>'o', 'Ú'=>'u', 'Ü'=>'u', 'Ñ'=>'n',
+                'á'=>'a', 'é'=>'e', 'í'=>'i',
+                'ó'=>'o', 'ú'=>'u', 'ü'=>'u', 'ñ'=>'n'
+            ]);
+
+            $slug = strtolower($slug);
+            $slug = trim(
+                preg_replace('/[^a-z0-9]+/', '-', $slug),
+                '-'
+            );
+
+            $nuevoCorp = $corp . ',' . $slug;
+
+            if ($slug === '' || strlen($nuevoCorp) > 80) {
+                throw new InvalidArgumentException(
+                    'El nombre de la sucursal no permite generar una clave válida.'
+                );
+            }
+
+            // EVITAR DUPLICADOS, INCLUSO LOS ELIMINADOS
+
+            $existente = $this->filaCosteo(
+                "SELECT corp_id
+                 FROM corporativos
+                 WHERE corp_id = ?
+                   AND id = 1
+                 LIMIT 1",
+                [$nuevoCorp]
+            );
+
+            if ($existente) {
+                throw new UnexpectedValueException(
+                    'Ya existe una sucursal con ese identificador.'
+                );
+            }
+
+            // VALIDAR DISPONIBILIDAD DE LAS COPIAS
+
+            if ($copiar['productos'] || $copiar['proveedores']) {
+                throw new UnexpectedValueException(
+                    'La copia de productos y proveedores todavía requiere '
+                    . 'completar la configuración de sus catálogos relacionados.'
+                );
+            }
+
+            $requiereCopia = $copiar['clientes'] || $copiar['prospectos'];
+
+            if ($requiereCopia) {
+
+                $base = $this->filaCosteo(
+                    "SELECT DATABASE() AS nombre"
+                );
+
+                if (($base['nombre'] ?? '') !== 'inventario_pruebas') {
+                    throw new UnexpectedValueException(
+                        'La copia de catálogos debe validarse primero '
+                        . 'en una base de datos de pruebas independiente.'
+                    );
+                }
+
+                $motores = $this->filasCosteo(
+                    "SELECT TABLE_NAME, ENGINE
+                     FROM information_schema.TABLES
+                     WHERE TABLE_SCHEMA = DATABASE()
+                       AND TABLE_NAME IN (
+                           'corporativos',
+                           'clientes',
+                           'clientes_grupos'
+                       )"
+                );
+
+                if (count($motores) !== 3) {
+                    throw new RuntimeException(
+                        'No se encontraron todas las tablas necesarias.'
+                    );
+                }
+
+                foreach ($motores as $tabla) {
+                    if (strcasecmp($tabla['ENGINE'], 'InnoDB') !== 0) {
+                        throw new UnexpectedValueException(
+                            'Las tablas de copia deben admitir transacciones '
+                            . 'para garantizar un alta completa.'
+                        );
+                    }
+                }
+
+                if (!$this->conn->begin_transaction()) {
+                    throw new RuntimeException(
+                        'No fue posible iniciar la operación.'
+                    );
+                }
+
+                $transaccion = true;
+            }
+
+            $passwordHash = password_hash(
+                $password,
+                PASSWORD_BCRYPT,
+                ['cost' => 12]
+            );
+
+            $ip = filter_var(
+                $_SERVER['REMOTE_ADDR'] ?? '',
+                FILTER_VALIDATE_IP
+            ) ?: null;
+
+            // CREAR SUCURSAL
+
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO corporativos (
+                    corp_id,
+                    id,
+                    corp_padre_id,
+                    clave_acceso,
+                    nombre,
+                    `user`,
+                    `password`,
+                    pais,
+                    moneda_principal,
+                    monedas_adicionales,
+                    idioma,
+                    zona_horaria,
+                    color_institucional,
+                    ambiente,
+                    activo,
+                    eliminado,
+                    fecha_alta,
+                    ip_alta,
+                    origen_alta
+                )
+                SELECT
+                    ?,
+                    1,
+                    corp_id,
+                    ?,
+                    ?,
+                    'admin',
+                    ?,
+                    pais,
+                    moneda_principal,
+                    monedas_adicionales,
+                    idioma,
+                    zona_horaria,
+                    color_institucional,
+                    ambiente,
+                    0,
+                    0,
+                    UTC_TIMESTAMP(),
+                    ?,
+                    'WEB'
+                FROM corporativos
+                WHERE corp_id = ?
+                  AND id = 1
+                  AND activo = 1
+                  AND eliminado = 0",
+                'ssssss',
+                [
+                    $nuevoCorp,
+                    $nuevoCorp,
+                    $nombre,
+                    $passwordHash,
+                    $ip,
+                    $corp
+                ]
+            );
+
+            $afectadas = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($afectadas !== 1) {
+                throw new RuntimeException(
+                    'No fue posible crear la sucursal.'
+                );
+            }
+
+            // COPIAR LOS CATÁLOGOS SOLICITADOS
+
+            $copiados = [
+                'productos' => 0,
+                'proveedores' => 0,
+                'clientes' => 0,
+                'prospectos' => 0
+            ];
+
+            if ($requiereCopia) {
+
+                $personas = $this->copiarPersonasSucursal(
+                    $corp,
+                    $nuevoCorp,
+                    $copiar['clientes'],
+                    $copiar['prospectos']
+                );
+
+                $copiados['clientes'] = $personas['clientes'];
+                $copiados['prospectos'] = $personas['prospectos'];
+            }
+
+            if ($transaccion) {
+
+                if (!$this->conn->commit()) {
+                    throw new RuntimeException(
+                        'No fue posible confirmar el alta.'
+                    );
+                }
+
+                $transaccion = false;
+            }
+
+            return [
+                'status' => 'ok',
+                'answer' => 'Sucursal creada correctamente. Pendiente de activación.',
+                'results' => [
+                    'corp_id' => $nuevoCorp,
+                    'nombre' => $nombre,
+                    'activo' => 0,
+                    'copiados' => $copiados
+                ],
+                'code' => 201
+            ];
+
+        } catch (Throwable $e) {
+
+            if ($transaccion) {
+                try {
+                    $this->conn->rollback();
+                } catch (Throwable $errorRollback) {
+                    error_log('[SUCURSALES] Error al revertir el alta.');
+                    return [
+                        'status' => 'error',
+                        'answer' => 'Se requiere verificar el estado del alta antes de reintentar.',
+                        'code' => 500
+                    ];
+                }
+            }
+
+            return $this->errorSucursal($e);
+        }
+    }
+
+    private function copiarPersonasSucursal(
+        string $origen,
+        string $destino,
+        bool $copiarClientes,
+        bool $copiarProspectos
+    ): array {
+
+        $resultados = [
+            'clientes' => 0,
+            'prospectos' => 0
+        ];
+
+        if (!$copiarClientes && !$copiarProspectos) {
+            return $resultados;
+        }
+
+        $tipos = [];
+
+        if ($copiarClientes) {
+            $tipos[] = '1';
+        }
+
+        if ($copiarProspectos) {
+            $tipos[] = '0';
+        }
+
+        $marcas = implode(
+            ',',
+            array_fill(0, count($tipos), '?')
+        );
+
+        // CONSULTAR ÚNICAMENTE DATOS COMERCIALES
+
+        $columnas = [
+            'nombre',
+            'apellido',
+            'razon_social',
+            'rfc',
+            'alias',
+            'correo',
+            'correo_empresarial',
+            'numero',
+            'movil',
+            'domicilio',
+            'calle',
+            'numext',
+            'numint',
+            'colonia',
+            'municipio',
+            'cp',
+            'estado',
+            'pais',
+            'latitud',
+            'longitud',
+            'tipo',
+            'grupo_id',
+            'tipo_precio_id',
+            'formAlta'
+        ];
+
+        $campos = '`' . implode('`,`', $columnas) . '`';
+
+        $personas = $this->filasCosteo(
+            "SELECT {$campos}
+             FROM clientes
+             WHERE corp_id = ?
+               AND eliminado = 0
+               AND tipo IN ({$marcas})
+             ORDER BY id ASC",
+            array_merge([$origen], $tipos)
+        );
+
+        $gruposNuevos = [];
+
+        foreach ($personas as $persona) {
+
+            // RELACIONAR GRUPO CON LA NUEVA SUCURSAL
+
+            $grupoAnterior = (int)($persona['grupo_id'] ?? 0);
+
+            $persona['grupo_id'] = null;
+
+            if ($grupoAnterior > 0) {
+
+                if (!isset($gruposNuevos[$grupoAnterior])) {
+
+                    $grupo = $this->filaCosteo(
+                        "SELECT nombre
+                         FROM clientes_grupos
+                         WHERE corp_id = ?
+                           AND id = ?
+                           AND eliminado = 0
+                         LIMIT 1",
+                        [$origen, $grupoAnterior]
+                    );
+
+                    if (!$grupo) {
+                        throw new UnexpectedValueException(
+                            'Se encontró un cliente relacionado '
+                            . 'con un grupo que ya no está disponible.'
+                        );
+                    }
+
+                    $stmtGrupo = $this->ejecutarSqlVenta(
+                        "INSERT INTO clientes_grupos (
+                            corp_id,
+                            nombre,
+                            eliminado,
+                            fechaAlta
+                        ) VALUES (?, ?, 0, NOW())",
+                        'ss',
+                        [$destino, $grupo['nombre']]
+                    );
+
+                    $grupoNuevo = (int)$this->conn->insert_id;
+                    $stmtGrupo->close();
+
+                    if ($grupoNuevo <= 0) {
+                        throw new RuntimeException(
+                            'No fue posible obtener el nuevo ID del grupo.'
+                        );
+                    }
+
+                    $gruposNuevos[$grupoAnterior] = $grupoNuevo;
+                }
+
+                $persona['grupo_id'] = $gruposNuevos[$grupoAnterior];
+            }
+
+            // CREAR UN NUEVO REGISTRO INDEPENDIENTE
+
+            $persona['corp_id'] = $destino;
+            $persona['limite_credito'] = '0.00';
+            $persona['eliminado'] = 0;
+
+            $columnasInsert = '`' .
+                implode('`,`', array_keys($persona)) . '`';
+
+            $marcasInsert = implode(
+                ',',
+                array_fill(0, count($persona), '?')
+            );
+
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO clientes (
+                    {$columnasInsert},
+                    fechaAlta
+                 ) VALUES (
+                    {$marcasInsert},
+                    NOW()
+                 )",
+                str_repeat('s', count($persona)),
+                array_values($persona)
+            );
+
+            $afectadas = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($afectadas !== 1) {
+                throw new RuntimeException(
+                    'No fue posible copiar un contacto.'
+                );
+            }
+
+            if ((string)$persona['tipo'] === '1') {
+                $resultados['clientes']++;
+            } else {
+                $resultados['prospectos']++;
+            }
+        }
+
+        return $resultados;
+    }
+
+    public function eliminarSucursal(array $data = []): array {
+        try {
+
+            $corp = $this->corpMatrizSucursales();
+
+            $sucursal = $this->textoVenta(
+                $data,
+                'corp_id',
+                80
+            );
+
+            if ($sucursal === '' || $sucursal === $corp) {
+                throw new InvalidArgumentException(
+                    'Selecciona una sucursal válida.'
+                );
+            }
+
+            $registro = $this->filaCosteo(
+                "SELECT corp_id, activo
+                 FROM corporativos
+                 WHERE corp_id = ?
+                   AND corp_padre_id = ?
+                   AND id = 1
+                   AND eliminado = 0
+                 LIMIT 1",
+                [$sucursal, $corp]
+            );
+
+            if (!$registro) {
+                return [
+                    'status' => 'warning',
+                    'answer' => 'No se encontró la sucursal.',
+                    'code' => 404
+                ];
+            }
+
+            if ((int)$registro['activo'] === 1) {
+                throw new UnexpectedValueException(
+                    'La sucursal está operando y requiere '
+                    . 'un procedimiento de cierre administrativo.'
+                );
+            }
+
+            $ip = filter_var(
+                $_SERVER['REMOTE_ADDR'] ?? '',
+                FILTER_VALIDATE_IP
+            ) ?: null;
+
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE corporativos
+                 SET eliminado = 1,
+                     activo = 0,
+                     `password` = NULL,
+                     fecha_baja = UTC_TIMESTAMP(),
+                     fecha_modificacion = UTC_TIMESTAMP(),
+                     ip_modificacion = ?
+                 WHERE corp_id = ?
+                   AND corp_padre_id = ?
+                   AND id = 1
+                   AND eliminado = 0
+                   AND activo = 0",
+                'sss',
+                [$ip, $sucursal, $corp]
+            );
+
+            $afectadas = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($afectadas !== 1) {
+                throw new UnexpectedValueException(
+                    'La sucursal cambió de estado. Actualiza el listado.'
+                );
+            }
+
+            return [
+                'status' => 'ok',
+                'answer' => 'Sucursal eliminada correctamente.',
+                'code' => 200
+            ];
+
+        } catch (Throwable $e) {
+            return $this->errorSucursal($e);
+        }
+    }
+
+    public function getDatosEmpresa(): array {
         try {
             if (!$this->conn) {
                 throw new RuntimeException("Sin conexión.");
