@@ -10476,14 +10476,21 @@ function activarAutocompleteProducto(fila) {
             ? "Sin precio"
             : monedaMXN(p.precio) + " público";
 
-                    return {
-                        label: p.nombre +
-                            " | " + (p.codigo || "Sin código") +
-                            " | " + (p.unidad || "Sin unidad") +
-                            " | " + precio,
-                        value: p.nombre,
-                        producto: p
-                    };
+                    const existencias = p.stock !== null && p.stock !== undefined
+    ? " | Stock: " + String(p.stock)
+        .replace(/(\.\d*?)0+$/, "$1")
+        .replace(/\.$/, "")
+    : "";
+
+return {
+    label: p.nombre +
+        " | " + (p.codigo || "Sin código") +
+        " | " + (p.unidad || "Sin unidad") +
+        " | " + precio +
+        existencias,
+    value: p.nombre,
+    producto: p
+};
                 }));
             }).fail(function() {
                 response([]);

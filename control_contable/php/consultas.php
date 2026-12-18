@@ -258,6 +258,7 @@ if ($modoBarcode && !preg_match('/^[A-Za-z0-9._-]{1,50}$/D', $buscar)) {
 }
 
 if ($modoBarcode || $soloEspeciales || strlen($buscar) >= 2) {
+        $almacenId = $this->almacenPrincipal($corp);
             $escapado = str_replace(
                 ["!", "%", "_"],
                 ["!!", "!%", "!_"],
@@ -293,6 +294,16 @@ if ($modoBarcode) {
             name,
             unit,
             public_price AS precio1,
+            CASE
+    WHEN tipo_producto = 'PRODUCTO' THEN (
+        SELECT COALESCE(SUM(am.cantidad), 0)
+        FROM almacen_movimientos am
+        WHERE am.corp_id = products.corp_id
+          AND am.producto_id = products.id
+          AND am.almacen_id = ?
+    )
+    ELSE NULL
+END AS stock,
             image_path,
             barcode,
             modo_precio,
@@ -335,16 +346,12 @@ ORDER BY id ASC
 
 LIMIT 2",
 
-        "sss",
-
+                "isss",
         [
-
+            $almacenId,
             $corp,
-
             $buscar,
-
             $alternativo
-
         ]
 
     );
@@ -359,6 +366,16 @@ LIMIT 2",
                     name,
                     unit,
                     public_price AS precio1,
+                    CASE
+    WHEN tipo_producto = 'PRODUCTO' THEN (
+        SELECT COALESCE(SUM(am.cantidad), 0)
+        FROM almacen_movimientos am
+        WHERE am.corp_id = products.corp_id
+          AND am.producto_id = products.id
+          AND am.almacen_id = ?
+    )
+    ELSE NULL
+END AS stock,
                     image_path,
                     barcode,
                     modo_precio,
@@ -418,9 +435,9 @@ ORDER BY
 
 LIMIT 12",
 
-                "sssssss",
-
+                                "isssssss",
                 [
+                    $almacenId,
                     $corp,
                     $contiene,
                     $contiene,
@@ -438,7 +455,7 @@ LIMIT 12",
 
             while ($fila = $resultado->fetch_assoc()) {
 
-                $productos[] = [
+                                $productos[] = [
                     "id" => (int)$fila["id"],
                     "codigo" => (string)($fila["code"] ?? ""),
                     "image_path" => (string)($fila["image_path"] ?? ""),
@@ -446,9 +463,10 @@ LIMIT 12",
                     "nombre" => (string)$fila["name"],
                     "unidad" => (string)($fila["unit"] ?? ""),
                     "precio" => $fila["precio1"] === null ? "" : (string)$fila["precio1"],
+                    "stock" => $fila["stock"] === null ? null : (string)$fila["stock"],
                     "modo_precio" => $fila["modo_precio"],
                     "tipo_producto" => $fila["tipo_producto"],
-                    "precio_variable" =>(int)$fila["precio_variable"],
+                    "precio_variable" => (int)$fila["precio_variable"],
                     "configurado_venta" => (int)$fila["configurado_venta"]
                 ];
 
@@ -20800,16 +20818,8 @@ public function guardarMovimientoAlmacen(array $data = []): array {
         $almacenId = $this->idCosteo($data,"almacen_id");
 
         $modo = $this->textoVenta($data,"modo",20);
-        $cantidad = $this->decimalAlmacen($data["cantidad"] ?? "");
         $unidad = $this->textoVenta($data,"unidad",40);
         $solicitud = $this->textoVenta($data,"solicitud_id",32);
-        $observaciones = $this->textoVenta($data,"observaciones",255);
-
-        if ($observaciones === "") {
-            throw new InvalidArgumentException(
-                "Indica el motivo del movimiento."
-            );
-        }
 
         if (!preg_match('/^[a-f0-9]{32}$/D',$solicitud)) {
             throw new InvalidArgumentException(
@@ -20819,37 +20829,101 @@ public function guardarMovimientoAlmacen(array $data = []): array {
 
         // TIPO DE MOVIMIENTO
 
-       $operacionTipo = 6;
+        $operacionTipo = 6;
 
-switch ($modo) {
+        switch ($modo) {
 
-    case "ENTRADA":
-        $tipo = 2;
-        break;
+            case "ENTRADA":
+                $tipo = 2;
+                break;
 
-    case "AJUSTE":
-        $tipo = 4;
-        break;
+            case "AJUSTE":
+                $tipo = 4;
+                break;
 
-    case "MERMA":
-        $tipo = 9;
-        $operacionTipo = 9;
-        break;
+            case "MERMA":
+                $tipo = 9;
+                $operacionTipo = 9;
+                break;
 
-    default:
-        throw new InvalidArgumentException(
-            "Operación de almacén no permitida."
-        );
-}
+            default:
+                throw new InvalidArgumentException(
+                    "Operación de almacén no permitida."
+                );
+        }
+
+        // CALCULAR AUTOMÁTICAMENTE EL AJUSTE
+
+        if ($modo === "AJUSTE") {
+
+            $stockEsperado = $this->decimalAlmacen(
+                $data["stock_esperado"] ?? ""
+            );
+
+            $stockNuevo = $this->decimalAlmacen(
+                $data["stock_nuevo"] ?? ""
+            );
+
+            if (substr($stockNuevo,0,1) === "-") {
+                throw new InvalidArgumentException(
+                    "El nuevo inventario no puede ser negativo."
+                );
+            }
+
+            $cantidad = $this->calcularDecimalAlmacen(
+                $stockNuevo,
+                $stockEsperado,
+                true
+            );
+
+            if ($cantidad === "0.00000000") {
+                throw new InvalidArgumentException(
+                    "No existen cambios en el inventario."
+                );
+            }
+
+            $observaciones = "Ajuste manual de inventario";
+
+        } else {
+
+            $cantidad = $this->decimalAlmacen(
+                $data["cantidad"] ?? ""
+            );
+
+            $observaciones = $this->textoVenta(
+                $data,"observaciones",255
+            );
+
+            if ($observaciones === "") {
+                throw new InvalidArgumentException(
+                    "Indica el motivo del movimiento."
+                );
+            }
+
+        }
 
         // COMPROBAR SI LA SOLICITUD YA EXISTE
 
         $anterior = $this->filaCosteo(
-            "SELECT id FROM almacen_movimientos
+            "SELECT id,stock_anterior,stock_resultante
+             FROM almacen_movimientos
              WHERE corp_id=? AND solicitud_id=?
              LIMIT 1",
             [$corp,$solicitud]
         );
+
+        if ($anterior && $modo === "AJUSTE") {
+
+            if (
+                $this->decimalAlmacen($anterior["stock_anterior"]) !== $stockEsperado ||
+                $this->decimalAlmacen($anterior["stock_resultante"]) !== $stockNuevo
+            ) {
+                throw new UnexpectedValueException(
+                    "La solicitud corresponde a otro ajuste de inventario."
+                );
+            }
+
+        }
 
         if (!$anterior) {
 

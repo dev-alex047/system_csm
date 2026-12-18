@@ -939,10 +939,10 @@ $identidad.append($miniatura);
                 $("<td>", {
 
                     text: servicio
-
-                        ? "—"
-
-                        : producto.stock ?? "—"
+    ? "—"
+    : String(producto.stock ?? "—")
+        .replace(/(\.\d*?)0+$/, "$1")
+        .replace(/\.$/, "")
 
                 }),
 
@@ -2742,7 +2742,11 @@ function cargarProductoFormulario() {
 
         });
 
-    $("#prodStock").val(datos.stock ?? 0);
+    $("#prodStock").val(
+    String(datos.stock ?? "0")
+        .replace(/(\.\d*?)0+$/, "$1")
+        .replace(/\.$/, "")
+);
 
     let adicionales = 0;
 

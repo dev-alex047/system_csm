@@ -975,13 +975,11 @@ async function abrirAjusteAlmacen(producto) {
     if (almacenState.guardando) return;
 
     if (almacenState.pendiente) {
-
         await Swal.fire(
             "Movimiento pendiente",
             "Primero debes reintentar el movimiento anterior.",
             "warning"
         );
-
         return;
     }
 
@@ -992,39 +990,15 @@ async function abrirAjusteAlmacen(producto) {
     const unidad = almacenEscapar(producto.unit);
     const nombre = almacenEscapar(producto.name);
 
-    function calcular() {
-
-        const modo = $("#almAjusteModo").val();
-        const cantidad = almacenDecimal($("#almAjusteCantidad").val());
-
-        if (cantidad < 0n ||
-            (modo !== "FIJAR" && cantidad === 0n)) {
-
-            throw new Error("Revisa la cantidad capturada.");
-        }
-
-        const movimiento = modo === "FIJAR"
-            ? cantidad-stock
-            : ["SALIDA","MERMA"].includes(modo)
-                ? -cantidad : cantidad;
-
-        return {
-            modo,
-            movimiento,
-            resultante:stock+movimiento
-        };
-
-    }
-
     const respuesta = await Swal.fire({
 
         title:merma ? "Registrar merma" : "Ajustar inventario",
-        width:520,
+        width:480,
 
         html:`
             <div class="text-start">
 
-                <div class="d-flex align-items-center gap-3 mb-3">
+                <div class="d-flex align-items-center gap-3 mb-4">
 
                     ${almacenFoto(producto.image_path)}
 
@@ -1037,10 +1011,10 @@ async function abrirAjusteAlmacen(producto) {
 
                 </div>
 
-                <div class="bg-light border rounded-3 p-3 text-center mb-3">
+                <div class="bg-light border rounded-3 p-3 text-center mb-4">
 
                     <small class="text-secondary">
-                        Existencias actuales
+                        Inventario actual
                     </small>
 
                     <div class="h3 fw-bold text-success mb-0">
@@ -1049,39 +1023,20 @@ async function abrirAjusteAlmacen(producto) {
 
                 </div>
 
-                <label for="almAjusteModo" class="form-label fw-semibold">
-                    Tipo de operación
-                </label>
-
-                <select id="almAjusteModo" class="form-select mb-3">
-
-                    ${merma
-                        ? `<option value="MERMA">Registrar pérdida o daño</option>`
-                        : `
-                            <option value="FIJAR">Establecer existencia física</option>
-                            <option value="ENTRADA">Agregar mercancía</option>
-                            <option value="SALIDA">Retirar mercancía</option>
-                        `
-                    }
-
-                </select>
-
                 <label for="almAjusteCantidad"
-                       id="almAjusteEtiqueta"
                        class="form-label fw-semibold">
-
-                    ${merma ? "Cantidad de merma" : "Existencias físicas contadas"}
-
+                    ${merma ? "Cantidad de merma" : "Nuevo inventario"}
                 </label>
 
                 <div class="input-group mb-3">
 
                     <input id="almAjusteCantidad"
-                           class="form-control"
+                           class="form-control form-control-lg"
                            type="text"
-                           maxlength="21"
                            inputmode="decimal"
+                           maxlength="21"
                            autocomplete="off"
+                           value="${merma ? "" : almacenFormato(stock)}"
                            placeholder="0">
 
                     <span class="input-group-text">
@@ -1090,61 +1045,30 @@ async function abrirAjusteAlmacen(producto) {
 
                 </div>
 
-                <label for="almAjusteMotivo" class="form-label fw-semibold">
-                    Motivo del movimiento *
-                </label>
+                ${merma ? `
+                    <label for="almAjusteMotivo"
+                           class="form-label fw-semibold">
+                        Motivo de la merma
+                    </label>
 
-                <textarea id="almAjusteMotivo"
-                          class="form-control"
-                          rows="2"
-                          maxlength="255"
-                          placeholder="${merma
-                              ? "Ej. Mercancía dañada durante la descarga"
-                              : "Ej. Corrección por conteo físico"
-                          }"></textarea>
+                    <textarea id="almAjusteMotivo"
+                              class="form-control"
+                              rows="2"
+                              maxlength="255"></textarea>
 
-                <div class="row g-2 mt-3">
-
-                    <div class="col-6">
-                        <div class="border rounded-3 p-3 h-100">
-
-                            <small class="text-secondary">
-                                Movimiento
-                            </small>
-
-                            <div class="h5 fw-bold mb-0" id="almAjusteDelta">
-                                —
-                            </div>
-
-                        </div>
+                    <div id="almAjusteAviso"
+                         class="alert alert-warning small mt-3 mb-0 d-none">
+                        Este movimiento dejará existencias negativas.
                     </div>
-
-                    <div class="col-6">
-                        <div class="border rounded-3 p-3 h-100">
-
-                            <small class="text-secondary">
-                                Existencia final
-                            </small>
-
-                            <div class="h5 fw-bold mb-0" id="almAjusteFinal">
-                                —
-                            </div>
-
-                        </div>
-                    </div>
-
-                </div>
-
-                <div id="almAjusteAviso"
-                     class="alert alert-warning small mt-3 mb-0 d-none">
-                    Este movimiento dejará existencias negativas.
-                </div>
+                ` : ""}
 
             </div>
         `,
 
         showCancelButton:true,
-        confirmButtonText:merma ? "Registrar merma" : "Guardar movimiento",
+        confirmButtonText:merma
+            ? "Registrar merma"
+            : "Actualizar inventario",
         cancelButtonText:"Cancelar",
         confirmButtonColor:"#086b47",
         reverseButtons:true,
@@ -1152,50 +1076,30 @@ async function abrirAjusteAlmacen(producto) {
 
         didOpen:function() {
 
-            $("#almAjusteModo,#almAjusteCantidad")
-                .on("input change",function() {
+            $("#almAjusteCantidad").trigger("focus").select();
 
-                    const modo = $("#almAjusteModo").val();
+            if (merma) {
 
-                    $("#almAjusteEtiqueta").text(
-                        modo === "FIJAR"
-                            ? "Existencias físicas contadas"
-                            : modo === "MERMA"
-                                ? "Cantidad de merma"
-                                : "Cantidad de mercancía"
-                    );
+                $("#almAjusteCantidad").on("input",function() {
 
                     try {
 
-                        const r = calcular();
-
-                        $("#almAjusteDelta")
-                            .removeClass("text-success text-danger")
-                            .addClass(r.movimiento < 0n
-                                ? "text-danger" : "text-success")
-                            .text(
-                                (r.movimiento > 0n ? "+" : "")+
-                                almacenFormato(r.movimiento)
-                            );
-
-                        $("#almAjusteFinal")
-                            .toggleClass("text-danger",r.resultante < 0n)
-                            .toggleClass("text-success",r.resultante >= 0n)
-                            .text(almacenFormato(r.resultante));
+                        const cantidad = almacenDecimal(this.value);
 
                         $("#almAjusteAviso").toggleClass(
-                            "d-none",r.resultante >= 0n
+                            "d-none",
+                            stock-cantidad >= 0n
                         );
 
                     } catch (error) {
 
-                        $("#almAjusteDelta,#almAjusteFinal").text("—");
                         $("#almAjusteAviso").addClass("d-none");
+
                     }
 
                 });
 
-            $("#almAjusteCantidad").trigger("focus");
+            }
 
         },
 
@@ -1203,19 +1107,12 @@ async function abrirAjusteAlmacen(producto) {
 
             try {
 
-                const r = calcular();
-                const motivo = $("#almAjusteMotivo").val().trim();
+                const cantidad = almacenDecimal(
+                    $("#almAjusteCantidad").val()
+                );
 
-                if (r.movimiento === 0n) {
-                    throw new Error("No existe ninguna diferencia de inventario.");
-                }
-
-                if (!motivo) {
-                    throw new Error("Escribe el motivo del movimiento.");
-                }
-
-                if (new TextEncoder().encode(motivo).length > 255) {
-                    throw new Error("El motivo excede la longitud permitida.");
+                if (cantidad < 0n) {
+                    throw new Error("Ingresa una cantidad válida.");
                 }
 
                 if (!almacenVigente(version) ||
@@ -1223,33 +1120,56 @@ async function abrirAjusteAlmacen(producto) {
                     throw new Error("El almacén seleccionado cambió.");
                 }
 
-                // Validar también el saldo final y el movimiento.
-
-                almacenDecimal(almacenFormato(r.resultante));
-                almacenDecimal(almacenFormato(r.movimiento));
-
-                return {
-
+                const datos = {
                     almacen_id:almacenId,
                     producto_id:producto.id,
-
-                    modo:r.modo === "MERMA"
-                        ? "MERMA"
-                        : r.modo === "ENTRADA"
-                            ? "ENTRADA" : "AJUSTE",
-
-                    cantidad:almacenFormato(r.movimiento),
                     unidad:String(producto.unit).trim(),
                     stock_esperado:almacenFormato(stock),
-                    observaciones:motivo,
                     solicitud_id:generarIdSolicitudVenta()
-
                 };
+
+                if (merma) {
+
+                    const motivo = $("#almAjusteMotivo").val().trim();
+
+                    if (cantidad === 0n) {
+                        throw new Error("Ingresa la cantidad de merma.");
+                    }
+
+                    if (!motivo) {
+                        throw new Error("Escribe el motivo de la merma.");
+                    }
+
+                    if (new TextEncoder().encode(motivo).length > 255) {
+                        throw new Error("El motivo excede la longitud permitida.");
+                    }
+
+                    almacenDecimal(almacenFormato(stock-cantidad));
+
+                    datos.modo = "MERMA";
+                    datos.cantidad = almacenFormato(-cantidad);
+                    datos.observaciones = motivo;
+
+                } else {
+
+                    if (cantidad === stock) {
+                        throw new Error("No existen cambios en el inventario.");
+                    }
+
+                    almacenDecimal(almacenFormato(cantidad-stock));
+
+                    datos.modo = "AJUSTE";
+                    datos.stock_nuevo = almacenFormato(cantidad);
+
+                }
+
+                return datos;
 
             } catch (error) {
 
                 Swal.showValidationMessage(error.message);
                 return false;
+
             }
 
         }
