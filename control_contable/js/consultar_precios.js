@@ -11,7 +11,8 @@ var estadoPrecio = {
     generandoPdf: false,
     temporizadorEscaner: null,
     zoomDigital: 1,
-    cambiandoZoom: false
+    cambiandoZoom: false,
+    audio: null
 };
 // INICIALIZACIÓN
 $(document).ready(function() {
@@ -76,6 +77,7 @@ $(document).ready(function() {
         if (estadoPrecio.camara) {
             detenerCamaraPrecio();
         } else {
+            prepararAudioPrecio();
             iniciarCamaraPrecio();
         }
 
@@ -170,6 +172,7 @@ function buscarPrecios(modo, buscar, confirmar) {
         // LECTURA EXACTA DESDE LA CÁMARA
         if (modo === "BARCODE" && productos.length === 1) {
             mostrarResultadoPrecio(productos[0]);
+            sonidoEscanerPrecio();
             return;
         }
 
@@ -1067,6 +1070,68 @@ async function cambiarZoomPrecio(nivel) {
 
         }
 
+    }
+
+}
+
+// PREPARAR AUDIO DEL ESCÁNER
+
+function prepararAudioPrecio() {
+
+    try {
+
+        var AudioContext = window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioContext) return;
+
+        if (!estadoPrecio.audio || estadoPrecio.audio.state === "closed") {
+            estadoPrecio.audio = new AudioContext();
+        }
+
+        if (estadoPrecio.audio.state !== "running") {
+            estadoPrecio.audio.resume().catch(function() {});
+        }
+
+    } catch (error) {
+        console.warn("Audio del escáner no disponible:", error);
+    }
+
+}
+
+// PITIDO DE CONFIRMACIÓN
+
+function sonidoEscanerPrecio() {
+
+    var audio = estadoPrecio.audio;
+
+    if (!audio || audio.state !== "running") return;
+
+    try {
+
+        var oscilador = audio.createOscillator();
+        var volumen = audio.createGain();
+        var ahora = audio.currentTime;
+
+        oscilador.type = "sine";
+        oscilador.frequency.setValueAtTime(1800, ahora);
+
+        volumen.gain.setValueAtTime(0.001, ahora);
+        volumen.gain.exponentialRampToValueAtTime(0.15, ahora + 0.005);
+        volumen.gain.exponentialRampToValueAtTime(0.001, ahora + 0.12);
+
+        oscilador.connect(volumen);
+        volumen.connect(audio.destination);
+
+        oscilador.onended = function() {
+            oscilador.disconnect();
+            volumen.disconnect();
+        };
+
+        oscilador.start(ahora);
+        oscilador.stop(ahora + 0.12);
+
+    } catch (error) {
+        console.warn("No fue posible reproducir el pitido:", error);
     }
 
 }
