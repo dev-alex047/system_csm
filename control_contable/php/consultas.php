@@ -664,6 +664,12 @@ public function consultarPreciosPublicos(array $data = []): array {
         $filas = $this->filasCosteo($sql, $params);
         $productos = [];
 
+        // DEVOLVER EL DETALLE COMPLETO CUANDO EL ESCÁNER
+        // IDENTIFIQUE UN ÚNICO PRODUCTO
+
+        $detalle = $modo === "DETALLE" ||
+            ($modo === "BARCODE" && count($filas) === 1);
+
         foreach ($filas as $fila) {
 
             $precio = $this->centavosVenta(
@@ -679,7 +685,7 @@ public function consultarPreciosPublicos(array $data = []): array {
 
             $disponibilidad = "";
 
-            if ($modo === "DETALLE") {
+            if ($detalle) {
 
                 if ($fila["tipo_producto"] === "PRODUCTO") {
 
@@ -708,11 +714,8 @@ public function consultarPreciosPublicos(array $data = []): array {
                 "barcode" => (string)$fila["barcode"],
                 "marca" => (string)$fila["marca"],
                 "image_path" => (string)$fila["image_path"],
-                "descripcion" => $modo === "DETALLE"
-                    ? (string)$fila["descripcion"] : "",
-                "precio" => $precioFijo
-                    ? number_format($precio / 100, 2, ".", "")
-                    : null,
+                "descripcion" => $detalle ? (string)$fila["descripcion"] : "",
+                "precio" => $precioFijo ? number_format($precio / 100, 2, ".", "") : null,
                 "moneda" => $moneda,
                 "disponibilidad" => $disponibilidad,
                 "fecha_consulta" => date("d/m/Y H:i")

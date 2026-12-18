@@ -152,7 +152,12 @@ function buscarPrecios(modo, buscar, confirmar) {
         var productos = r.results;
 
         if (!productos.length) {
-            mensajePrecio("No se encontraron productos.", true);
+            mensajePrecio(
+                modo === "BARCODE"
+                ? "No se encontró un producto con el código de barras " + buscar + "."
+                : "No se encontraron productos.",
+                true
+            );
             return;
         }
 
@@ -164,7 +169,7 @@ function buscarPrecios(modo, buscar, confirmar) {
 
         // LECTURA EXACTA DESDE LA CÁMARA
         if (modo === "BARCODE" && productos.length === 1) {
-            buscarPrecios("DETALLE", String(productos[0].id));
+            mostrarResultadoPrecio(productos[0]);
             return;
         }
 
@@ -195,16 +200,27 @@ function buscarPrecios(modo, buscar, confirmar) {
                 : "Selecciona un producto de los resultados."
         );
 
-    }).fail(function(xhr, status) {
+    }).fail(function(xhr, status, error) {
 
         if (version !== estadoPrecio.version || status === "abort") return;
 
-        var respuesta = xhr.responseJSON || {};
+        console.error("Error en consulta de precios:", {
+            modo: modo,
+            buscar: buscar,
+            codigoHttp: xhr.status,
+            estado: status,
+            error: error,
+            respuesta: xhr.responseText
+        });
 
-        mensajePrecio(
-            respuesta.answer || "No fue posible conectar con el servidor.",
-            true
-        );
+        var respuesta = xhr.responseJSON || {};
+        var mensaje = respuesta.answer || "No fue posible conectar con el servidor.";
+
+        if (status === "timeout") {
+            mensaje = "La consulta tardó demasiado. Intenta nuevamente.";
+        }
+
+        mensajePrecio(mensaje, true);
 
     }).always(function() {
 
