@@ -29,13 +29,90 @@
         max-width: 1200px;
     }
 
-    .pc-video {
-        width: 100%;
-        aspect-ratio: 4 / 3;
-        object-fit: contain;
-        background: #14231c;
-    }
+    .pc-camara-marco {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: #14231c;
+    overflow: hidden;
+}
 
+.pc-video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scale(var(--pc-zoom, 1));
+    transform-origin: center;
+    transition: transform .2s ease;
+}
+
+.pc-guia-escaner {
+    position: absolute;
+    inset: 20% 8%;
+    pointer-events: none;
+}
+
+.pc-esquina {
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    border: 3px solid #70ebae;
+}
+
+.pc-esquina-tl {
+    top: 0;
+    left: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-radius: 10px 0 0 0;
+}
+
+.pc-esquina-tr {
+    top: 0;
+    right: 0;
+    border-left: 0;
+    border-bottom: 0;
+    border-radius: 0 10px 0 0;
+}
+
+.pc-esquina-bl {
+    bottom: 0;
+    left: 0;
+    border-right: 0;
+    border-top: 0;
+    border-radius: 0 0 0 10px;
+}
+
+.pc-esquina-br {
+    bottom: 0;
+    right: 0;
+    border-left: 0;
+    border-top: 0;
+    border-radius: 0 0 10px 0;
+}
+
+.pc-linea-escaner {
+    position: absolute;
+    top: 8%;
+    left: 4%;
+    right: 4%;
+    height: 2px;
+    background: #70ebae;
+    box-shadow: 0 0 12px #70ebae;
+    animation: pc-barrido 2s ease-in-out infinite alternate;
+}
+
+@keyframes pc-barrido {
+    from { top: 8%; }
+    to { top: 92%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .pc-linea-escaner {
+        animation: none;
+        top: 50%;
+    }
+}
     .pc-producto-imagen {
         width: 100%;
         height: 230px;
@@ -71,10 +148,6 @@
     }
 
     @media (max-width: 576px) {
-        .pc-video {
-            max-height: 220px;
-        }
-
         .pc-producto-imagen {
             height: 180px;
         }
@@ -163,11 +236,17 @@
                         <h2 class="h6 fw-bold mb-0">Escáner de precios</h2>
                     </div>
 
-                    <div class="position-relative rounded-3 overflow-hidden bg-dark">
+                        <div class="pc-camara-marco position-relative rounded-3 overflow-hidden">
 
-                        <div id="camaraVacia" class="text-center text-white py-5 px-3">
-                            <i class="bi bi-upc-scan display-3"></i>
-                            <p class="small mt-3 mb-0">Acerca el código de barras a la cámara.</p>
+                        <div id="camaraVacia"
+                             class="position-absolute top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center text-white p-3">
+
+                            <i class="bi bi-upc-scan display-4"></i>
+
+                            <p class="small mt-3 mb-0 text-center">
+                                Acerca el código de barras a la cámara.
+                            </p>
+
                         </div>
 
                         <video id="videoPrecio"
@@ -175,8 +254,55 @@
                                autoplay muted playsinline></video>
 
                         <div id="lineaEscaner"
-                             class="position-absolute top-50 start-0 w-100 border-top border-2 border-success d-none"
-                             style="pointer-events: none;"></div>
+                             class="pc-guia-escaner d-none"
+                             aria-hidden="true">
+
+                            <span class="pc-esquina pc-esquina-tl"></span>
+                            <span class="pc-esquina pc-esquina-tr"></span>
+                            <span class="pc-esquina pc-esquina-bl"></span>
+                            <span class="pc-esquina pc-esquina-br"></span>
+
+                            <span class="pc-linea-escaner"></span>
+
+                        </div>
+
+                    </div>
+
+                    <!-- CONTROLES DE ZOOM -->
+
+                    <div id="controlesZoomPrecio" class="text-center mt-3 d-none">
+
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-secondary rounded-pill px-3 js-zoom-precio"
+                                    data-zoom="1" aria-pressed="false">
+                                1x
+                            </button>
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-secondary rounded-pill px-3 js-zoom-precio"
+                                    data-zoom="1.5" aria-pressed="false">
+                                1.5x
+                            </button>
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-secondary rounded-pill px-3 js-zoom-precio"
+                                    data-zoom="2" aria-pressed="false">
+                                2x
+                            </button>
+
+                            <button type="button"
+                                    class="btn btn-sm btn-outline-secondary rounded-pill px-3 js-zoom-precio"
+                                    data-zoom="3" aria-pressed="false">
+                                3x
+                            </button>
+
+                        </div>
+
+                        <div id="infoZoomPrecio"
+                             class="small text-secondary mt-2"
+                             role="status"></div>
 
                     </div>
 
@@ -193,11 +319,6 @@
                     </div>
 
                     <hr>
-
-                    <div class="small text-secondary">
-                        <i class="bi bi-usb-symbol me-1"></i>
-                        También puedes utilizar un lector de códigos de barras USB.
-                    </div>
 
                 </div>
             </section>

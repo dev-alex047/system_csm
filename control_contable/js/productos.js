@@ -2321,7 +2321,12 @@ function pintarFormularioProducto() {
 
                         <div class="prod-resumen-identidad">
 
-                            <span class="prod-resumen-icono">
+                            <img id="prodResumenImagen"
+                                 class="prod-resumen-foto d-none"
+                                 alt="Fotografía del artículo">
+
+                            <span id="prodResumenImagenVacia"
+                                  class="prod-resumen-icono">
 
                                 <i id="prodResumenIcono"
                                    class="bi bi-box-seam">
@@ -5512,17 +5517,23 @@ function actualizarImagenProducto() {
 
     const origen = $nueva.data("origen") || "";
 
-    const $img = $("#prodImagenPreview");
+    const $img = $("#prodImagenPreview, #prodResumenImagen");
+
+    const $vacia = $("#prodImagenVacia, #prodResumenImagenVacia");
 
     $img.off("error.prodImagen");
+
+    $img.toggleClass("d-none", !tieneImagen);
+
+    $vacia.toggleClass("d-none", tieneImagen);
 
     if (tieneImagen) {
 
         $img.on("error.prodImagen", function() {
 
-            $(this).addClass("d-none");
+            $img.addClass("d-none");
 
-            $("#prodImagenVacia").removeClass("d-none");
+            $vacia.removeClass("d-none");
 
             $("#prodImagenEstado").text(
                 "No fue posible visualizar la fotografía."
@@ -5537,13 +5548,6 @@ function actualizarImagenProducto() {
         $img.removeAttr("src");
 
     }
-
-    $img.toggleClass("d-none", !tieneImagen);
-
-    $("#prodImagenVacia").toggleClass(
-        "d-none",
-        tieneImagen
-    );
 
     $("#btnQuitarImagenProducto").toggleClass(
         "d-none",

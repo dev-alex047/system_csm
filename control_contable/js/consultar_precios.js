@@ -8,9 +8,11 @@ var estadoPrecio = {
     versionCamara: 0,
     ultimoCodigo: "",
     ultimoEscaneo: 0,
-    generandoPdf: false
+    generandoPdf: false,
+    temporizadorEscaner: null,
+    zoomDigital: 1,
+    cambiandoZoom: false
 };
-
 // INICIALIZACIÓN
 $(document).ready(function() {
 
@@ -89,6 +91,10 @@ $(document).ready(function() {
     if (window.matchMedia("(pointer: fine)").matches) {
         $("#buscarPrecio").trigger("focus");
     }
+
+    $("#controlesZoomPrecio").on("click", ".js-zoom-precio", function() {
+        cambiarZoomPrecio(Number($(this).data("zoom")));
+    });
 
 });
 
@@ -410,7 +416,11 @@ async function iniciarCamaraPrecio() {
 
     if (estadoPrecio.iniciandoCamara || estadoPrecio.camara) return;
 
-    if (!window.ZXingBrowser || !navigator.mediaDevices) {
+    if (
+        !window.ZXingBrowser ||
+        !navigator.mediaDevices ||
+        !navigator.mediaDevices.getUserMedia
+    ) {
         $("#estadoCamara").text("La cámara no está disponible en este navegador.");
         return;
     }
@@ -432,41 +442,205 @@ async function iniciarCamaraPrecio() {
 
     try {
 
+        // SOLICITAR CÁMARA DE MAYOR RESOLUCIÓN
+
+        var flujo = await navigator.mediaDevices.getUserMedia({
+            audio: false,
+            video: {
+                facingMode: {ideal: "environment"},
+                width: {ideal: 1920},
+                height: {ideal: 1080},
+                frameRate: {ideal: 30}
+            }
+        });
+
+        if (version !== estadoPrecio.versionCamara) {
+
+            flujo.getTracks().forEach(function(track) {
+                track.stop();
+            });
+
+            return;
+        }
+
+        estadoPrecio.camara = flujo;
+
+        video.srcObject = flujo;
+
+        await video.play();
+
+        if (version !== estadoPrecio.versionCamara) return;
+
+        var track = flujo.getVideoTracks()[0];
+
+        // ACTIVAR ENFOQUE Y EXPOSICIÓN AUTOMÁTICOS
+
+        try {
+
+            var capacidades = typeof track.getCapabilities === "function"
+                ? track.getCapabilities() : {};
+
+            var ajustes = [];
+
+            if (
+                Array.isArray(capacidades.focusMode) &&
+                capacidades.focusMode.includes("continuous")
+            ) {
+                ajustes.push({focusMode: "continuous"});
+            }
+
+            if (
+                Array.isArray(capacidades.exposureMode) &&
+                capacidades.exposureMode.includes("continuous")
+            ) {
+                ajustes.push({exposureMode: "continuous"});
+            }
+
+            if (ajustes.length) {
+
+                var restricciones = track.getConstraints();
+
+                restricciones.advanced = (
+                    restricciones.advanced || []
+                ).concat(ajustes);
+
+                await track.applyConstraints(restricciones);
+
+            }
+
+        } catch (error) {
+
+            console.warn("No fue posible ajustar el enfoque:", error);
+
+        }
+
+        if (version !== estadoPrecio.versionCamara) return;
+
+        // PREPARAR LECTOR
+
         var lector = new ZXingBrowser.BrowserMultiFormatReader();
 
-        var controles = await lector.decodeFromConstraints(
-            {
-                audio: false,
-                video: {
-                    facingMode: {ideal: "environment"},
-                    width: {ideal: 1280},
-                    height: {ideal: 720}
-                }
-            },
-            video,
-            function(resultado) {
+        if (typeof lector.decodeFromCanvas !== "function") {
+            throw new Error("ZXing no admite lectura desde canvas.");
+        }
+
+        var canvas = document.createElement("canvas");
+
+        var ctx = canvas.getContext("2d", {
+            willReadFrequently: true
+        });
+
+        if (!ctx) {
+            throw new Error("No fue posible preparar el lector.");
+        }
+
+        $("#lineaEscaner, #controlesZoomPrecio").removeClass("d-none");
+
+        // ACERCAMIENTO INICIAL
+
+        await cambiarZoomPrecio(1.5);
+
+        if (version !== estadoPrecio.versionCamara) return;
+
+        $("#btnCamaraPrecio")
+            .removeClass("btn-success")
+            .addClass("btn-outline-danger")
+            .html('<i class="bi bi-camera-video-off me-2"></i>Detener cámara');
+
+        $("#estadoCamara").text(
+            "Cámara activa. Centra el código dentro del recuadro."
+        );
+
+        console.log(
+            "Resolución de cámara:",
+            video.videoWidth + "x" + video.videoHeight
+        );
+
+        // LECTURA CONTINUA
+
+        var fotogramasSinCodigo = 0;
+
+        function escanear() {
+
+            if (
+                version !== estadoPrecio.versionCamara ||
+                estadoPrecio.camara !== flujo
+            ) return;
+
+            try {
 
                 if (
-    !resultado ||
-    version !== estadoPrecio.versionCamara ||
-    !estadoPrecio.camara ||
-    estadoPrecio.temporizador !== null ||
-    estadoPrecio.xhr ||
-    estadoPrecio.generandoPdf
-) return;
+                    document.hidden ||
+                    estadoPrecio.cambiandoZoom ||
+                    estadoPrecio.generandoPdf ||
+                    estadoPrecio.xhr ||
+                    estadoPrecio.temporizador !== null ||
+                    document.activeElement === document.getElementById("buscarPrecio") ||
+                    video.readyState < 2 ||
+                    !video.videoWidth ||
+                    !video.videoHeight
+                ) return;
 
-                // NO INTERRUMPIR UNA BÚSQUEDA MANUAL
-                if (document.activeElement === document.getElementById("buscarPrecio")) {
+                // RECORTAR LA IMAGEN SEGÚN EL ZOOM Y EL RECUADRO
+
+                var relacion = 16 / 9;
+
+                var anchoVista = Math.min(
+                    video.videoWidth,
+                    video.videoHeight * relacion
+                ) / estadoPrecio.zoomDigital;
+
+                var altoVista = anchoVista / relacion;
+
+                var ancho = Math.max(1, Math.floor(anchoVista * 0.84));
+                var alto = Math.max(1, Math.floor(altoVista * 0.60));
+
+                if (canvas.width !== ancho) canvas.width = ancho;
+                if (canvas.height !== alto) canvas.height = alto;
+
+                ctx.drawImage(
+                    video,
+                    (video.videoWidth - ancho) / 2,
+                    (video.videoHeight - alto) / 2,
+                    ancho,
+                    alto,
+                    0,
+                    0,
+                    ancho,
+                    alto
+                );
+
+                // BUSCAR CÓDIGO EN LA REGIÓN SELECCIONADA
+
+                var resultado = null;
+
+                try {
+
+                    resultado = lector.decodeFromCanvas(canvas);
+
+                } catch (error) {
+                    // NO SE DETECTÓ UN CÓDIGO EN ESTE FOTOGRAMA
+                }
+
+                if (!resultado) {
+
+                    fotogramasSinCodigo++;
+
+                    if (fotogramasSinCodigo >= 8) {
+                        estadoPrecio.ultimoCodigo = "";
+                        fotogramasSinCodigo = 0;
+                    }
+
                     return;
                 }
+
+                fotogramasSinCodigo = 0;
 
                 var codigo = String(resultado.getText() || "").trim();
                 var ahora = Date.now();
 
-                if (!/^[A-Za-z0-9._-]{1,50}$/.test(codigo)) return;
-
-                // EVITAR LECTURAS REPETIDAS
                 if (
+                    !/^[A-Za-z0-9._-]{1,50}$/.test(codigo) ||
                     codigo === estadoPrecio.ultimoCodigo ||
                     ahora - estadoPrecio.ultimoEscaneo < 1500
                 ) return;
@@ -476,42 +650,65 @@ async function iniciarCamaraPrecio() {
 
                 $("#buscarPrecio").val(codigo);
 
-                $("#estadoCamara").text(
-                    "Cámara activa · Código leído: " + codigo
-                );
+                $("#estadoCamara").text("Código leído: " + codigo);
 
                 buscarPrecios("BARCODE", codigo, true);
 
-            }
-        );
+            } catch (error) {
 
-        if (version !== estadoPrecio.versionCamara) {
-            controles.stop();
-            return;
+                console.error("Error de escaneo:", error);
+
+                detenerCamaraPrecio();
+
+                $("#estadoCamara").text(
+                    "No fue posible continuar la lectura."
+                );
+
+            } finally {
+
+                if (
+                    version === estadoPrecio.versionCamara &&
+                    estadoPrecio.camara === flujo
+                ) {
+
+                    estadoPrecio.temporizadorEscaner = setTimeout(
+                        escanear,
+                        250
+                    );
+
+                }
+
+            }
+
         }
 
-        estadoPrecio.camara = controles;
+        // DETECTAR DESCONEXIÓN DE LA CÁMARA
 
-        $("#lineaEscaner").removeClass("d-none");
+        track.addEventListener("ended", function() {
 
-        $("#estadoCamara").text(
-            "Cámara activa. Puedes escanear productos continuamente."
-        );
+            if (version === estadoPrecio.versionCamara) {
 
-        $("#btnCamaraPrecio")
-            .removeClass("btn-success")
-            .addClass("btn-outline-danger")
-            .html('<i class="bi bi-camera-video-off me-2"></i>Detener cámara');
+                detenerCamaraPrecio();
+
+                $("#estadoCamara").text("La cámara se desconectó.");
+
+            }
+
+        });
+
+        escanear();
 
     } catch (error) {
 
         if (version === estadoPrecio.versionCamara) {
 
+            console.error("Error al iniciar cámara:", error);
+
             detenerCamaraPrecio();
 
             $("#estadoCamara").text(
                 error.name === "NotAllowedError"
-                    ? "Permite el acceso a la cámara para escanear productos."
+                    ? "Permite el acceso a la cámara."
                     : "No fue posible activar la cámara. Utiliza la búsqueda manual."
             );
 
@@ -520,6 +717,7 @@ async function iniciarCamaraPrecio() {
     } finally {
 
         estadoPrecio.iniciandoCamara = false;
+
         $("#btnCamaraPrecio").prop("disabled", false);
 
     }
@@ -530,34 +728,41 @@ function detenerCamaraPrecio() {
 
     estadoPrecio.versionCamara++;
 
-    if (estadoPrecio.camara) {
+    clearTimeout(estadoPrecio.temporizadorEscaner);
 
-        try {
-            estadoPrecio.camara.stop();
-        } catch (error) {
-            console.warn("No fue posible detener el lector:", error);
-        }
+    estadoPrecio.temporizadorEscaner = null;
 
-        estadoPrecio.camara = null;
+    var flujo = estadoPrecio.camara;
+
+    estadoPrecio.camara = null;
+
+    if (flujo) {
+
+        flujo.getTracks().forEach(function(track) {
+            track.stop();
+        });
 
     }
 
     var video = document.getElementById("videoPrecio");
 
-    if (video && video.srcObject) {
+    if (video) {
 
-        video.srcObject.getTracks().forEach(function(track) {
-            track.stop();
-        });
-
+        video.pause();
         video.srcObject = null;
+
+        video.style.setProperty("--pc-zoom", 1);
 
     }
 
+    estadoPrecio.zoomDigital = 1;
+    estadoPrecio.cambiandoZoom = false;
     estadoPrecio.ultimoCodigo = "";
 
     $("#camaraVacia").removeClass("d-none");
-    $("#videoPrecio, #lineaEscaner").addClass("d-none");
+
+    $("#videoPrecio, #lineaEscaner, #controlesZoomPrecio")
+        .addClass("d-none");
 
     $("#btnCamaraPrecio")
         .removeClass("btn-outline-danger")
@@ -706,5 +911,146 @@ function generarPdfPrecio() {
             .html('<i class="bi bi-file-earmark-pdf me-2"></i>Descargar cotización');
 
     });
+
+}
+
+async function cambiarZoomPrecio(nivel) {
+
+    if (
+        [1, 1.5, 2, 3].indexOf(nivel) === -1 ||
+        !estadoPrecio.camara ||
+        estadoPrecio.cambiandoZoom
+    ) return;
+
+    var version = estadoPrecio.versionCamara;
+    var track = estadoPrecio.camara.getVideoTracks()[0];
+
+    if (!track) return;
+
+    estadoPrecio.cambiandoZoom = true;
+
+    var $botones = $("#controlesZoomPrecio .js-zoom-precio");
+
+    $botones.prop("disabled", true);
+
+    var digital = nivel;
+    var nativo = 1;
+
+    try {
+
+        var capacidades = typeof track.getCapabilities === "function"
+            ? track.getCapabilities() : {};
+
+        var rango = capacidades.zoom;
+        var actual = Number(track.getSettings().zoom);
+
+        // UTILIZAR ZOOM DE LA CÁMARA CUANDO ESTÉ DISPONIBLE
+
+        if (
+            rango &&
+            Number.isFinite(rango.min) &&
+            Number.isFinite(rango.max) &&
+            rango.max > 0 &&
+            Number.isFinite(actual) &&
+            actual > 0
+        ) {
+
+            var base = Math.max(rango.min, Math.min(1, rango.max));
+            var objetivo = Math.min(rango.max, base * nivel);
+
+            if (rango.step > 0) {
+
+                objetivo = rango.min + Math.floor(
+                    (objetivo - rango.min) / rango.step + 0.000001
+                ) * rango.step;
+
+                objetivo = Math.max(
+                    rango.min,
+                    Math.min(rango.max, Number(objetivo.toFixed(6)))
+                );
+
+            }
+
+            try {
+
+                var restricciones = track.getConstraints();
+
+                delete restricciones.zoom;
+
+                restricciones.advanced = (
+                    restricciones.advanced || []
+                ).map(function(ajuste) {
+
+                    var copia = Object.assign({}, ajuste);
+
+                    delete copia.zoom;
+
+                    return copia;
+
+                });
+
+                restricciones.advanced.push({
+                    zoom: objetivo
+                });
+
+                await track.applyConstraints(restricciones);
+
+            } catch (error) {
+                console.warn("Zoom de cámara no disponible:", error);
+            }
+
+            actual = Number(track.getSettings().zoom);
+
+            if (Number.isFinite(actual) && actual > 0) {
+
+                nativo = actual / base;
+                digital = Math.max(1, nivel / nativo);
+
+            }
+
+        }
+
+    } catch (error) {
+
+        console.warn("No fue posible ajustar el zoom nativo:", error);
+
+    } finally {
+
+        if (
+            version === estadoPrecio.versionCamara &&
+            estadoPrecio.camara
+        ) {
+
+            estadoPrecio.zoomDigital = digital;
+
+            document.getElementById("videoPrecio")
+                .style.setProperty("--pc-zoom", digital);
+
+            $botones.each(function() {
+
+                var activo = Number($(this).data("zoom")) === nivel;
+
+                $(this)
+                    .toggleClass("btn-success", activo)
+                    .toggleClass("btn-outline-secondary", !activo)
+                    .attr("aria-pressed", String(activo));
+
+            });
+
+            var efectivo = Number((nativo * digital).toFixed(2));
+
+            var tipo = nativo > 1.01
+                ? (digital > 1.01 ? "combinado" : "de cámara")
+                : (digital > 1.01 ? "digital" : "sin acercamiento");
+
+            $("#infoZoomPrecio").text(efectivo + "x · " + tipo);
+
+            estadoPrecio.cambiandoZoom = false;
+
+            $botones.prop("disabled", false);
+
+        }
+
+    }
 
 }

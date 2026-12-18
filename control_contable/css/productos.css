@@ -1393,3 +1393,23 @@
         padding: 12px;
     }
 }
+
+.prod-resumen-foto {
+    display: block;
+    width: 116px;
+    height: 116px;
+    margin: 0 auto;
+    padding: 6px;
+    object-fit: contain;
+    background: #fff;
+    border: 1px solid #e2e8e4;
+    border-radius: 16px;
+}
+
+@media (max-width: 575.98px) {
+    .prod-resumen-foto {
+        width: 96px;
+        height: 96px;
+        border-radius: 12px;
+    }
+}
