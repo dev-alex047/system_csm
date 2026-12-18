@@ -508,6 +508,323 @@ private function direccionDestinoVenta(array $d): string {
     )));
 }
 
+public function consultarPreciosPublicos(array $data = []): array {
+    try {
+
+        if (!$this->conn) {
+            throw new RuntimeException("No existe conexión con MySQL.");
+        }
+
+        // CORPORATIVO AUTORIZADO PARA CONSULTA PÚBLICA
+        $corp = "1";
+
+        $empresa = $this->filaCosteo(
+            "SELECT moneda_principal
+             FROM corporativos
+             WHERE corp_id = ?
+               AND id = 1
+               AND activo = 1
+               AND eliminado = 0
+             LIMIT 1",
+            [$corp]
+        );
+
+        if (!$empresa) {
+            return [
+                "status" => "warning",
+                "answer" => "El catálogo no está disponible.",
+                "code" => 404
+            ];
+        }
+
+        $moneda = strtoupper(trim((string)$empresa["moneda_principal"]));
+
+        if (!preg_match('/^[A-Z]{3}$/D', $moneda)) {
+            throw new RuntimeException("Moneda del corporativo no válida.");
+        }
+
+        $modo = $data["modo"] ?? "TEXTO";
+
+        if (!in_array($modo, ["TEXTO", "BARCODE", "DETALLE"], true)) {
+            throw new InvalidArgumentException("Modo de búsqueda no válido.");
+        }
+
+        $buscar = $this->textoVenta($data, "buscar", 100);
+
+        $sql = "SELECT
+                    id,
+                    code AS codigo,
+                    name AS nombre,
+                    unit AS unidad,
+                    barcode,
+                    brand AS marca,
+                    image_path,
+                    description AS descripcion,
+                    public_price,
+                    modo_precio,
+                    precio_variable,
+                    tipo_producto
+                FROM products
+                WHERE corp_id = ?
+                  AND eliminado = 0";
+
+        $params = [$corp];
+
+        // CONSULTAR UN PRODUCTO SELECCIONADO
+        if ($modo === "DETALLE") {
+
+            $id = $this->idCosteo(["id" => $buscar], "id");
+
+            $sql .= " AND id = ? LIMIT 1";
+            $params[] = $id;
+
+        } else {
+
+            // COMPATIBILIDAD UPC-A Y EAN-13
+            $alternativo = $buscar;
+
+            if (preg_match('/^[0-9]{12}$/D', $buscar)) {
+                $alternativo = "0" . $buscar;
+            } elseif (preg_match('/^0[0-9]{12}$/D', $buscar)) {
+                $alternativo = substr($buscar, 1);
+            }
+
+            if ($modo === "BARCODE") {
+
+                if (!preg_match('/^[A-Za-z0-9._-]{1,50}$/D', $buscar)) {
+                    throw new InvalidArgumentException(
+                        "El código de barras no es válido."
+                    );
+                }
+
+                $sql .= " AND barcode IN (?, ?)
+                          ORDER BY id ASC
+                          LIMIT 2";
+
+                $params = array_merge($params, [
+                    $buscar,
+                    $alternativo
+                ]);
+
+            } else {
+
+                if (mb_strlen($buscar, "UTF-8") < 2) {
+                    return [
+                        "status" => "ok",
+                        "answer" => "Escribe al menos 2 caracteres.",
+                        "results" => [],
+                        "code" => 200
+                    ];
+                }
+
+                $escapado = str_replace(
+                    ["!", "%", "_"],
+                    ["!!", "!%", "!_"],
+                    $buscar
+                );
+
+                $contiene = "%" . $escapado . "%";
+                $empieza = $escapado . "%";
+
+                $sql .= " AND (
+                              barcode IN (?, ?)
+                              OR code LIKE ? ESCAPE '!'
+                              OR name LIKE ? ESCAPE '!'
+                              OR barcode LIKE ? ESCAPE '!'
+                          )
+                          ORDER BY
+                              CASE
+                                  WHEN barcode IN (?, ?) THEN 0
+                                  WHEN code = ? THEN 1
+                                  WHEN name LIKE ? ESCAPE '!' THEN 2
+                                  WHEN code LIKE ? ESCAPE '!' THEN 3
+                                  ELSE 4
+                              END,
+                              name ASC,
+                              id ASC
+                          LIMIT 12";
+
+                $params = array_merge($params, [
+                    $buscar,
+                    $alternativo,
+                    $contiene,
+                    $contiene,
+                    $contiene,
+                    $buscar,
+                    $alternativo,
+                    $buscar,
+                    $empieza,
+                    $empieza
+                ]);
+
+            }
+
+        }
+
+        $filas = $this->filasCosteo($sql, $params);
+        $productos = [];
+
+        foreach ($filas as $fila) {
+
+            $precio = $this->centavosVenta(
+                $fila["public_price"]
+            );
+
+            $precioFijo =
+                $fila["modo_precio"] === "NORMAL" &&
+                (int)$fila["precio_variable"] === 0 &&
+                $precio !== null &&
+                $precio > 0 &&
+                $precio <= 100000000;
+
+            $disponibilidad = "";
+
+            if ($modo === "DETALLE") {
+
+                if ($fila["tipo_producto"] === "PRODUCTO") {
+
+                    $stock = $this->stockAlmacen(
+                        $corp,
+                        (int)$fila["id"]
+                    );
+
+                    $disponibilidad = (float)$stock > 0
+                        ? "Disponible"
+                        : "Consultar disponibilidad";
+
+                } else {
+
+                    $disponibilidad = "Servicio";
+
+                }
+
+            }
+
+            $productos[] = [
+                "id" => (int)$fila["id"],
+                "codigo" => (string)$fila["codigo"],
+                "nombre" => (string)$fila["nombre"],
+                "unidad" => (string)$fila["unidad"],
+                "barcode" => (string)$fila["barcode"],
+                "marca" => (string)$fila["marca"],
+                "image_path" => (string)$fila["image_path"],
+                "descripcion" => $modo === "DETALLE"
+                    ? (string)$fila["descripcion"] : "",
+                "precio" => $precioFijo
+                    ? number_format($precio / 100, 2, ".", "")
+                    : null,
+                "moneda" => $moneda,
+                "disponibilidad" => $disponibilidad,
+                "fecha_consulta" => date("d/m/Y H:i")
+            ];
+
+        }
+
+        return [
+            "status" => "ok",
+            "answer" => "Productos consultados correctamente.",
+            "results" => $productos,
+            "code" => 200
+        ];
+
+    } catch (InvalidArgumentException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (Throwable $e) {
+
+        error_log("Consulta pública de precios: " . $e->getMessage());
+
+        return [
+            "status" => "error",
+            "answer" => "No fue posible consultar el catálogo.",
+            "code" => 500
+        ];
+
+    }
+}
+
+public function generarPdfCotizacionPublica(array $data = []): array {
+    try {
+
+        // RECUPERAR INFORMACIÓN VIGENTE DEL CATÁLOGO
+
+        $resultado = $this->consultarPreciosPublicos([
+            "modo" => "DETALLE",
+            "buscar" => $data["id"] ?? ""
+        ]);
+
+        if (($resultado["status"] ?? "") !== "ok") {
+            return $resultado;
+        }
+
+        $producto = $resultado["results"][0] ?? null;
+
+        if (!$producto) {
+
+            return [
+                "status" => "warning",
+                "answer" => "El producto ya no está disponible.",
+                "code" => 404
+            ];
+
+        }
+
+        // NO GENERAR COTIZACIONES CON PRECIOS VARIABLES
+
+        if ($producto["precio"] === null) {
+
+            return [
+                "status" => "warning",
+                "answer" => "Este producto requiere una cotización en mostrador.",
+                "code" => 422
+            ];
+
+        }
+
+        require_once __DIR__ . "/cotizacionItem.php";
+
+        $pdf = new cotizacionItem();
+
+        $contenido = $pdf->generarDocumento($producto);
+
+        if (!str_starts_with($contenido, "%PDF-")) {
+            throw new RuntimeException("El documento generado no es válido.");
+        }
+
+        $nombre = "SMCorp_Cotizacion_" .
+            (int)$producto["id"] . "_" .
+            date("Ymd_His") . ".pdf";
+
+        return [
+            "status" => "ok",
+            "answer" => "Cotización generada correctamente.",
+            "results" => [
+                "nombre" => $nombre,
+                "contenido" => $contenido
+            ],
+            "code" => 200
+        ];
+
+    } catch (Throwable $e) {
+
+        error_log(
+            "Generar cotización pública: " . $e->getMessage()
+        );
+
+        return [
+            "status" => "error",
+            "answer" => "No fue posible generar la cotización.",
+            "code" => 500
+        ];
+
+    }
+}
+
 public function getContextoVenta(): array {
     $json = [];
 
@@ -11056,6 +11373,85 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
             $copiados['clientes'] = $personas['clientes'];
             $copiados['prospectos'] = $personas['prospectos'];
 
+            // CREAR ALMACÉN PRINCIPAL DE LA SUCURSAL.
+
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO almacenes (
+                    corp_id,
+                    sucursal_id,
+                    nombre,
+                    descripcion,
+                    principal,
+                    activo,
+                    eliminado,
+                    fecha_alta
+                ) VALUES (
+                    ?,
+                    NULL,
+                    'Almacén principal',
+                    ?,
+                    1,
+                    1,
+                    0,
+                    NOW()
+                )",
+                'ss',
+                [
+                    $nuevoCorp,
+                    'Almacén principal de ' . $nombre
+                ]
+            );
+
+            $afectadas = $stmt->affected_rows;
+            $stmt->close();
+
+            if ($afectadas !== 1) {
+                throw new RuntimeException(
+                    'No fue posible crear el almacén principal.'
+                );
+            }
+
+            $almacenId = $this->almacenPrincipal($nuevoCorp);
+
+            // INICIALIZAR EXISTENCIAS DE LOS PRODUCTOS COPIADOS.
+
+            $existenciasCreadas = 0;
+
+            if ($copiar['productos']) {
+
+                $stmt = $this->ejecutarSqlVenta(
+                    "INSERT INTO almacen_existencias (
+                        corp_id,
+                        almacen_id,
+                        producto_id,
+                        stock,
+                        stock_minimo,
+                        stock_maximo,
+                        fecha_alta,
+                        fecha_actualizacion
+                    )
+                    SELECT
+                        p.corp_id,
+                        ?,
+                        p.id,
+                        0,
+                        COALESCE(p.min_stock, 0),
+                        COALESCE(p.max_stock, 0),
+                        NOW(),
+                        NOW()
+                    FROM products p
+                    WHERE p.corp_id = ?
+                      AND p.eliminado = 0
+                      AND p.tipo_producto = 'PRODUCTO'
+                    ORDER BY p.id ASC",
+                    'is',
+                    [$almacenId, $nuevoCorp]
+                );
+
+                $existenciasCreadas = $stmt->affected_rows;
+                $stmt->close();
+            }
+
             // FINALIZAR LA PREPARACIÓN.
 
             $stmt = $this->ejecutarSqlVenta(
@@ -11097,6 +11493,8 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                     'corp_id' => $nuevoCorp,
                     'nombre' => $nombre,
                     'activo' => 0,
+                    'almacen_id' => $almacenId,
+                    'existencias_creadas' => $existenciasCreadas,
                     'copiados' => $copiados
                 ],
                 'code' => 201
