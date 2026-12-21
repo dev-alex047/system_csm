@@ -143,12 +143,9 @@ function cambiarPasoLogin(paso) {
     $("#vistaCorreo").prop("hidden", paso !== 1);
     $("#vistaClave").prop("hidden", paso !== 2);
 
-    $("#tituloLogin").text(paso === 1
-        ? "Bienvenido de nuevo" : "Introduce tu contraseña");
+    $("#tituloLogin").text(paso === 1 ? "Bienvenido de nuevo" : "Introduce tu contraseña");
 
-    $("#mensajePaso").text(paso === 1
-        ? "Introduce tu correo para acceder al sistema."
-        : "Ingresa tu contraseña para continuar.");
+    $("#mensajePaso").text(paso === 1 ? "Introduce tu correo para acceder al sistema." : "Ingresa tu contraseña para continuar.");
 
     mostrarErrorLogin("");
 

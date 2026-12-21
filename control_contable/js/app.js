@@ -4070,7 +4070,7 @@ function revisarVentaNota(modo = "REVISAR") {
     const venta = state.ventaNota;
     const esNota = venta.tipo === "nota";
 
-    if (venta.edicion) {
+    /*if (venta.edicion) {
         modo = "REVISAR";
         
          if (venta.forma_pago === "CREDITO" && !venta.cliente_id) {
@@ -4080,6 +4080,10 @@ function revisarVentaNota(modo = "REVISAR") {
                 "#notaCliente"
             );
         }
+    }*/
+
+    if (venta.edicion) {
+        modo = "REVISAR";
     }
 
     const usarFechaManual =
@@ -5012,9 +5016,9 @@ if (esEdicion) {
     return errorVentaNota("Debe conservarse la forma de pago original.");
 }
 
-if (venta.forma_pago === "CREDITO" && !venta.cliente_id) {
+/*if (venta.forma_pago === "CREDITO" && !venta.cliente_id) {
     return errorVentaNota("Selecciona un cliente registrado.");
-}
+}*/
 
 if (totalConfirmado !== importes.totalCentavos) {
     return errorVentaNota("Los importes cambiaron. Confirma nuevamente la venta.");

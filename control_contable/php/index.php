@@ -338,6 +338,36 @@ switch ($action) {
         $response = $consultas->eliminarSucursal($_POST);
         break;
 
+    // COTIZACIONES
+
+    case "getContextoCotizacion":
+        $response = $consultas->getContextoVenta(true);
+        break;
+
+    case "getCotizaciones":
+        $response = $consultas->getCotizaciones($_POST);
+        break;
+
+    case "getCotizacion":
+        $response = $consultas->getCotizacion($_POST);
+        break;
+
+    case "calcularCotizacion":
+        $response = $consultas->guardarCotizacion($_POST, false);
+        break;
+
+    case "guardarCotizacion":
+        $response = $consultas->guardarCotizacion($_POST);
+        break;
+
+    case "cambiarEstadoCotizacion":
+        $response = $consultas->cambiarEstadoCotizacion($_POST);
+        break;
+
+    case "generarPdfCotizacion":
+        $response = $consultas->generarPdfCotizacion($_POST);
+        break;
+
     default:
         $response["status"] = "warning";
         $response["answer"] = "La acción solicitada no es válida.";
