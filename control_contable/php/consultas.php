@@ -3940,65 +3940,172 @@ $stmtItems = $this->conn->prepare(
     return $venta;
 }
 
-public function generarPdfNotaVenta($idVenta)
-{
-    $json = array();
-
+public function generarPdfNotaVenta($idVenta, array $opciones = []) {
     if (!$this->conn) {
-        $json["status"] = "error";
-        $json["answer"] = "No hay conexión con MySQL.";
-        $json["code"] = 500;
-        return $json;
-    }
-
-    if ($idVenta <= 0) {
-        $json["status"] = "warning";
-        $json["answer"] = "ID de venta inválido.";
-        $json["code"] = 400;
-        return $json;
+        return [
+            "status" => "error",
+            "answer" => "No hay conexión con MySQL.",
+            "code" => 500
+        ];
     }
 
     try {
-        $venta = $this->getDatosNotaVentaPdf($idVenta);
+        $vistaPrevia = ($opciones["vista_previa"] ?? "") === "1";
 
-        if (!$venta) {
-            $json["status"] = "warning";
-            $json["answer"] = "No se encontró la nota de venta.";
-            $json["code"] = 404;
-            return $json;
+        // CONFIGURACIÓN DE IMPRESIÓN
+
+        if ($vistaPrevia) {
+            $this->exigirAdminClientes();
+
+            $configuracion = $opciones;
+
+            // DOCUMENTO DE EJEMPLO SIN REGISTRAR UNA VENTA
+
+            $venta = [
+                "id" => 0,
+                "note_folio" => "EJEMPLO",
+                "client_name" => "Cliente de ejemplo",
+                "client_address" => "Recoger en patio",
+                "client_phone" => "",
+                "seller_name" => "Mostrador",
+                "payment_method" => "EFECTIVO",
+                "bank_reference" => "",
+                "total_amount" => "1250.00",
+                "initial_paid" => "1250.00",
+                "pagado_total" => "1250.00",
+                "pending_amount" => "0.00",
+                "pagada" => true,
+                "notes" => "VISTA PREVIA. SIN VALOR COMERCIAL.",
+                "created_at" => date("Y-m-d H:i:s"),
+                "items" => [
+                    [
+                        "manual_code" => "EJ-001",
+                        "manual_name" => "Material de ejemplo",
+                        "unidad" => "PZA",
+                        "quantity" => "2.00",
+                        "price" => "625.00",
+                        "total" => "1250.00"
+                    ]
+                ]
+            ];
+
+        } else {
+            if ($idVenta <= 0) {
+                throw new InvalidArgumentException("ID de venta inválido.");
+            }
+
+            $venta = $this->getDatosNotaVentaPdf($idVenta);
+
+            if (!$venta) {
+                return [
+                    "status" => "warning",
+                    "answer" => "No se encontró la nota de venta.",
+                    "code" => 404
+                ];
+            }
+
+            // UTILIZAR EXCLUSIVAMENTE LAS PREFERENCIAS GUARDADAS
+
+            $configuracion = $this->filaCosteo(
+                "SELECT copias_nota, color_nota_cliente, color_nota_empresa
+                 FROM corporativos
+                 WHERE corp_id=? AND id=1
+                   AND activo=1 AND eliminado=0
+                 LIMIT 1",
+                [$this->corpClientes()]
+            );
+
+            if (!$configuracion) {
+                throw new InvalidArgumentException(
+                    "No se encontró la configuración de impresión de la empresa."
+                );
+            }
+        }
+
+        $copias = $configuracion["copias_nota"] ?? null;
+        $colorCliente = $configuracion["color_nota_cliente"] ?? null;
+        $colorEmpresa = $configuracion["color_nota_empresa"] ?? null;
+
+        if (!in_array($copias, [1, 2, "1", "2"], true)) {
+            throw new InvalidArgumentException("Cantidad de copias no válida.");
+        }
+
+        if (
+            !in_array($colorCliente, ["COLOR", "GRIS"], true) ||
+            !in_array($colorEmpresa, ["COLOR", "GRIS"], true)
+        ) {
+            throw new InvalidArgumentException("Configuración de color no válida.");
         }
 
         $pdf = new notaVenta();
-        $archivo = $pdf->generarArchivo($venta);
 
-        $json["status"] = "ok";
-        $json["answer"] = "Nota de venta generada correctamente.";
-        $json["results"] = array(
-            "id" => (int)$venta["id"],
-            "folio" => $venta["note_folio"],
-            "archivo" => $archivo["ruta_web"],
-            "nombre" => $archivo["nombre"]
+        $archivo = $pdf->generarImpresion(
+            $venta,
+            (int)$copias,
+            $colorCliente,
+            $colorEmpresa,
+            $vistaPrevia
         );
-        $json["code"] = 200;
-    
-} catch (Throwable $e) {
 
-    $json["status"] = "error";
-    $json["answer"] = "No fue posible generar la nota de venta.";
-    $json["code"] = 500;
+        if ($vistaPrevia) {
+            return [
+                "status" => "ok",
+                "answer" => "Vista previa generada.",
+                "results" => [
+                    "pdf" => base64_encode($archivo)
+                ],
+                "code" => 200
+            ];
+        }
 
-    if (defined("DEBUG_NOTA_PDF") && DEBUG_NOTA_PDF) {
-        $json["debug"] = [
-            "mensaje" => $e->getMessage(),
-            "archivo" => basename($e->getFile()),
-            "linea" => $e->getLine()
+        return [
+            "status" => "ok",
+            "answer" => "Nota de venta generada correctamente.",
+            "results" => [
+                "id" => (int)$venta["id"],
+                "folio" => $venta["note_folio"],
+                "archivo" => $archivo["ruta_web"],
+                "nombre" => $archivo["nombre"],
+                "paginas" => $archivo["paginas"],
+                "copias" => (int)$copias
+            ],
+            "code" => 200
         ];
+
+    } catch (DomainException $e) {
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 403
+        ];
+
+    } catch (InvalidArgumentException $e) {
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (Throwable $e) {
+        error_log("Generar nota de venta: " . $e->getMessage());
+
+        $json = [
+            "status" => "error",
+            "answer" => "No fue posible generar la nota de venta.",
+            "code" => 500
+        ];
+
+        if (defined("DEBUG_NOTA_PDF") && DEBUG_NOTA_PDF) {
+            $json["debug"] = [
+                "mensaje" => $e->getMessage(),
+                "archivo" => basename($e->getFile()),
+                "linea" => $e->getLine()
+            ];
+        }
+
+        return $json;
     }
 }
-
-    return $json;
-}
-
 
 public function guardarVentaRapida($data) {
     if (array_key_exists("id_venta_anterior", $data)) {
@@ -12468,6 +12575,8 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                     zona_horaria,
                     copias_ticket,
                     copias_nota,
+                    color_nota_cliente,
+                    color_nota_empresa,
                     copias_pedido,
                     copias_abono,
                     mostrar_img_ticket,
@@ -12830,6 +12939,21 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 }
 
                 $valores[$campo] = (int)$data[$campo];
+            }
+
+            // COLORES DE IMPRESIÓN DE NOTAS
+
+            foreach ([
+                "color_nota_cliente",
+                "color_nota_empresa"
+            ] as $campo) {
+                if (!in_array($data[$campo] ?? null, ["COLOR", "GRIS"], true)) {
+                    throw new InvalidArgumentException(
+                        "Configuración de color no válida: " . $campo
+                    );
+                }
+
+                $valores[$campo] = $data[$campo];
             }
 
             // CONFIGURACIONES DE IMPRESIÓN E INVENTARIO

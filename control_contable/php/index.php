@@ -148,7 +148,7 @@ switch ($action) {
 
     case "generarPdfNotaVenta":
         $idVenta = isset($_POST["id"]) ? (int)$_POST["id"] : 0;
-        $response = $consultas->generarPdfNotaVenta($idVenta);
+        $response = $consultas->generarPdfNotaVenta($idVenta, $_POST);
         break;
         
     case "generarDocumentosNotaVenta":

@@ -6,6 +6,7 @@ class notaVenta extends FPDF
 {
     private $anchoNota = 105;
     private $altoNota = 140;
+    private $monocromo = false;
 
     public function __construct()
     {
@@ -34,7 +35,7 @@ class notaVenta extends FPDF
         return trim($texto, '_');
     }
 
-public function generarArchivo($venta, $firmaRuta = '') {
+public function generarArchivo($venta, $firmaRuta = '', bool $enMemoria = false) {
 
     $this->SetAutoPageBreak(false);
     $this->SetMargins(4, 4, 4);
@@ -170,7 +171,7 @@ public function generarArchivo($venta, $firmaRuta = '') {
         $y += 5.4;
     }
 
-    $this->pieNotaFisica($venta, $firmaRuta);
+    /*$this->pieNotaFisica($venta, $firmaRuta);
 
 
     $carpeta = __DIR__ . '/../pdf_generados/notas_venta/';
@@ -195,10 +196,270 @@ public function generarArchivo($venta, $firmaRuta = '') {
         'nombre' => $nombre,
         'ruta_fisica' => $carpeta . $nombre,
         'ruta_web' => 'pdf_generados/notas_venta/' . $nombre
+    ];*/
+
+    $this->pieNotaFisica($venta, $firmaRuta);
+
+    if ($enMemoria) {
+        return $this->Output('S');
+    }
+
+    return $this->guardarArchivoNota($venta, $this);
+}
+
+private function guardarArchivoNota($venta, $pdf, $sufijo = '') {
+    $carpeta = __DIR__ . '/../pdf_generados/notas_venta/';
+
+    if (!is_dir($carpeta) && !mkdir($carpeta, 0750, true) && !is_dir($carpeta)) {
+        throw new RuntimeException('No fue posible crear el directorio de notas.');
+    }
+
+    if (!is_writable($carpeta)) {
+        throw new RuntimeException('La carpeta de notas no tiene permisos de escritura.');
+    }
+
+    $folio = $this->limpiarNombreArchivo(
+        !empty($venta['note_folio'])
+            ? $venta['note_folio']
+            : 'venta_' . $venta['id']
+    );
+
+    $nombre = 'nota_' . $folio . $sufijo . '_' .
+        date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.pdf';
+
+    $pdf->Output('F', $carpeta . $nombre);
+
+    return [
+        'nombre' => $nombre,
+        'ruta_fisica' => $carpeta . $nombre,
+        'ruta_web' => 'pdf_generados/notas_venta/' . $nombre,
+        'paginas' => $pdf->PageNo()
     ];
 }
 
+private function tonoGris($r, $g = null, $b = null) {
+    if ($g === null || $b === null) {
+        return (int)$r;
+    }
 
+    return (int)round(
+        ($r * 0.299) + ($g * 0.587) + ($b * 0.114)
+    );
+}
+
+public function SetDrawColor($r, $g = null, $b = null) {
+    if ($this->monocromo) {
+        return parent::SetDrawColor($this->tonoGris($r, $g, $b));
+    }
+
+    return parent::SetDrawColor($r, $g, $b);
+}
+
+public function SetFillColor($r, $g = null, $b = null) {
+    if ($this->monocromo) {
+        return parent::SetFillColor($this->tonoGris($r, $g, $b));
+    }
+
+    return parent::SetFillColor($r, $g, $b);
+}
+
+public function SetTextColor($r, $g = null, $b = null) {
+    if ($this->monocromo) {
+        return parent::SetTextColor($this->tonoGris($r, $g, $b));
+    }
+
+    return parent::SetTextColor($r, $g, $b);
+}
+
+public function Image($file, $x = null, $y = null, $w = 0, $h = 0, $type = '', $link = '') {
+    if (!$this->monocromo) {
+        return parent::Image($file, $x, $y, $w, $h, $type, $link);
+    }
+
+    if (!function_exists('imagefilter') || !function_exists('imagecreatefromstring')) {
+        throw new RuntimeException('La extensión GD es necesaria para las notas en blanco y negro.');
+    }
+
+    $contenido = @file_get_contents($file);
+
+    $imagen = $contenido !== false
+        ? @imagecreatefromstring($contenido)
+        : false;
+
+    if (!$imagen) {
+        throw new RuntimeException('No fue posible procesar una imagen de la nota.');
+    }
+
+    $temporal = '';
+
+    try {
+        if (!imageistruecolor($imagen)) {
+            imagepalettetotruecolor($imagen);
+        }
+
+        imagealphablending($imagen, false);
+        imagesavealpha($imagen, true);
+
+        if (!imagefilter($imagen, IMG_FILTER_GRAYSCALE)) {
+            throw new RuntimeException('No fue posible convertir la imagen a escala de grises.');
+        }
+
+        $temporal = tempnam(sys_get_temp_dir(), 'nota_gris_');
+
+        if (!$temporal || !imagepng($imagen, $temporal)) {
+            throw new RuntimeException('No fue posible preparar la imagen temporal.');
+        }
+
+        parent::Image($temporal, $x, $y, $w, $h, 'PNG', $link);
+
+    } finally {
+        imagedestroy($imagen);
+
+        if ($temporal && is_file($temporal)) {
+            @unlink($temporal);
+        }
+    }
+}
+
+public function generarImpresion(
+    $venta,
+    int $copias = 1,
+    string $colorCliente = 'COLOR',
+    string $colorEmpresa = 'GRIS',
+    bool $enMemoria = false
+) {
+    // NOTA ORIGINAL
+
+    if ($copias === 1) {
+        $this->monocromo = $colorCliente === 'GRIS';
+
+        return $this->generarArchivo($venta, '', $enMemoria);
+    }
+
+    // IMPRESIÓN DOBLE EN HOJA CARTA
+
+    $biblioteca = __DIR__ . '/libs/fpdi/src/autoload.php';
+
+    if (!is_file($biblioteca)) {
+        throw new RuntimeException('No se encontró la biblioteca FPDI.');
+    }
+
+    require_once $biblioteca;
+
+    $pdf = new \setasign\Fpdi\Fpdi('P', 'mm', 'Letter');
+    $pdf->SetAutoPageBreak(false);
+    $pdf->SetDisplayMode('fullpage');
+
+    $documentos = [];
+
+    foreach (array_unique([$colorCliente, $colorEmpresa]) as $color) {
+        $origen = new self();
+        $origen->monocromo = $color === 'GRIS';
+
+        $contenido = $origen->generarArchivo($venta, '', true);
+
+        $lector = \setasign\Fpdi\PdfParser\StreamReader::createByString(
+            $contenido
+        );
+
+        $paginas = $pdf->setSourceFile($lector);
+
+        $documentos[$color] = [];
+
+        for ($pagina = 1; $pagina <= $paginas; $pagina++) {
+            $documentos[$color][] = $pdf->importPage($pagina);
+        }
+    }
+
+    $totalPaginas = count($documentos[$colorCliente]);
+
+    if ($totalPaginas !== count($documentos[$colorEmpresa])) {
+        throw new RuntimeException('Las copias de la nota no coinciden.');
+    }
+
+    // DISTRIBUCIÓN DE LAS COPIAS
+
+    $escala = 0.95;
+    $ancho = $this->anchoNota * $escala;
+    $alto = $this->altoNota * $escala;
+
+    for ($pagina = 0; $pagina < $totalPaginas; $pagina++) {
+        $pdf->AddPage();
+
+        $mitadAncho = $pdf->GetPageWidth() / 2;
+        $mitadAlto = $pdf->GetPageHeight() / 2;
+
+        $xInicial = ($mitadAncho - $ancho) / 2;
+        $y = ($mitadAlto - $alto) / 2;
+
+        $copiasNota = [
+            [
+                'color' => $colorCliente,
+                'etiqueta' => 'COPIA CLIENTE'
+            ],
+            [
+                'color' => $colorEmpresa,
+                'etiqueta' => 'COPIA EMPRESA'
+            ]
+        ];
+
+        foreach ($copiasNota as $i => $copia) {
+            $x = $xInicial + ($i * $mitadAncho);
+
+            $pdf->useTemplate(
+                $documentos[$copia['color']][$pagina],
+                $x,
+                $y,
+                $ancho,
+                $alto
+            );
+
+            $pdf->SetFont('Arial', 'B', 5.5);
+            $pdf->SetTextColor(65);
+
+            $pdf->SetXY(
+                $x + (76 * $escala),
+                $y + (13.8 * $escala)
+            );
+
+            $pdf->Cell(
+                25 * $escala,
+                3,
+                $copia['etiqueta'],
+                0,
+                0,
+                'C'
+            );
+        }
+
+        // GUÍAS DE CORTE
+
+        $pdf->SetDrawColor(170);
+        $pdf->SetLineWidth(0.15);
+
+        for ($p = 5; $p + 2 <= $mitadAlto; $p += 4) {
+            $pdf->Line(
+                $mitadAncho, $p,
+                $mitadAncho, $p + 2
+            );
+        }
+
+        for ($p = 5; $p + 2 <= $pdf->GetPageWidth() - 5; $p += 4) {
+            $pdf->Line(
+                $p, $mitadAlto,
+                $p + 2, $mitadAlto
+            );
+        }
+    }
+
+    // VISTA PREVIA SIN GUARDAR ARCHIVOS
+
+    if ($enMemoria) {
+        return $pdf->Output('S');
+    }
+
+    return $this->guardarArchivoNota($venta, $pdf, '_doble');
+}
 
 private function textoNota($texto) {
     $texto = (string)($texto === null ? '' : $texto);

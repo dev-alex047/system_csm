@@ -3829,14 +3829,15 @@
                                 </select>
                             </div>
 
-                            <div class="col-md-6">
+                                                       <div class="col-md-6">
                                 <label for="configCopiasNota" class="form-label">
                                     Copias de nota
                                 </label>
+
                                 <select class="form-select"
                                         id="configCopiasNota" name="copias_nota">
-                                    <option value="1">1 copia</option>
-                                    <option value="2">2 copias</option>
+                                    <option value="1">1 copia · Nota compacta</option>
+                                    <option value="2">2 copias · Hoja carta</option>
                                 </select>
                             </div>
 
@@ -3860,6 +3861,55 @@
                                     <option value="1">1 copia</option>
                                     <option value="2">2 copias</option>
                                 </select>
+                            </div>
+
+                        </div>
+
+                                                <div class="row g-3 mt-1">
+
+                            <div class="col-md-6">
+                                <label for="configColorNotaCliente" class="form-label">
+                                    Color de nota del cliente
+                                </label>
+
+                                <select class="form-select"
+                                        id="configColorNotaCliente"
+                                        name="color_nota_cliente">
+                                    <option value="COLOR">A color</option>
+                                    <option value="GRIS">Blanco y negro</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6" id="configColorNotaEmpresaBox">
+                                <label for="configColorNotaEmpresa" class="form-label">
+                                    Color de nota de la empresa
+                                </label>
+
+                                <select class="form-select"
+                                        id="configColorNotaEmpresa"
+                                        name="color_nota_empresa">
+                                    <option value="COLOR">A color</option>
+                                    <option value="GRIS">Blanco y negro</option>
+                                </select>
+                            </div>
+
+                            <div class="col-12">
+                                <button type="button"
+                                        class="btn btn-outline-success w-100"
+                                        id="btnVistaNotaConfig">
+                                    <i class="bi bi-eye me-2"></i>
+                                    Vista previa de impresión
+                                </button>
+
+                                <small id="configVistaNotaEstado"
+                                       class="config-ayuda d-block text-center mt-2"
+                                       aria-live="polite"></small>
+
+                                <iframe id="configVistaNota"
+                                        title="Vista previa de nota"
+                                        class="d-none w-100 border rounded-3 mt-3"
+                                        style="height:55vh">
+                                </iframe>
                             </div>
 
                         </div>
