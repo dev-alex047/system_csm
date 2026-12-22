@@ -5782,8 +5782,6 @@ function abrirPestanaPreparacionNota() {
         console.error("Pantalla de preparación:", error);
     }
 
-    pestana.opener = null;
-
     return pestana;
 }
 
