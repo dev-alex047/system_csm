@@ -3548,3 +3548,24 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     border-radius: 10px;
     font-weight: 600;
 }
+
+#barraAccionesNotasSeleccionadas:not(.d-none) {
+    animation: mostrarAccionesVentas 0.2s ease-out;
+}
+
+@keyframes mostrarAccionesVentas {
+    from {
+        opacity: 0;
+        transform: translateY(-5px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #barraAccionesNotasSeleccionadas {
+        animation: none !important;
+    }
+}

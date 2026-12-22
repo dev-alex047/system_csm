@@ -5607,6 +5607,240 @@ function enviarDocumentosNotaVenta(idVenta,opciones) {
     });
 }
 
+function abrirPestanaPreparacionNota() {
+
+    const pestana = window.open("about:blank", "_blank");
+
+    if (!pestana) return null;
+
+    try {
+
+        const doc = pestana.document;
+
+        doc.documentElement.lang = "es";
+        doc.title = "Preparando nota · SM Corp";
+
+        doc.head.insertAdjacentHTML("beforeend", `
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+
+            <style>
+
+                * {
+                    box-sizing: border-box;
+                }
+
+                body {
+                    margin: 0;
+                    min-height: 100vh;
+                    min-height: 100dvh;
+                    display: grid;
+                    place-items: center;
+                    padding: 24px;
+                    background: #f4f7f5;
+                    color: #25352e;
+                    font: 16px system-ui, sans-serif;
+                }
+
+                .preparacion {
+                    width: min(100%, 420px);
+                    padding: 42px 30px;
+                    text-align: center;
+                    background: #fff;
+                    border: 1px solid #dce5df;
+                    border-radius: 24px;
+                    box-shadow: 0 16px 48px rgba(21, 53, 39, .08);
+                    animation: entrada .3s ease-out;
+                }
+
+                .logo {
+                    width: 58px;
+                    height: 58px;
+                    object-fit: contain;
+                    margin-bottom: 22px;
+                }
+
+                .carga {
+                    width: 44px;
+                    height: 44px;
+                    margin: 0 auto 24px;
+                    border: 4px solid #e4f1e9;
+                    border-top-color: #086b47;
+                    border-radius: 50%;
+                    animation: girar .9s linear infinite;
+                }
+
+                h1 {
+                    margin: 0 0 10px;
+                    font-size: 23px;
+                    letter-spacing: -.4px;
+                }
+
+                p {
+                    margin: 0;
+                    color: #6b7b72;
+                    line-height: 1.55;
+                }
+
+                .accion {
+                    display: inline-block;
+                    margin-top: 24px;
+                    padding: 12px 20px;
+                    border: 0;
+                    border-radius: 10px;
+                    background: #086b47;
+                    color: white;
+                    font: inherit;
+                    font-weight: 600;
+                    text-decoration: none;
+                    cursor: pointer;
+                }
+
+                [hidden] {
+                    display: none !important;
+                }
+
+                @keyframes girar {
+                    to {
+                        transform: rotate(360deg);
+                    }
+                }
+
+                @keyframes entrada {
+                    from {
+                        opacity: 0;
+                        transform: translateY(8px);
+                    }
+                    to {
+                        opacity: 1;
+                        transform: translateY(0);
+                    }
+                }
+
+                @media (prefers-reduced-motion: reduce) {
+                    *, *::before, *::after {
+                        animation: none !important;
+                    }
+                }
+
+            </style>
+        `);
+
+        doc.body.innerHTML = `
+
+            <main class="preparacion">
+
+                <img id="logoPreparacion"
+                     class="logo"
+                     alt="Corporativo San Martín">
+
+                <div id="cargaPreparacion"
+                     class="carga"
+                     aria-hidden="true"></div>
+
+                <h1 id="tituloPreparacion">
+                    Preparando tu nota
+                </h1>
+
+                <p id="mensajePreparacion" role="status">
+                    El documento se abrirá automáticamente.
+                </p>
+
+                <a id="abrirPdfPreparado"
+                   class="accion"
+                   hidden>
+                    Abrir PDF
+                </a>
+
+                <button id="cerrarPreparacion"
+                        class="accion"
+                        type="button"
+                        hidden>
+                    Cerrar pestaña
+                </button>
+
+            </main>
+        `;
+
+        const logo = doc.getElementById("logoPreparacion");
+
+        logo.onerror = function() {
+            logo.hidden = true;
+        };
+
+        logo.src = new URL(
+            "recursos/logo.png",
+            window.location.href
+        ).href;
+
+        doc.getElementById("cerrarPreparacion").onclick = function() {
+
+            pestana.close();
+        };
+
+    } catch (error) {
+
+        console.error("Pantalla de preparación:", error);
+    }
+
+    pestana.opener = null;
+
+    return pestana;
+}
+
+function actualizarPestanaPreparacionNota(
+    pestana,
+    titulo,
+    mensaje,
+    url = ""
+) {
+
+    if (!pestana || pestana.closed) return;
+
+    try {
+
+        const doc = pestana.document;
+
+        doc.title = titulo + " · SM Corp";
+
+        const cabecera = doc.getElementById("tituloPreparacion");
+        const estado = doc.getElementById("mensajePreparacion");
+        const carga = doc.getElementById("cargaPreparacion");
+        const abrir = doc.getElementById("abrirPdfPreparado");
+        const cerrar = doc.getElementById("cerrarPreparacion");
+
+        if (!cabecera || !estado) {
+
+            if (doc.body) {
+                doc.body.textContent = mensaje;
+            }
+
+            return;
+        }
+
+        cabecera.textContent = titulo;
+        estado.textContent = mensaje;
+
+        if (carga) {
+            carga.hidden = true;
+        }
+
+        if (abrir && url) {
+
+            abrir.href = url;
+            abrir.hidden = false;
+        }
+
+        if (cerrar && !url) {
+
+            cerrar.hidden = false;
+        }
+
+    } catch (error) {
+
+        console.error("Estado del documento:", error);
+    }
+}
+
 async function generarPdfNotaVenta(idVenta) {
 
     const ids = Array.isArray(idVenta)
@@ -5766,29 +6000,32 @@ async function generarPdfNotaVenta(idVenta) {
                 <div class="d-flex flex-wrap
                             justify-content-end gap-2 mt-3">
 
-                    <a id="btnDescargarNota"
-                       class="btn btn-outline-success disabled"
-                       aria-disabled="true"
-                       tabindex="-1">
+<button type="button"
+        id="btnDescargarNota"
+        class="btn btn-outline-success"
+        disabled>
 
-                        <i class="bi bi-download me-1"></i>
-                        Descargar PDF
+    <i class="bi bi-download me-1"></i>
+    Descargar PDF
 
-                    </a>
+</button>
 
-                    <a id="btnImprimirNota"
-                       class="btn btn-success disabled"
-                       target="_blank"
-                       rel="noopener noreferrer"
-                       aria-disabled="true"
-                       tabindex="-1">
+<button type="button"
+        id="btnImprimirNota"
+        class="btn btn-success"
+        disabled>
 
-                        <i class="bi bi-printer me-1"></i>
-                        Abrir para imprimir
+    <i class="bi bi-printer me-1"></i>
+    Abrir para imprimir
 
-                    </a>
+</button>
 
                 </div>
+
+                <div id="impNotaEstadoAccion"
+     class="small text-secondary mt-2 d-none"
+     aria-live="polite">
+</div>
 
             </div>
         `,
@@ -5813,53 +6050,68 @@ async function generarPdfNotaVenta(idVenta) {
             const $imprimir = $modal.find("#btnImprimirNota");
             const $descargar = $modal.find("#btnDescargarNota");
 
-            const $actualizar =
-                $modal.find("#btnActualizarVistaNota");
+            const $actualizar = $modal.find("#btnActualizarVistaNota");
 
-                        let pdfEnCurso = null;
-            const accionesPendientes = new Set();
+                        let tareaPdf = null;
+            let preferenciasListas = false;
 
-            async function actualizarVista() {
+            const $estadoAccion = $modal.find("#impNotaEstadoAccion");
 
-                if (cerrado) return;
+            function solicitarNota(datos, tiempo = 60000) {
 
-                const peticion = ++solicitud;
+                return new Promise(function(resolve, reject) {
 
-                // HABILITAR ACCIONES SIN ESPERAR LA VISTA PREVIA
+                    $.ajax({
+                        url: "php/index.php",
+                        type: "POST",
+                        dataType: "json",
+                        timeout: tiempo,
+                        data: datos
 
-                $imprimir.add($descargar)
-                    .attr("href", "#")
-                    .removeClass("disabled")
-                    .removeAttr("aria-disabled tabindex");
+                    }).done(resolve).fail(function(xhr, estado) {
 
-                $vista.attr("src", "about:blank").addClass("d-none");
+                        reject(new Error(
+                            xhr.responseJSON?.answer ||
+                            (estado === "timeout"
+                                ? "El servidor tardó demasiado. Intenta nuevamente."
+                                : "No fue posible comunicarse con el servidor.")
+                        ));
+                    });
+                });
+            }
 
-                liberarPdf();
+            // OBTENER O REUTILIZAR EL DOCUMENTO
 
-                $modal.find("#impNotaEmpresaBox")
-                    .toggleClass("d-none", $copias.val() !== "2");
+            function obtenerTareaPdf(forzar = false) {
 
-                $estado
-                    .removeClass("text-danger")
-                    .text("Preparando vista previa...");
+                const datos = {
+                    action: "generarPdfNotaVenta",
+                    id: ids[0],
+                    ids: JSON.stringify(ids),
+                    previsualizar_venta: "1",
+                    copias_nota: $copias.val(),
+                    color_nota_cliente: $cliente.val(),
+                    color_nota_empresa: $empresa.val()
+                };
 
-                $actualizar.prop("disabled", true);
+                const clave = JSON.stringify(datos);
 
-                try {
+                if (!forzar && tareaPdf?.clave === clave) {
 
-                    // COMPARTIR LA MISMA PETICIÓN ENTRE TODAS LAS ACCIONES
+                    return tareaPdf;
+                }
 
-                    pdfEnCurso = Promise.resolve(api({
+                const tarea = {
+                    clave: clave,
+                    documento: null,
+                    promesa: null
+                };
 
-                        action: "generarPdfNotaVenta",
-                        id: ids[0],
-                        ids: JSON.stringify(ids),
-                        previsualizar_venta: "1",
-                        copias_nota: $copias.val(),
-                        color_nota_cliente: $cliente.val(),
-                        color_nota_empresa: $empresa.val()
+                tareaPdf = tarea;
 
-                    })).then(function(r) {
+                tarea.promesa = solicitarNota(datos)
+
+                    .then(function(r) {
 
                         if (r?.status !== "ok" || !r.results?.pdf) {
 
@@ -5874,16 +6126,64 @@ async function generarPdfNotaVenta(idVenta) {
                             c => c.charCodeAt(0)
                         );
 
-                        return {
+                        if (
+                            String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-"
+                        ) {
+
+                            throw new Error(
+                                "El servidor no devolvió un PDF válido."
+                            );
+                        }
+
+                        tarea.documento = {
                             blob: new Blob(
                                 [bytes],
                                 {type: "application/pdf"}
                             ),
                             nombre: r.results.nombre || "nota-de-venta.pdf"
                         };
+
+                        return tarea.documento;
+
+                    }).catch(function(error) {
+
+                        if (tareaPdf === tarea) {
+                            tareaPdf = null;
+                        }
+
+                        throw error;
                     });
 
-                    const documento = await pdfEnCurso;
+                return tarea;
+            }
+
+            // ACTUALIZAR VISTA PREVIA
+
+            async function actualizarVista(forzar = false) {
+
+                if (cerrado || !preferenciasListas) return;
+
+                const peticion = ++solicitud;
+
+                $vista
+                    .attr("src", "about:blank")
+                    .addClass("d-none");
+
+                liberarPdf();
+
+                $modal.find("#impNotaEmpresaBox")
+                    .toggleClass("d-none", $copias.val() !== "2");
+
+                $estado.removeClass("text-danger").html(
+                    '<span class="spinner-border spinner-border-sm text-success me-2" aria-hidden="true"></span>' +
+                    'Preparando vista previa...'
+                );
+
+                $actualizar.prop("disabled", true);
+
+                try {
+
+                    const documento = await obtenerTareaPdf(forzar).promesa;
 
                     if (cerrado || peticion !== solicitud) return;
 
@@ -5893,26 +6193,13 @@ async function generarPdfNotaVenta(idVenta) {
                         .attr("src", urlPdf)
                         .removeClass("d-none");
 
-                    $imprimir.add($descargar)
-                        .attr("href", urlPdf);
-
-                    $descargar.attr("download", documento.nombre);
-
-                    $estado.text(
-                        "Documento listo · Revisa la nota antes de imprimir."
-                    );
+                    $estado.text("Documento listo para imprimir.");
 
                 } catch (error) {
 
                     if (cerrado || peticion !== solicitud) return;
 
-                    pdfEnCurso = null;
-
-                    $estado.addClass("text-danger").text(
-                        error.responseJSON?.answer ||
-                        error.message ||
-                        "No se pudo generar el PDF."
-                    );
+                    $estado.addClass("text-danger").text(error.message);
 
                 } finally {
 
@@ -5923,64 +6210,96 @@ async function generarPdfNotaVenta(idVenta) {
                 }
             }
 
-            // PERMITIR IMPRIMIR O DESCARGAR MIENTRAS SE GENERA EL PDF
+            // EJECUTAR IMPRESIÓN O DESCARGA
 
-            $imprimir.add($descargar).on("click", async function(e) {
+            async function ejecutarAccionNota(imprimir) {
 
-                // SI EL PDF YA ESTÁ LISTO, UTILIZAR EL ENLACE NORMAL
+                const $boton = imprimir
+                    ? $imprimir
+                    : $descargar;
 
-                if (urlPdf) return;
-
-                e.preventDefault();
-
-                if (cerrado || $copias.prop("disabled")) return;
-
-                const imprimir = this.id === "btnImprimirNota";
-
-                const accion = imprimir
-                    ? "IMPRIMIR"
-                    : "DESCARGAR";
-
-                if (accionesPendientes.has(accion)) return;
-
-                if (!pdfEnCurso) actualizarVista();
-
-                const trabajo = pdfEnCurso;
-
-                if (!trabajo) return;
+                if (
+                    cerrado ||
+                    !preferenciasListas ||
+                    $boton.prop("disabled")
+                ) {
+                    return;
+                }
 
                 let pestana = null;
 
+                // ABRIR LA PESTAÑA DESDE EL CLIC DEL USUARIO
+
                 if (imprimir) {
 
-                    pestana = window.open("about:blank", "_blank");
+                    try {
+
+                        pestana = abrirPestanaPreparacionNota();
+
+                    } catch (error) {
+
+                        console.error(error);
+                    }
 
                     if (!pestana) {
 
-                        $estado.text(
-                            "El navegador bloqueó la pestaña. Intenta abrir el PDF cuando esté listo."
-                        );
+                        $estadoAccion
+                            .removeClass("d-none")
+                            .addClass("text-danger")
+                            .text(
+                                "Permite las ventanas emergentes e inténtalo nuevamente."
+                            );
 
                         return;
                     }
-
-                    pestana.opener = null;
-                    pestana.document.title = "Preparando nota";
-
-                    if (pestana.document.body) {
-
-                        pestana.document.body.textContent =
-                            "Preparando documento para imprimir...";
-                    }
                 }
 
-                accionesPendientes.add(accion);
+                const contenidoOriginal = $boton.html();
+
+                // MOSTRAR CARGA SOLO EN EL BOTÓN PRESIONADO
+
+                $boton.prop("disabled", true).html(
+                    '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>' +
+                    (imprimir
+                        ? "Preparando impresión..."
+                        : "Preparando descarga...")
+                );
+
+                $estadoAccion
+                    .removeClass("d-none text-danger")
+                    .text(
+                        imprimir
+                            ? "El PDF se abrirá cuando esté listo."
+                            : "La descarga se iniciará cuando el PDF esté listo."
+                    );
 
                 try {
 
-                    const documento = await trabajo;
+                    // REINTENTAR SI LA GENERACIÓN ANTERIOR FALLÓ
 
-                    if (imprimir && pestana.closed) return;
+                    if (!tareaPdf) {
+
+                        actualizarVista();
+                    }
+
+                    const tarea = obtenerTareaPdf();
+
+                    // REUTILIZAR EL DOCUMENTO SI YA ESTÁ LISTO
+
+                    const documento =
+                        tarea.documento || await tarea.promesa;
+
+                    if (imprimir && pestana.closed) {
+
+                        if (!cerrado) {
+
+                            $estadoAccion.text(
+                                "Se cerró la pestaña de impresión."
+                            );
+                        }
+
+                        return;
+                    }
 
                     const urlAccion = URL.createObjectURL(
                         documento.blob
@@ -5990,13 +6309,31 @@ async function generarPdfNotaVenta(idVenta) {
 
                         URL.revokeObjectURL(urlAccion);
 
-                    }, 60000);
+                    }, imprimir ? 600000 : 60000);
 
                     if (imprimir) {
 
+                        // OFRECER UN ENLACE ALTERNATIVO
+
+                        actualizarPestanaPreparacionNota(
+                            pestana,
+                            "Tu nota está lista",
+                            "Si el documento no se abre, pulsa Abrir PDF.",
+                            urlAccion
+                        );
+
                         pestana.location.replace(urlAccion);
 
+                        if (!cerrado) {
+
+                            $estadoAccion.text(
+                                "PDF listo para imprimir en la nueva pestaña."
+                            );
+                        }
+
                     } else {
+
+                        // DESCARGAR PDF
 
                         const enlace = document.createElement("a");
 
@@ -6007,24 +6344,32 @@ async function generarPdfNotaVenta(idVenta) {
 
                         enlace.click();
                         enlace.remove();
+
+                        if (!cerrado) {
+
+                            $estadoAccion.text(
+                                "PDF listo. Si no se descargó, pulsa Descargar PDF nuevamente."
+                            );
+                        }
                     }
 
                 } catch (error) {
 
-                    const mensaje = error.responseJSON?.answer ||
-                        error.message ||
+                    const mensaje = error.message ||
                         "No fue posible preparar el documento.";
 
-                    if (pestana && !pestana.closed) {
-
-                        try {
-                            pestana.document.body.textContent = mensaje;
-                        } catch (_) {}
-                    }
+                    actualizarPestanaPreparacionNota(
+                        pestana,
+                        "No se pudo abrir la nota",
+                        mensaje
+                    );
 
                     if (!cerrado) {
 
-                        $estado.addClass("text-danger").text(mensaje);
+                        $estadoAccion
+                            .removeClass("d-none")
+                            .addClass("text-danger")
+                            .text(mensaje);
 
                     } else if (!imprimir && !Swal.isVisible()) {
 
@@ -6033,21 +6378,44 @@ async function generarPdfNotaVenta(idVenta) {
 
                 } finally {
 
-                    accionesPendientes.delete(accion);
+                    if (!cerrado) {
+
+                        $boton
+                            .prop("disabled", false)
+                            .html(contenidoOriginal);
+                    }
                 }
+            }
+
+            // EVENTOS DE IMPRESIÓN Y DESCARGA
+
+            $imprimir.on("click", function() {
+
+                ejecutarAccionNota(true);
             });
 
-            $actualizar.on("click", actualizarVista);
+            $descargar.on("click", function() {
+
+                ejecutarAccionNota(false);
+            });
+
+            $actualizar.on("click", function() {
+
+                actualizarVista(true);
+            });
 
             $copias.add($cliente).add($empresa)
-                .on("change", actualizarVista);
+                .on("change", function() {
+
+                    actualizarVista();
+                });
 
             try {
 
-                const r = await api({
+                const r = await solicitarNota({
                     action: "generarPdfNotaVenta",
                     solo_configuracion: "1"
-                });
+                }, 15000);
 
                 if (cerrado) return;
 
@@ -6075,9 +6443,10 @@ async function generarPdfNotaVenta(idVenta) {
                     );
                 }
 
-                $copias.add($cliente).add($empresa)
-                    .prop("disabled", false);
-
+                $copias.add($cliente).add($empresa).prop("disabled", false);
+                
+                preferenciasListas = true;
+                $imprimir.add($descargar).prop("disabled", false);
                 await actualizarVista();
 
             } catch (error) {
@@ -8167,29 +8536,17 @@ function renderListadoVentas() {
 }
 
 function actualizarAccionesNotasSeleccionadas(cantidad = null) {
-
     if (cantidad === null) {
 
         cantidad = $("#tablaListadoVentas .js-seleccionar-nota:checked").length;
     }
 
     const sinSeleccion = cantidad === 0;
-
-    $("#btnAccionesNotasSeleccionadas")
-        .prop("disabled", sinSeleccion);
-
-    $("#btnImprimirNotasSeleccionadas")
-        .prop("disabled", sinSeleccion);
-
-    $("#cantidadNotasSeleccionadas")
-        .text(cantidad)
-        .toggleClass("d-none", sinSeleccion);
-
-    $("#textoNotasSeleccionadas").text(
-        cantidad === 1
-            ? "Imprimir nota"
-            : "Imprimir notas"
-    );
+    $("#barraAccionesNotasSeleccionadas").toggleClass("d-none", sinSeleccion);
+    $("#btnAccionesNotasSeleccionadas").prop("disabled", sinSeleccion);
+    $("#btnImprimirNotasSeleccionadas").prop("disabled", sinSeleccion);
+    $("#cantidadNotasSeleccionadas").text(cantidad).toggleClass("d-none", sinSeleccion);
+    $("#textoNotasSeleccionadas").text(cantidad === 1 ? "Imprimir nota": "Imprimir notas");
 }
 
 function consultarListadoVentas(pagina) {

@@ -3965,6 +3965,8 @@ private function preferenciasImpresionNota(): array {
     return $configuracion;
 }
 
+
+
 public function generarPdfNotaVenta($idVenta, array $opciones = []) {
     if (!$this->conn) {
         return [
