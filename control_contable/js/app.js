@@ -6002,8 +6002,9 @@ async function generarPdfNotaVenta(idVenta) {
                                     class="form-select"
                                     disabled>
 
-                                <option value="COLOR">A color</option>
-                                <option value="GRIS">Blanco y negro</option>
+                               <option value="COLOR">Verde corporativo</option>
+<option value="AZUL">Azul marino</option>
+<option value="GRIS">Escala de grises</option>
 
                             </select>
 
@@ -6021,8 +6022,9 @@ async function generarPdfNotaVenta(idVenta) {
                                     class="form-select"
                                     disabled>
 
-                                <option value="COLOR">A color</option>
-                                <option value="GRIS">Blanco y negro</option>
+                                <option value="COLOR">Verde corporativo</option>
+<option value="AZUL">Azul marino</option>
+<option value="GRIS">Escala de grises</option>
 
                             </select>
 

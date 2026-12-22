@@ -6,7 +6,8 @@ class notaVenta extends FPDF
 {
     private $anchoNota = 105;
     private $altoNota = 140;
-    private $monocromo = false;
+    //private $monocromo = false;
+    private $colorNota = 'COLOR';
     private $altoMaximoNota = 280;
 
     public function __construct()
@@ -345,32 +346,93 @@ private function tonoGris($r, $g = null, $b = null) {
     );
 }
 
-public function SetDrawColor($r, $g = null, $b = null) {
-    if ($this->monocromo) {
-        return parent::SetDrawColor($this->tonoGris($r, $g, $b));
+private function tonoImpresion($r, $g = null, $b = null) {
+
+    if ($this->colorNota === 'GRIS') {
+
+        return [
+            $this->tonoGris($r, $g, $b),
+            null,
+            null
+        ];
     }
 
-    return parent::SetDrawColor($r, $g, $b);
+    if (
+        $this->colorNota !== 'AZUL' ||
+        $g === null ||
+        $b === null
+    ) {
+        return [$r, $g, $b];
+    }
+
+    // PALETA AZUL PARA LAS NOTAS DE VENTA
+
+    $paleta = [
+
+        // COLORES PRINCIPALES
+        '25,132,91' => [30, 64, 175],
+        '27,135,96' => [30, 64, 175],
+        '26,116,83' => [30, 64, 175],
+        '24,101,72' => [30, 58, 138],
+        '34,112,77' => [30, 64, 175],
+
+        // BORDES Y LÍNEAS
+        '72,150,116' => [85, 120, 185],
+        '126,169,140' => [120, 150, 195],
+        '163,195,174' => [173, 190, 220],
+
+        // FONDOS CLAROS
+        '225,243,231' => [224, 234, 252],
+        '235,247,239' => [235, 242, 255],
+        '239,248,242' => [239, 244, 255],
+        '240,248,242' => [240, 245, 255],
+
+        // MARCA DE AGUA
+        '231,241,234' => [232, 239, 251]
+    ];
+
+    $clave = "$r,$g,$b";
+
+    if (isset($paleta[$clave])) {
+
+        return $paleta[$clave];
+    }
+
+    // ADAPTAR LOS TONOS VERDES RESTANTES
+
+    if ($g > $r && $g > $b) {
+
+        return [$r, $b, $g];
+    }
+
+    // CONSERVAR BLANCOS, NEGROS Y AVISOS ROJOS
+
+    return [$r, $g, $b];
+}
+
+public function SetDrawColor($r, $g = null, $b = null) {
+
+    return parent::SetDrawColor(
+        ...$this->tonoImpresion($r, $g, $b)
+    );
 }
 
 public function SetFillColor($r, $g = null, $b = null) {
-    if ($this->monocromo) {
-        return parent::SetFillColor($this->tonoGris($r, $g, $b));
-    }
 
-    return parent::SetFillColor($r, $g, $b);
+    return parent::SetFillColor(
+        ...$this->tonoImpresion($r, $g, $b)
+    );
 }
 
 public function SetTextColor($r, $g = null, $b = null) {
-    if ($this->monocromo) {
-        return parent::SetTextColor($this->tonoGris($r, $g, $b));
-    }
 
-    return parent::SetTextColor($r, $g, $b);
+    return parent::SetTextColor(
+        ...$this->tonoImpresion($r, $g, $b)
+    );
 }
 
 public function Image($file, $x = null, $y = null, $w = 0, $h = 0, $type = '', $link = '') {
-    if (!$this->monocromo) {
+    if ($this->colorNota !== 'GRIS') {
         return parent::Image($file, $x, $y, $w, $h, $type, $link);
     }
 
@@ -454,7 +516,7 @@ public function generarLoteImpresion(
 
     if (count($ventas) === 1 && $copias === 1) {
 
-        $this->monocromo = $colorCliente === 'GRIS';
+        $this->colorNota = $colorCliente;
 
         return $this->generarArchivo(
             $ventas[0],
@@ -494,7 +556,7 @@ public function generarLoteImpresion(
         foreach ($colores as $color) {
 
             $origen = new self();
-            $origen->monocromo = $color === 'GRIS';
+            $origen->colorNota = $color;
 
             $contenido = $origen->generarArchivo(
                 $venta,

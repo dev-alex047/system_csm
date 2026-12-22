@@ -4551,10 +4551,12 @@ if ($vistaPrevia) {
         }
 
         if (
-            !in_array($colorCliente, ["COLOR", "GRIS"], true) ||
-            !in_array($colorEmpresa, ["COLOR", "GRIS"], true)
+            !in_array($colorCliente, ["COLOR", "AZUL", "GRIS"], true) ||
+            !in_array($colorEmpresa, ["COLOR", "AZUL", "GRIS"], true)
         ) {
-            throw new InvalidArgumentException("Configuración de color no válida.");
+            throw new InvalidArgumentException(
+                "Configuración de color no válida."
+            );
         }
 
         $pdf = new notaVenta();
@@ -14159,7 +14161,12 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 "color_nota_cliente",
                 "color_nota_empresa"
             ] as $campo) {
-                if (!in_array($data[$campo] ?? null, ["COLOR", "GRIS"], true)) {
+
+                if (!in_array(
+                    $data[$campo] ?? null,
+                    ["COLOR", "AZUL", "GRIS"],
+                    true
+                )) {
                     throw new InvalidArgumentException(
                         "Configuración de color no válida: " . $campo
                     );
