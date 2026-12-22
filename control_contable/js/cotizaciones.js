@@ -277,7 +277,7 @@ function consultarCotizaciones(pagina) {
 
             var opciones =
                 '<button class="dropdown-item" data-accion="ver"><i class="bi bi-eye me-2"></i>Ver cotización</button>' +
-                '<button class="dropdown-item" data-accion="pdf"><i class="bi bi-file-earmark-pdf me-2"></i>Obtener PDF</button>';
+                '<button class="dropdown-item" data-accion="pdf"><i class="bi bi-printer me-2"></i>Imprimir / PDF</button>';
 
             if (!vinculada && ["BORRADOR", "PENDIENTE"].indexOf(q.estado) !== -1) {
                 opciones += '<button class="dropdown-item" data-accion="editar"><i class="bi bi-pencil-square me-2"></i>Editar</button>';
@@ -1968,7 +1968,7 @@ function guardarCotizacionComercial() {
             title: "Cotización guardada",
             text: cotizacion.folio,
             showCancelButton: true,
-            confirmButtonText: "Obtener PDF",
+            confirmButtonText: "Imprimir / PDF",
             cancelButtonText: "Cerrar",
             confirmButtonColor: "#086b47"
         }).then(function(respuesta) {
@@ -2035,7 +2035,7 @@ function accionCotizacion(accion, cotizacion) {
                           '<p class="small mt-2" style="white-space:pre-wrap">' + vmEscapar(q.observaciones) + '</p></div>'
                         : ""),
                 showCancelButton: true,
-                confirmButtonText: "Obtener PDF",
+                confirmButtonText: "Imprimir / PDF",
                 cancelButtonText: "Cerrar",
                 confirmButtonColor: "#086b47"
             }).then(function(respuesta) {
@@ -2055,61 +2055,139 @@ function accionCotizacion(accion, cotizacion) {
 
     if (accion === "pdf") {
         Swal.fire({
-            title: "Generando cotización PDF",
-            allowOutsideClick: false,
-            allowEscapeKey: false,
-            showConfirmButton: false,
-            didOpen: function() {
-                Swal.showLoading();
+            title: "Documento de cotización",
+            text: "Selecciona el formato de impresión.",
+            input: "select",
+            inputOptions: {
+                CARTA: "Documento tamaño carta",
+                TICKET80: "Ticket de 80 mm",
+                TICKET58: "Ticket de 58 mm"
+            },
+            inputValue: "CARTA",
+            showCancelButton: true,
+            confirmButtonText: "Generar documento",
+            cancelButtonText: "Cancelar",
+            confirmButtonColor: "#086b47",
+            inputValidator: function(valor) {
+                if (!valor) return "Selecciona un formato.";
             }
-        });
+        }).then(function(seleccion) {
+            if (!seleccion.isConfirmed ||
+                !vistaCotizacionVigente(vista)) return;
 
-        peticionCotizacion("generarPdfCotizacion", {
-            id: cotizacion.id
-        }).done(function(r) {
-            if (!vistaCotizacionVigente(vista)) return;
+            var formato = seleccion.value;
 
-            if (r.status !== "ok" || !r.results || !r.results.contenido ||
-                r.results.codificacion !== "base64") {
-                return Swal.fire("Aviso", mensajeErrorCotizacion(r), "warning");
-            }
+            Swal.fire({
+                title: "Generando cotización",
+                text: "Preparando el documento PDF...",
+                allowOutsideClick: false,
+                allowEscapeKey: false,
+                showConfirmButton: false,
+                didOpen: function() {
+                    Swal.showLoading();
+                }
+            });
 
-            try {
-                var contenido = atob(r.results.contenido);
-                var bytes = new Uint8Array(contenido.length);
+            peticionCotizacion("generarPdfCotizacion", {
+                id: cotizacion.id,
+                formato: formato
+            }).done(function(r) {
+                if (!vistaCotizacionVigente(vista)) return;
 
-                for (var i = 0; i < contenido.length; i++) {
-                    bytes[i] = contenido.charCodeAt(i);
+                if (r.status !== "ok" ||
+                    !r.results ||
+                    !r.results.contenido ||
+                    r.results.codificacion !== "base64") {
+
+                    return Swal.fire(
+                        "Aviso",
+                        mensajeErrorCotizacion(r),
+                        "warning"
+                    );
                 }
 
-                var archivo = new Blob([bytes], {type: "application/pdf"});
-                var url = URL.createObjectURL(archivo);
+                try {
+                    var contenido = atob(r.results.contenido);
+                    var bytes = new Uint8Array(contenido.length);
 
-                var enlace = document.createElement("a");
+                    for (var i = 0; i < contenido.length; i++) {
+                        bytes[i] = contenido.charCodeAt(i);
+                    }
 
-                enlace.href = url;
-                enlace.download = r.results.nombre || cotizacion.folio + ".pdf";
+                    var archivo = new Blob(
+                        [bytes],
+                        {type: "application/pdf"}
+                    );
 
-                document.body.appendChild(enlace);
-                enlace.click();
-                enlace.remove();
+                    var url = URL.createObjectURL(archivo);
+                    var nombre = r.results.nombre || cotizacion.folio + ".pdf";
 
-                setTimeout(function() {
-                    URL.revokeObjectURL(url);
-                }, 10000);
+                    Swal.fire({
+                        title: cotizacion.folio,
+                        width: formato === "CARTA" ? 950 : 480,
+                        html: `
+                            <div class="text-start">
+                                <iframe id="cotPdfDocumento"
+                                        title="Vista previa de la cotización"
+                                        class="w-100 border rounded-3"
+                                        style="height:65vh;">
+                                </iframe>
 
-                Swal.close();
+                                <div class="text-center mt-3">
+                                    <a id="cotAbrirDocumento"
+                                       class="btn btn-outline-success"
+                                       target="_blank"
+                                       rel="noopener noreferrer">
+                                        <i class="bi bi-printer me-2"></i>
+                                        Abrir PDF para imprimir
+                                    </a>
+                                </div>
+                            </div>
+                        `,
+                        showCancelButton: true,
+                        confirmButtonText: "Descargar PDF",
+                        cancelButtonText: "Cerrar",
+                        confirmButtonColor: "#086b47",
+                        didOpen: function() {
+                            $("#cotPdfDocumento").attr("src", url);
+                            $("#cotAbrirDocumento").attr("href", url);
+                        }
+                    }).then(function(respuesta) {
+                        if (respuesta.isConfirmed) {
+                            var enlace = document.createElement("a");
 
-            } catch (error) {
-                console.error("Error al preparar la cotización PDF:", error);
+                            enlace.href = url;
+                            enlace.download = nombre;
 
-                Swal.fire("Aviso", "No fue posible preparar el documento PDF.", "warning");
-            }
+                            document.body.appendChild(enlace);
+                            enlace.click();
+                            enlace.remove();
+                        }
 
-        }).fail(function(xhr) {
-            if (vistaCotizacionVigente(vista)) {
-                Swal.fire("Aviso", mensajeErrorCotizacion(xhr), "warning");
-            }
+                        setTimeout(function() {
+                            URL.revokeObjectURL(url);
+                        }, 60000);
+                    });
+
+                } catch (error) {
+                    console.error("Error al preparar la cotización:", error);
+
+                    Swal.fire(
+                        "Aviso",
+                        "No fue posible preparar el documento PDF.",
+                        "warning"
+                    );
+                }
+
+            }).fail(function(xhr) {
+                if (vistaCotizacionVigente(vista)) {
+                    Swal.fire(
+                        "Aviso",
+                        mensajeErrorCotizacion(xhr),
+                        "warning"
+                    );
+                }
+            });
         });
 
         return;

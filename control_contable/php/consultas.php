@@ -22127,190 +22127,73 @@ public function cambiarEstadoCotizacion(array $data = []): array {
     );
 }
 
-public function generarPdfCotizacion(array $data = []): array {
-    return $this->operacionProducto(function (string $corp) use ($data): array {
-        $id = $this->enteroProducto($data["id"] ?? 0, "id", 1);
-        $cotizacion = $this->cargarCotizacion($corp, $id);
+    public function generarPdfCotizacion(array $data = []): array {
+        return $this->operacionProducto(function (string $corp) use ($data): array {
+            $id = $this->enteroProducto($data["id"] ?? 0, "id", 1);
 
-        $empresa = $this->filaCosteo(
-            "SELECT nombre, razon_social, rfc, telefono, correo, direccion
-             FROM corporativos
-             WHERE corp_id=? AND id=1 AND activo=1 AND eliminado=0
-             LIMIT 1",
-            [$corp]
+            $formato = $data["formato"] ?? "CARTA";
+
+            if (!in_array($formato, ["CARTA", "TICKET80", "TICKET58"], true)) {
+                throw new InvalidArgumentException(
+                    "Selecciona un formato de cotización válido."
+                );
+            }
+
+            $cotizacion = $this->cargarCotizacion($corp, $id);
+
+            // RECUPERAR LA INFORMACIÓN DE LA EMPRESA
+
+            $empresa = $this->filaCosteo(
+                "SELECT nombre, razon_social, rfc, telefono, correo,
+                        direccion, colonia, municipio, estado, codigo_postal,
+                        img_empresa, color_institucional, mostrar_img_ticket
+                 FROM corporativos
+                 WHERE corp_id=? AND id=1 AND activo=1 AND eliminado=0
+                 LIMIT 1",
+                [$corp]
+            );
+
+            if (!$empresa) {
+                throw new OutOfBoundsException(
+                    "No se encontraron los datos de la empresa."
+                );
+            }
+
+            // GENERAR EL DOCUMENTO PDF
+
+            $contenido = cotizacionVenta::generarDocumento(
+                $empresa,
+                $cotizacion,
+                $formato
+            );
+
+            if (!str_starts_with($contenido, "%PDF-")) {
+                throw new RuntimeException(
+                    "El documento generado no es válido."
+                );
+            }
+
+            $nombre = $cotizacion["folio"];
+
+            if ($formato !== "CARTA") {
+                $nombre .= $formato === "TICKET80"
+                    ? "_80mm"
+                    : "_58mm";
+            }
+
+            return [
+                "id" => $id,
+                "folio" => $cotizacion["folio"],
+                "formato" => $formato,
+                "nombre" => $nombre . ".pdf",
+                "contenido" => base64_encode($contenido),
+                "codificacion" => "base64"
+            ];
+
+        }, "Cotización PDF generada correctamente.",
+            requiereAdmin: false, modulo: "Cotizaciones"
         );
-
-        if (!$empresa) {
-            throw new OutOfBoundsException("No se encontraron los datos de la empresa.");
-        }
-
-        if (!class_exists("FPDF")) {
-            throw new RuntimeException("La biblioteca FPDF no está disponible.");
-        }
-
-        $pdf = new FPDF("P", "mm", "Letter");
-        $pdf->SetMargins(15, 15, 15);
-        $pdf->SetAutoPageBreak(true, 15);
-        $pdf->AddPage();
-
-        $texto = static fn($v) =>
-            iconv("UTF-8", "Windows-1252//TRANSLIT", (string)$v) ?: "";
-
-        $dinero = static fn($v) => number_format((float)$v, 2, ".", ",");
-
-        // ENCABEZADO
-
-        $pdf->SetTextColor(12, 101, 73);
-        $pdf->SetFont("Arial", "B", 20);
-        $pdf->MultiCell(0, 9, $texto($empresa["nombre"]));
-
-        $pdf->SetTextColor(65, 75, 70);
-        $pdf->SetFont("Arial", "", 10);
-
-        foreach (["razon_social", "rfc", "direccion", "telefono", "correo"] as $campo) {
-            if (!empty($empresa[$campo])) {
-                $pdf->MultiCell(0, 5, $texto($empresa[$campo]));
-            }
-        }
-
-        $pdf->Ln(5);
-        $pdf->SetFont("Arial", "B", 16);
-        $pdf->MultiCell(0, 8, $texto("Cotización " . $cotizacion["folio"]));
-
-        $pdf->SetFont("Arial", "", 10);
-
-        foreach ([
-            "Estado" => $cotizacion["estado_visual"],
-            "Cliente" => $cotizacion["cliente"] ?: "Por definir",
-            "Vendedor" => $cotizacion["vendedor"],
-            "Proyecto" => $cotizacion["titulo"],
-            "Referencia" => $cotizacion["referencia"],
-            "Fecha" => substr($cotizacion["fecha_emision"] ?? $cotizacion["fecha_alta"], 0, 10),
-            "Válida hasta" => $cotizacion["fecha_vencimiento"],
-            "Condición de pago" => $cotizacion["condicion_pago"],
-            "Forma de pago" => $cotizacion["forma_pago"],
-            "Días de crédito" => $cotizacion["dias_credito"],
-            "Entrega estimada" => $cotizacion["fecha_entrega_estimada"],
-            "Domicilio de entrega" => $cotizacion["domicilio_entrega"]
-        ] as $nombre => $valor) {
-            if ($valor !== null && $valor !== "") {
-                $pdf->MultiCell(0, 5, $texto($nombre . ": " . $valor));
-            }
-        }
-
-        // PARTIDAS
-
-        $pdf->Ln(5);
-        $pdf->SetFillColor(12, 101, 73);
-        $pdf->SetTextColor(255, 255, 255);
-        $pdf->SetFont("Arial", "B", 11);
-        $pdf->Cell(0, 8, $texto("  Conceptos cotizados"), 0, 1, "L", true);
-        $pdf->SetTextColor(35, 45, 40);
-
-        foreach ($cotizacion["items"] as $i => $item) {
-            if ($pdf->GetY() > 235) {
-                $pdf->AddPage();
-            }
-
-            $pdf->SetFont("Arial", "B", 10);
-            $pdf->MultiCell(0, 6, $texto(($i + 1) . ". " . $item["producto"]));
-
-            $pdf->SetFont("Arial", "", 9);
-
-            if ($item["descripcion_producto"] !== "") {
-                $pdf->MultiCell(0, 5, $texto($item["descripcion_producto"]));
-            }
-
-            $pdf->MultiCell(0, 5, $texto(
-                "Cantidad: " . $item["cantidad"] . " " . $item["unidad"] .
-                " | Precio unitario: $" . $dinero($item["precio"]) .
-                ($item["iva_incluido"] === "1" ? " (IVA incluido)" : "")
-            ));
-
-            if ((float)$item["monto_descuento_producto"] > 0) {
-                $pdf->MultiCell(0, 5, $texto(
-                    "Descuento antes de IVA: $" . $dinero($item["monto_descuento_producto"])
-                ));
-            }
-
-            if ((float)$item["monto_iva_producto"] > 0) {
-                $pdf->MultiCell(0, 5, $texto("IVA: $" . $dinero($item["monto_iva_producto"])));
-            }
-
-            $importe = (float)$item["importe_producto"] + (float)$item["monto_iva_producto"];
-
-            $pdf->SetFont("Arial", "B", 10);
-            $pdf->Cell(0, 6, $texto("Importe: $" . $dinero($importe)), 0, 1, "R");
-            $pdf->SetDrawColor(220, 228, 223);
-            $pdf->Line(15, $pdf->GetY(), $pdf->GetPageWidth() - 15, $pdf->GetY());
-            $pdf->Ln(2);
-        }
-
-        // TOTALES
-
-        if ($pdf->GetY() > 220) {
-            $pdf->AddPage();
-        }
-
-        $pdf->Ln(5);
-        $pdf->SetFont("Arial", "", 10);
-
-        foreach ([
-            "Subtotal" => $cotizacion["subtotal"],
-            "Descuento" => -(float)$cotizacion["total_descuento"],
-            "IVA" => $cotizacion["iva"],
-            "Recargo" => $cotizacion["total_comision"]
-        ] as $nombre => $valor) {
-            $pdf->Cell(0, 6, $texto($nombre . ": $" . $dinero($valor)), 0, 1, "R");
-        }
-
-        $pdf->SetFont("Arial", "B", 15);
-        $pdf->SetFillColor(231, 244, 236);
-
-        $pdf->Cell(0, 10, $texto(
-            "Total: $" . $dinero($cotizacion["total"]) . " " . $cotizacion["moneda"]
-        ), 0, 1, "R", true);
-
-        $pdf->Ln(5);
-        $pdf->SetFont("Arial", "", 10);
-
-        foreach ([
-            "Términos y condiciones" => $cotizacion["terminos_condiciones"],
-            "Observaciones" => $cotizacion["observaciones"]
-        ] as $nombre => $valor) {
-            if (!empty($valor)) {
-                $pdf->SetFont("Arial", "B", 10);
-                $pdf->MultiCell(0, 5, $texto($nombre));
-                $pdf->SetFont("Arial", "", 10);
-                $pdf->MultiCell(0, 5, $texto($valor));
-                $pdf->Ln(3);
-            }
-        }
-
-        $pdf->Ln(3);
-        $pdf->SetFont("Arial", "I", 9);
-        $pdf->MultiCell(0, 5, $texto(
-            "Cotización comercial. No es un comprobante de pago."
-        ));
-
-        $contenido = $pdf->Output("S");
-
-        if (!str_starts_with($contenido, "%PDF-")) {
-            throw new RuntimeException("El documento generado no es válido.");
-        }
-
-        return [
-            "id" => $id,
-            "folio" => $cotizacion["folio"],
-            "nombre" => $cotizacion["folio"] . ".pdf",
-            "contenido" => base64_encode($contenido),
-            "codificacion" => "base64"
-        ];
-
-    }, "Cotización PDF generada correctamente.",
-        requiereAdmin: false, modulo: "Cotizaciones"
-    );
-}
+    }
 
 
 

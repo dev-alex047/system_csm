@@ -5785,12 +5785,7 @@ function abrirPestanaPreparacionNota() {
     return pestana;
 }
 
-function actualizarPestanaPreparacionNota(
-    pestana,
-    titulo,
-    mensaje,
-    url = ""
-) {
+function actualizarPestanaPreparacionNota(pestana, titulo, mensaje, url = "") {
 
     if (!pestana || pestana.closed) return;
 

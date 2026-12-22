@@ -27,12 +27,12 @@ if ((string)($_SESSION['csm_corp_id'] ?? '') !== '1') {
     exit;
 }
 
-
 require_once __DIR__ . "/conexion.php";
 require_once __DIR__ . "/consultas.php";
 require_once __DIR__ . "/utils.php";
 require_once __DIR__ . "/notaVenta.php";
 require_once __DIR__ . "/ticketVenta.php";
+require_once __DIR__ . "/cotizacionVenta.php";
 
 $action = isset($_POST["action"]) ? trim((string)$_POST["action"]) : "";
 $consultas = new consultas();
