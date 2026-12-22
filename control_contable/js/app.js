@@ -1,29 +1,35 @@
 // CONFIGURACIÓN DE MÓDULOS
 const modulos = {
    
-ventas: {
-    nombre: "Ventas",
-    items: [
-        {
-            id: "listado",
-            nombre: "Ventas",
-            icono: "receipt",
-            descripcion: "Consulta y administra las ventas de tu negocio."
-        },
-        {
-            id: "captura",
-            nombre: "Nueva venta",
-            icono: "cart-plus",
-            descripcion: "Agrega artículos y registra una nueva operación."
-        },
-        {
-    id: "cotizador",
-    nombre: "Costos y precios",
-    icono: "calculator",
-    descripcion: "Administra los precios de materiales y las tarifas de entrega."
-}
-    ]
-},
+    ventas: {
+        nombre: "Ventas",
+        items: [
+            {
+                id: "cotizaciones",
+                nombre: "Cotizaciones",
+                icono: "file-earmark-text",
+                descripcion: "Crea y administra tus cotizaciones comerciales."
+            },
+            {
+                id: "listado",
+                nombre: "Ventas",
+                icono: "receipt",
+                descripcion: "Consulta y administra las ventas de tu negocio."
+            },
+            {
+                id: "captura",
+                nombre: "Nueva venta",
+                icono: "cart-plus",
+                descripcion: "Agrega artículos y registra una nueva operación."
+            },
+            {
+                id: "cotizador",
+                nombre: "Costos y precios",
+                icono: "calculator",
+                descripcion: "Administra los precios de materiales y las tarifas de entrega."
+            }
+        ]
+    },
 
     caja: {
         nombre: "Caja y egresos",
@@ -300,6 +306,51 @@ $(document).on("click", ".js-pdf-venta", function() {
     const id = Number($(this).attr("data-id"));
     if (Number.isInteger(id) && id > 0) generarPdfNotaVenta(id);
 });
+
+$(document).on("change", ".js-seleccionar-nota", function() {
+
+    let cantidad = $(".js-seleccionar-nota:checked").length;
+
+    if (cantidad > 4) {
+
+        this.checked = false;
+
+        cantidad--;
+
+        Swal.fire({
+            icon: "info",
+            title: "Máximo cuatro notas",
+            text: "Puedes seleccionar hasta cuatro notas por impresión.",
+            confirmButtonColor: "#086b47"
+        });
+    }
+
+    $("#btnImprimirNotasSeleccionadas")
+        .toggleClass("d-none", cantidad === 0);
+
+    $("#textoNotasSeleccionadas").text(
+        cantidad === 1
+            ? "Imprimir 1 nota"
+            : "Imprimir " + cantidad + " notas"
+    );
+});
+
+$(document).on(
+    "click",
+    "#btnImprimirNotasSeleccionadas",
+    function() {
+
+        const ids = $(".js-seleccionar-nota:checked")
+            .map(function() {
+                return Number(this.value);
+            })
+            .get();
+
+        if (!ids.length) return;
+
+        generarPdfNotaVenta(ids);
+    }
+);
 
 $(document).on("click", ".js-editar-venta", function() {
     const id = Number($(this).attr("data-id"));
@@ -1714,8 +1765,8 @@ function bindConfiguracion() {
 
 // NAVEGACIÓN
 function mostrarInicio() {
-    if (state.ventaNota.edicion &&
-    (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
+    if (state.ventaNota.edicion && (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
+    if (typeof salirVistaCotizaciones === "function" && !salirVistaCotizaciones()) return;
     salirEdicionVenta();
     state.moduloActual = null;
     state.submoduloActual = null;
@@ -1730,53 +1781,56 @@ function mostrarInicio() {
 
 function abrirModulo(id, submoduloInicial = null) {
     if (state.ventaNota.edicion &&
-    (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
+        (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
+
     if (!Object.prototype.hasOwnProperty.call(modulos, id)) return;
     if (id === "almacenes" && !window.CSM_ES_ADMIN) return;
 
+    if (typeof salirVistaCotizaciones === "function" &&
+        !salirVistaCotizaciones()) return;
+
     state.moduloActual = id;
+
     $("#vistaInicio").addClass("d-none");
     $("#vistaModulo").removeClass("d-none");
     $("#marcaSistema").addClass("d-none");
 
-   const $nav = $("#navSubmodulos")
-    .empty()
-    .removeClass("d-none")
-    .toggleClass("alm-nav", id === "almacenes");
+    const $nav = $("#navSubmodulos")
+        .empty()
+        .removeClass("d-none")
+        .toggleClass("alm-nav", id === "almacenes");
 
-   const itemsVisibles = modulos[id].items.filter(function(item) {
-     if (id === "ventas") {
-        return item.id === "listado";
-    }
+    const itemsVisibles = modulos[id].items.filter(function(item) {
+        if (id === "ventas") {
+            return ["cotizaciones", "listado"].includes(item.id);
+        }
 
-    return true;
-});
+        return true;
+    });
 
-itemsVisibles.forEach(function(item) {
+    itemsVisibles.forEach(function(item) {
+        const $boton = $("<button>", {
+            type: "button",
+            class: "tab-modulo"
+        }).attr("data-submodulo", item.id);
 
-    const $boton = $("<button>", {
-        type:"button",
-        class:"tab-modulo"
-    }).attr("data-submodulo",item.id);
+        if (id === "almacenes") {
+            $boton.append(
+                $("<i>", {
+                    class: "bi bi-" + item.icono + " me-2",
+                    "aria-hidden": "true"
+                })
+            );
+        }
 
-    if (id === "almacenes") {
         $boton.append(
-            $("<i>", {
-                class:"bi bi-"+item.icono+" me-2",
-                "aria-hidden":"true"
-            })
-        );
-    }
+            $("<span>").text(item.nombre)
+        ).appendTo($nav);
+    });
 
-    $boton.append(
-        $("<span>").text(item.nombre)
-    ).appendTo($nav);
-
-});
-
-mostrarSubmodulo(
-    submoduloInicial || itemsVisibles[0].id
-);
+    mostrarSubmodulo(
+        submoduloInicial || (id === "ventas" ? "listado" : itemsVisibles[0].id)
+    );
 
     window.scrollTo(0, 0);
 }
@@ -1791,6 +1845,8 @@ function mostrarSubmodulo(id) {
     if (!item) return;
 
     if (state.moduloActual === "ventas" && id === "cotizador" && !window.CSM_ES_ADMIN) return;
+
+    if (typeof salirVistaCotizaciones === "function" && !salirVistaCotizaciones()) return;
 
     if (state.moduloActual !== "ventas" || id !== "captura") {
         salirEdicionVenta();
@@ -1825,17 +1881,25 @@ return $(this).data("submodulo") === activo;
 // CONTENIDO DE MÓDULOS
 function cargarContenidoModulo(modulo, submodulo, item) {
     if (modulo === "almacenes") {
-    renderAlmacenes(submodulo);
-    return;
-}
+        renderAlmacenes(submodulo);
+        return;
+    }
+
+    if (modulo === "ventas" && submodulo === "cotizaciones") {
+        renderCotizaciones();
+        return;
+    }
+    
     if (modulo === "ventas" && submodulo === "listado") {
-    renderListadoVentas();
-    return;
-}
+        renderListadoVentas();
+        return;
+    }
+
     if (modulo === "ventas" && submodulo === "captura") {
-    renderVentaConNota();
-    return;
-}
+        renderVentaConNota();
+        return;
+    }
+
 if (modulo === "caja" && submodulo === "arqueo") { renderControlCaja(); return; }
 if (modulo === "caja" && submodulo === "egresos") { renderEgresos(); return; }
     if (modulo === "panel" && submodulo === "resumen") {
@@ -4695,8 +4759,16 @@ async function finalizarVentaMostrador(resultado, venta, modo) {
     // IMPRIMIR ÚNICAMENTE SI EL USUARIO LO SOLICITÓ
 
     if (modo === "IMPRIMIR") {
+
+    if (venta.tipo === "nota") {
+
+        await generarPdfNotaVenta(id);
+
+    } else {
+
         await imprimirTicketDirecto(id);
     }
+}
 
 }
 
@@ -5548,80 +5620,408 @@ function enviarDocumentosNotaVenta(idVenta,opciones) {
     });
 }
 
-
 async function generarPdfNotaVenta(idVenta) {
-    idVenta = Number(idVenta);
 
-    if (!Number.isSafeInteger(idVenta) || idVenta <= 0) {
-        return Swal.fire("Aviso", "No se recibió un ID de venta válido.", "warning");
-    }
+    const ids = Array.isArray(idVenta)
+        ? idVenta.map(Number)
+        : [Number(idVenta)];
 
-    const pestana = window.open("about:blank", "_blank");
+    if (
+        !ids.length ||
+        ids.length > 4 ||
+        new Set(ids).size !== ids.length ||
+        ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+    ) {
 
-    if (pestana) {
-        pestana.opener = null;
-        pestana.document.title = "Preparando nota";
-        pestana.document.body.textContent = "Generando nota de remisión...";
-    }
-
-    Swal.fire({
-        title: "Generando nota",
-        allowOutsideClick: false,
-        allowEscapeKey: false,
-        showConfirmButton: false,
-        didOpen: () => Swal.showLoading()
-    });
-
-    try {
-        const r = await api({
-            action: "generarPdfNotaVenta",
-            id: idVenta
-        });
-
-        if (r?.status !== "ok" || !r.results?.archivo) {
-            throw new Error(
-                r?.answer || "No fue posible generar la nota."
-            );
-        }
-
-        const url = new URL(r.results.archivo, window.location.href);
-        const carpeta = new URL("pdf_generados/notas_venta/", window.location.href);
-
-        if (url.origin !== carpeta.origin || !url.pathname.startsWith(carpeta.pathname)) {
-            throw new Error("La ruta del PDF no es válida.");
-        }
-
-        if (pestana && !pestana.closed) {
-            pestana.location.replace(url.href);
-            Swal.close();
-            return;
-        }
-
-        // ALTERNATIVA SI EL NAVEGADOR BLOQUEA LA NUEVA PESTAÑA
-
-        const $enlace = $('<a class="btn btn-success" target="_blank" rel="noopener noreferrer">Abrir e imprimir nota</a>')
-            .attr("href", url.href);
-
-        Swal.fire({
-            title: "Nota lista",
-            html: $enlace[0],
-            confirmButtonText: "Cerrar",
-            confirmButtonColor: "#086b47"
-        });
-
-    } catch (error) {
-        if (pestana && !pestana.closed) pestana.close();
-
-        console.error("ERROR PDF:", error);
-
-        Swal.fire(
-            "No fue posible generar la nota",
-            error.responseJSON?.answer ||
-            error.message ||
-            "Error de comunicación.",
-            "error"
+        return Swal.fire(
+            "Aviso",
+            "Selecciona notas de venta válidas.",
+            "warning"
         );
     }
+
+    let urlPdf = "";
+    let solicitud = 0;
+    let cerrado = false;
+
+    function liberarPdf() {
+
+        if (!urlPdf) return;
+
+        const anterior = urlPdf;
+
+        urlPdf = "";
+
+        // PERMITIR QUE LA PESTAÑA DEL PDF TERMINE DE ABRIR
+
+        setTimeout(function() {
+            URL.revokeObjectURL(anterior);
+        }, 60000);
+    }
+
+    return Swal.fire({
+
+        title: ids.length === 1
+            ? "Imprimir nota de venta"
+            : "Imprimir notas de venta",
+
+        width: "960px",
+
+        html: `
+            <div class="text-start">
+
+                <div class="rounded-3 border p-3 mb-3">
+
+                    <div class="row g-3">
+
+                        <div class="col-md-4">
+
+                            <label for="impNotaCopias"
+                                   class="form-label fw-semibold">
+                                Copias
+                            </label>
+
+                            <select id="impNotaCopias"
+                                    class="form-select"
+                                    disabled>
+
+                                <option value="1">
+                                    1 copia · Cliente
+                                </option>
+
+                                <option value="2">
+                                    2 copias · Cliente y empresa
+                                </option>
+
+                            </select>
+
+                        </div>
+
+                        <div class="col-md-4">
+
+                            <label for="impNotaCliente"
+                                   class="form-label fw-semibold">
+                                Nota del cliente
+                            </label>
+
+                            <select id="impNotaCliente"
+                                    class="form-select"
+                                    disabled>
+
+                                <option value="COLOR">A color</option>
+                                <option value="GRIS">Blanco y negro</option>
+
+                            </select>
+
+                        </div>
+
+                        <div class="col-md-4"
+                             id="impNotaEmpresaBox">
+
+                            <label for="impNotaEmpresa"
+                                   class="form-label fw-semibold">
+                                Nota de la empresa
+                            </label>
+
+                            <select id="impNotaEmpresa"
+                                    class="form-select"
+                                    disabled>
+
+                                <option value="COLOR">A color</option>
+                                <option value="GRIS">Blanco y negro</option>
+
+                            </select>
+
+                        </div>
+
+                    </div>
+
+                    <div class="small text-secondary mt-3">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Los cambios solo se aplican a esta impresión.
+                    </div>
+
+                </div>
+
+                <div class="d-flex align-items-center
+                            justify-content-between gap-2
+                            flex-wrap mb-2">
+
+                    <strong>Vista previa</strong>
+
+                    <button id="btnActualizarVistaNota"
+                            type="button"
+                            class="btn btn-outline-success btn-sm"
+                            disabled>
+
+                        <i class="bi bi-arrow-clockwise me-1"></i>
+                        Actualizar vista previa
+
+                    </button>
+
+                </div>
+
+                <div id="impNotaEstado"
+                     class="small text-secondary text-center py-3"
+                     aria-live="polite">
+
+                    Consultando preferencias de impresión...
+
+                </div>
+
+                <iframe id="impNotaVista"
+                        title="Vista previa de la nota de venta"
+                        class="d-none w-100 border rounded-3"
+                        style="height: 48vh;"
+                        src="about:blank">
+                </iframe>
+
+                <div class="d-flex flex-wrap
+                            justify-content-end gap-2 mt-3">
+
+                    <a id="btnDescargarNota"
+                       class="btn btn-outline-success disabled"
+                       aria-disabled="true"
+                       tabindex="-1">
+
+                        <i class="bi bi-download me-1"></i>
+                        Descargar PDF
+
+                    </a>
+
+                    <a id="btnImprimirNota"
+                       class="btn btn-success disabled"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       aria-disabled="true"
+                       tabindex="-1">
+
+                        <i class="bi bi-printer me-1"></i>
+                        Abrir para imprimir
+
+                    </a>
+
+                </div>
+
+            </div>
+        `,
+
+        showConfirmButton: false,
+        showCancelButton: true,
+        cancelButtonText: "Cerrar",
+        showCloseButton: true,
+        allowOutsideClick: false,
+
+        didOpen: async function() {
+
+            const $modal = $(Swal.getPopup());
+
+            const $copias = $modal.find("#impNotaCopias");
+            const $cliente = $modal.find("#impNotaCliente");
+            const $empresa = $modal.find("#impNotaEmpresa");
+
+            const $estado = $modal.find("#impNotaEstado");
+            const $vista = $modal.find("#impNotaVista");
+
+            const $imprimir = $modal.find("#btnImprimirNota");
+            const $descargar = $modal.find("#btnDescargarNota");
+
+            const $actualizar =
+                $modal.find("#btnActualizarVistaNota");
+
+            function bloquearAcciones() {
+
+                $imprimir.add($descargar)
+                    .removeAttr("href")
+                    .addClass("disabled")
+                    .attr({
+                        "aria-disabled": "true",
+                        "tabindex": "-1"
+                    });
+            }
+
+            async function actualizarVista() {
+
+                if (cerrado) return;
+
+                const peticion = ++solicitud;
+
+                bloquearAcciones();
+
+                $vista
+                    .attr("src", "about:blank")
+                    .addClass("d-none");
+
+                liberarPdf();
+
+                $modal.find("#impNotaEmpresaBox")
+                    .toggleClass(
+                        "d-none",
+                        $copias.val() !== "2"
+                    );
+
+                $estado
+                    .removeClass("text-danger")
+                    .text("Preparando vista previa...");
+
+                $actualizar.prop("disabled", true);
+
+                try {
+
+                    const r = await api({
+
+                        action: "generarPdfNotaVenta",
+                        id: ids[0],
+                        ids: JSON.stringify(ids),
+
+                        previsualizar_venta: "1",
+
+                        copias_nota: $copias.val(),
+
+                        color_nota_cliente: $cliente.val(),
+
+                        color_nota_empresa: $empresa.val()
+
+                    });
+
+                    if (
+                        cerrado ||
+                        peticion !== solicitud
+                    ) return;
+
+                    if (
+                        r?.status !== "ok" ||
+                        !r.results?.pdf
+                    ) {
+
+                        throw new Error(
+                            r?.answer ||
+                            "No fue posible generar la nota."
+                        );
+                    }
+
+                    const bytes = Uint8Array.from(
+                        atob(r.results.pdf),
+                        c => c.charCodeAt(0)
+                    );
+
+                    urlPdf = URL.createObjectURL(
+                        new Blob(
+                            [bytes],
+                            {type: "application/pdf"}
+                        )
+                    );
+
+                    // MISMO PDF PARA VISTA PREVIA Y ACCIONES
+
+                    $vista
+                        .attr("src", urlPdf)
+                        .removeClass("d-none");
+
+                    $imprimir.add($descargar)
+                        .attr("href", urlPdf)
+                        .removeClass("disabled")
+                        .removeAttr("aria-disabled tabindex");
+
+                    $descargar.attr(
+                        "download",
+                        r.results.nombre || "nota-de-venta.pdf"
+                    );
+
+                    $estado.text(
+                        "Documento listo · Revisa la nota antes de imprimir."
+                    );
+
+                } catch (error) {
+
+                    if (
+                        cerrado ||
+                        peticion !== solicitud
+                    ) return;
+
+                    $estado
+                        .addClass("text-danger")
+                        .text(
+                            error.responseJSON?.answer ||
+                            error.message ||
+                            "No se pudo generar la vista previa."
+                        );
+
+                } finally {
+
+                    if (
+                        !cerrado &&
+                        peticion === solicitud
+                    ) {
+
+                        $actualizar.prop("disabled", false);
+                    }
+                }
+            }
+
+            $actualizar.on("click", actualizarVista);
+
+            $copias.add($cliente).add($empresa)
+                .on("change", actualizarVista);
+
+            try {
+
+                const r = await api({
+                    action: "generarPdfNotaVenta",
+                    solo_configuracion: "1"
+                });
+
+                if (cerrado) return;
+
+                if (r?.status !== "ok" || !r.results) {
+
+                    throw new Error(
+                        r?.answer ||
+                        "No se encontró la configuración."
+                    );
+                }
+
+                const config = r.results;
+
+                $copias.val(String(config.copias_nota));
+                $cliente.val(config.color_nota_cliente);
+                $empresa.val(config.color_nota_empresa);
+
+                if (
+                    !$copias.val() ||
+                    !$cliente.val() ||
+                    !$empresa.val()
+                ) {
+                    throw new Error(
+                        "Revisa las preferencias de impresión de la empresa."
+                    );
+                }
+
+                $copias.add($cliente).add($empresa)
+                    .prop("disabled", false);
+
+                await actualizarVista();
+
+            } catch (error) {
+
+                if (cerrado) return;
+
+                $estado.addClass("text-danger").text(
+                    error.responseJSON?.answer ||
+                    error.message ||
+                    "No se pudieron consultar las preferencias."
+                );
+            }
+        },
+
+        didDestroy: function() {
+
+            cerrado = true;
+            solicitud++;
+
+            liberarPdf();
+        }
+    });
 }
 
 state.cajaId = 0;
@@ -7689,6 +8089,7 @@ function renderListadoVentas() {
 }
 
 function consultarListadoVentas(pagina) {
+    $("#btnImprimirNotasSeleccionadas").addClass("d-none");
     const version = state.versionVista, solicitud = ++state.peticionVentas;
     const parametros = Object.assign({action:"getVentas",pagina:pagina},state.filtrosVentas);
 
@@ -7756,26 +8157,56 @@ if (Number(v.inventario_estado) === 1) {
     );
 }
 
+if (esNota && !cancelada) {
+
+    $acciones.append(
+
+        $('<label class="form-check small mt-1 mb-1"></label>')
+
+            .append(
+
+                $('<input type="checkbox" class="form-check-input js-seleccionar-nota">')
+                    .val(v.id),
+
+                $('<span class="form-check-label">Seleccionar nota</span>')
+
+            )
+    );
+}
+
 if (!cancelada) {
     
 const $menu = $('<ul class="dropdown-menu shadow-sm"></ul>');
 
 if (esNota) {
-    $menu.append($('<li></li>').append(
-        $('<button type="button" class="dropdown-item js-pdf-venta"><i class="bi bi-file-earmark-pdf me-2"></i>Obtener nota PDF</button>')
-            .attr("data-id", v.id)
-    ));
+
+    $menu.append(
+
+        $("<li>").append(
+
+            $('<button type="button" class="dropdown-item js-pdf-venta text-success fw-semibold"></button>')
+
+                .attr("data-id", v.id)
+
+                .append(
+                    '<i class="bi bi-printer me-2"></i>',
+                    document.createTextNode("Imprimir nota / PDF")
+                )
+        )
+    );
 }
 
 // IMPRESIÓN DIRECTA
 
-$menu.prepend(
+$menu.append(
     $("<li>").append(
         $('<button type="button" class="dropdown-item js-ticket-directo text-success fw-semibold"></button>')
             .attr("data-id",v.id)
             .append(
                 '<i class="bi bi-printer me-2"></i>',
-                document.createTextNode("Impresión directa")
+                document.createTextNode(
+    esNota ? "Imprimir ticket" : "Impresión directa"
+)
             )
     )
 );

@@ -7,6 +7,7 @@ class notaVenta extends FPDF
     private $anchoNota = 105;
     private $altoNota = 140;
     private $monocromo = false;
+    private $altoMaximoNota = 280;
 
     public function __construct()
     {
@@ -35,20 +36,34 @@ class notaVenta extends FPDF
         return trim($texto, '_');
     }
 
-public function generarArchivo($venta, $firmaRuta = '', bool $enMemoria = false) {
+private function lineasObservacionesNota($venta) {
+
+    $texto = trim((string)($venta['notes'] ?? ''));
+
+    if ($texto === '') {
+        return [];
+    }
+
+    $texto = preg_replace('/\s+/u', ' ', $texto) ?? $texto;
+
+    $this->SetFont('Arial', '', 6.3);
+
+    return $this->lineasArticuloNota($texto, 58);
+}
+
+public function generarArchivo(
+    $venta,
+    $firmaRuta = '',
+    bool $enMemoria = false
+) {
 
     $this->SetAutoPageBreak(false);
     $this->SetMargins(4, 4, 4);
-    $this->AddPage();
-
-    $y = $this->encabezadoNotaFisica($venta);
-    $this->marcaAguaNota();
 
     $items = isset($venta['items']) && is_array($venta['items'])
         ? $venta['items']
         : [];
 
-    // DISTRIBUCIÓN DE LAS COLUMNAS
     $columnas = [
         [4, 10],
         [14, 11],
@@ -57,63 +72,147 @@ public function generarArchivo($venta, $firmaRuta = '', bool $enMemoria = false)
         [79, 22]
     ];
 
-    $limiteTabla = 91;
+    // CALCULAR ESPACIO ADICIONAL DE OBSERVACIONES
+
+    $lineasObservaciones = $this->lineasObservacionesNota($venta);
+
+    $extraObservaciones = max(
+        0,
+        count($lineasObservaciones) - 3
+    ) * 2.8;
+
+    // RESERVAR ESPACIO PARA EL PIE DE LA NOTA
+
+    $limiteMaximoTabla = $this->altoMaximoNota
+        - 49
+        - $extraObservaciones;
+
+    if ($limiteMaximoTabla < 91) {
+        throw new RuntimeException(
+            'Las observaciones exceden el espacio disponible.'
+        );
+    }
+
+    // PREPARAR LOS RENGLONES ANTES DE CREAR LAS HOJAS
+
+    $filas = [];
 
     foreach ($items as $item) {
 
         $this->SetFont('Arial', '', 6.5);
 
-        $descripcion = trim((string)($item['manual_name'] ?? ''));
+        $descripcion = trim(
+            (string)($item['manual_name'] ?? '')
+        );
 
         if (!empty($item['manual_code'])) {
             $descripcion .= ' [' . $item['manual_code'] . ']';
         }
 
-        $unidad = trim((string)($item['unidad'] ?? '-'));
-
-        $cant = (float)($item['quantity'] ?? 0);
-
-        $cantidad = rtrim(
-            rtrim(number_format($cant, 2, '.', ''), '0'),
-            '.'
+        $lineas = $this->lineasArticuloNota(
+            $descripcion,
+            31.5
         );
 
-        $lineas = $this->lineasArticuloNota($descripcion, 31.5);
+        foreach (array_chunk($lineas, 11) as $indice => $bloque) {
 
-        // PERMITIR DESCRIPCIONES EXTENSAS SIN CORTARLAS
-        $bloques = array_chunk($lineas, 11);
+            $filas[] = [
+                'item' => $item,
+                'lineas' => $bloque,
+                'primera' => $indice === 0,
+                'alto' => max(
+                    5.4,
+                    count($bloque) * 3.1 + 1.3
+                )
+            ];
+        }
+    }
 
-        foreach ($bloques as $indice => $bloque) {
+    // DISTRIBUIR LOS ARTÍCULOS SEGÚN SU ALTURA REAL
 
-            $alto = max(5.4, count($bloque) * 3.1 + 1.3);
+    $paginas = [[]];
+    $indicePagina = 0;
+    $y = 53;
 
-            // GENERAR OTRA HOJA SI NO HAY ESPACIO
-            if ($y + $alto > $limiteTabla) {
+    foreach ($filas as $fila) {
 
-                $this->SetTextColor(35, 95, 65);
+        if ($y + $fila['alto'] > $limiteMaximoTabla) {
 
-                $this->escribirNota(
-                    4, 94, 97,
-                    'Continúa en la siguiente hoja...',
-                    7, 'B', 'C'
-                );
+            $indicePagina++;
+            $paginas[$indicePagina] = [];
+            $y = 53;
+        }
 
-                $this->AddPage();
+        $paginas[$indicePagina][] = $fila;
 
-                $y = $this->encabezadoNotaFisica($venta);
+        $y += $fila['alto'];
+    }
 
-                $this->marcaAguaNota();
-            }
+    $totalPaginas = count($paginas);
+
+    // GENERAR LAS HOJAS CON ALTURA VARIABLE
+
+    foreach ($paginas as $indice => $filasPagina) {
+
+        $esUltima = $indice === $totalPaginas - 1;
+
+        $finTabla = 53 + array_sum(
+            array_column($filasPagina, 'alto')
+        );
+
+        $limiteTabla = max(91, $finTabla);
+
+        $desplazamientoPie = $limiteTabla - 91;
+
+        $altoPagina = $esUltima
+            ? $limiteTabla + 49 + $extraObservaciones
+            : max($this->altoNota, $finTabla + 12);
+
+        $this->AddPage(
+            'P',
+            [$this->anchoNota, $altoPagina]
+        );
+
+        $y = $this->encabezadoNotaFisica($venta);
+
+        $this->marcaAguaNota(
+            $desplazamientoPie,
+            $esUltima
+        );
+
+        foreach ($filasPagina as $fila) {
+
+            $item = $fila['item'];
+            $alto = $fila['alto'];
 
             $this->SetDrawColor(126, 169, 140);
 
             foreach ($columnas as $celda) {
-                $this->Rect($celda[0], $y, $celda[1], $alto);
+
+                $this->Rect(
+                    $celda[0],
+                    $y,
+                    $celda[1],
+                    $alto
+                );
             }
 
             $this->SetTextColor(35, 45, 39);
 
-            if ($indice === 0) {
+            if ($fila['primera']) {
+
+                $cantidad = rtrim(
+                    rtrim(
+                        number_format(
+                            (float)($item['quantity'] ?? 0),
+                            2,
+                            '.',
+                            ''
+                        ),
+                        '0'
+                    ),
+                    '.'
+                );
 
                 $this->escribirNota(
                     4, $y + 0.8, 10,
@@ -122,7 +221,8 @@ public function generarArchivo($venta, $firmaRuta = '', bool $enMemoria = false)
 
                 $this->escribirNota(
                     14, $y + 0.8, 11,
-                    $unidad, 6, '', 'C'
+                    $item['unidad'] ?? '-',
+                    6, '', 'C'
                 );
 
                 $this->escribirNota(
@@ -138,7 +238,7 @@ public function generarArchivo($venta, $firmaRuta = '', bool $enMemoria = false)
                 );
             }
 
-            foreach ($bloque as $i => $linea) {
+            foreach ($fila['lineas'] as $i => $linea) {
 
                 $this->escribirNota(
                     26,
@@ -151,54 +251,52 @@ public function generarArchivo($venta, $firmaRuta = '', bool $enMemoria = false)
 
             $y += $alto;
         }
-    }
 
-    // COMPLETAR LOS RENGLONES VACÍOS
-    while ($y + 5.4 <= $limiteTabla) {
+        if (!$esUltima) {
 
-        $this->SetDrawColor(163, 195, 174);
+            $this->SetTextColor(35, 95, 65);
 
-        foreach ($columnas as $celda) {
-
-            $this->Rect(
-                $celda[0],
-                $y,
-                $celda[1],
-                5.4
+            $this->escribirNota(
+                4,
+                $y + 2,
+                97,
+                'Continúa en la página ' .
+                ($indice + 2) . ' de ' . $totalPaginas,
+                7,
+                'B',
+                'C'
             );
+
+            continue;
         }
 
-        $y += 5.4;
+        // COMPLETAR RENGLONES VACÍOS SOLO SI HAY ESPACIO
+
+        while ($y + 5.4 <= $limiteTabla) {
+
+            $this->SetDrawColor(163, 195, 174);
+
+            foreach ($columnas as $celda) {
+
+                $this->Rect(
+                    $celda[0],
+                    $y,
+                    $celda[1],
+                    5.4
+                );
+            }
+
+            $y += 5.4;
+        }
+
+        // TOTALES Y FIRMA ÚNICAMENTE EN LA ÚLTIMA PÁGINA
+
+        $this->pieNotaFisica(
+            $venta,
+            $firmaRuta,
+            $desplazamientoPie
+        );
     }
-
-    /*$this->pieNotaFisica($venta, $firmaRuta);
-
-
-    $carpeta = __DIR__ . '/../pdf_generados/notas_venta/';
-
-    if (!is_dir($carpeta) && !mkdir($carpeta, 0750, true) && !is_dir($carpeta)) {
-        throw new RuntimeException('No fue posible crear el directorio de notas.');
-    }
-
-    if (!is_writable($carpeta)) {
-        throw new RuntimeException('La carpeta de notas no tiene permisos de escritura.');
-    }
-
-    $folio = $this->limpiarNombreArchivo(
-        !empty($venta['note_folio']) ? $venta['note_folio'] : 'venta_' . $venta['id']
-    );
-
-    //$nombre = 'nota_' . $folio . '_' . date('Ymd_His') . '.pdf';
-    $nombre = 'nota_' . $folio . '_' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.pdf';
-    $this->Output('F', $carpeta . $nombre);
-
-    return [
-        'nombre' => $nombre,
-        'ruta_fisica' => $carpeta . $nombre,
-        'ruta_web' => 'pdf_generados/notas_venta/' . $nombre
-    ];*/
-
-    $this->pieNotaFisica($venta, $firmaRuta);
 
     if ($enMemoria) {
         return $this->Output('S');
@@ -328,86 +426,213 @@ public function generarImpresion(
     string $colorEmpresa = 'GRIS',
     bool $enMemoria = false
 ) {
-    // NOTA ORIGINAL
 
-    if ($copias === 1) {
-        $this->monocromo = $colorCliente === 'GRIS';
+    return $this->generarLoteImpresion(
+        [$venta],
+        $copias,
+        $colorCliente,
+        $colorEmpresa,
+        $enMemoria
+    );
+}
 
-        return $this->generarArchivo($venta, '', $enMemoria);
+public function generarLoteImpresion(
+    array $ventas,
+    int $copias = 1,
+    string $colorCliente = 'COLOR',
+    string $colorEmpresa = 'GRIS',
+    bool $enMemoria = false
+) {
+
+    if (!$ventas || !in_array($copias, [1, 2], true)) {
+        throw new InvalidArgumentException(
+            'Configuración de impresión no válida.'
+        );
     }
 
-    // IMPRESIÓN DOBLE EN HOJA CARTA
+    // UNA SOLA NOTA EN FORMATO COMPACTO
+
+    if (count($ventas) === 1 && $copias === 1) {
+
+        $this->monocromo = $colorCliente === 'GRIS';
+
+        return $this->generarArchivo(
+            $ventas[0],
+            '',
+            $enMemoria
+        );
+    }
+
+    // UTILIZAR HOJA CARTA PARA VARIAS NOTAS O COPIAS
 
     $biblioteca = __DIR__ . '/libs/fpdi/src/autoload.php';
 
     if (!is_file($biblioteca)) {
-        throw new RuntimeException('No se encontró la biblioteca FPDI.');
+        throw new RuntimeException(
+            'No se encontró la biblioteca FPDI.'
+        );
     }
 
     require_once $biblioteca;
 
     $pdf = new \setasign\Fpdi\Fpdi('P', 'mm', 'Letter');
+
     $pdf->SetAutoPageBreak(false);
     $pdf->SetDisplayMode('fullpage');
 
-    $documentos = [];
+    $filas = [];
+    $notasIndividuales = [];
 
-    foreach (array_unique([$colorCliente, $colorEmpresa]) as $color) {
-        $origen = new self();
-        $origen->monocromo = $color === 'GRIS';
+    foreach ($ventas as $venta) {
 
-        $contenido = $origen->generarArchivo($venta, '', true);
+        $documentos = [];
 
-        $lector = \setasign\Fpdi\PdfParser\StreamReader::createByString(
-            $contenido
-        );
+        $colores = $copias === 2
+            ? array_unique([$colorCliente, $colorEmpresa])
+            : [$colorCliente];
 
-        $paginas = $pdf->setSourceFile($lector);
+        foreach ($colores as $color) {
 
-        $documentos[$color] = [];
+            $origen = new self();
+            $origen->monocromo = $color === 'GRIS';
 
-        for ($pagina = 1; $pagina <= $paginas; $pagina++) {
-            $documentos[$color][] = $pdf->importPage($pagina);
+            $contenido = $origen->generarArchivo(
+                $venta,
+                '',
+                true
+            );
+
+            $lector = \setasign\Fpdi\PdfParser\StreamReader
+                ::createByString($contenido);
+
+            $cantidadPaginas = $pdf->setSourceFile($lector);
+
+            $documentos[$color] = [];
+
+            for ($i = 1; $i <= $cantidadPaginas; $i++) {
+
+                $plantilla = $pdf->importPage($i);
+
+                $documentos[$color][] = [
+                    'plantilla' => $plantilla,
+                    'medidas' => $pdf->getTemplateSize(
+                        $plantilla
+                    )
+                ];
+            }
+        }
+
+        $totalPaginas = count($documentos[$colorCliente]);
+
+        if (
+            $copias === 2 &&
+            $totalPaginas !== count($documentos[$colorEmpresa])
+        ) {
+            throw new RuntimeException(
+                'Las copias de la nota no coinciden.'
+            );
+        }
+
+        for ($i = 0; $i < $totalPaginas; $i++) {
+
+            $numeracion = $totalPaginas > 1
+                ? ' ' . ($i + 1) . '/' . $totalPaginas
+                : '';
+
+            $cliente = $documentos[$colorCliente][$i];
+
+            $cliente['etiqueta'] =
+                'COPIA CLIENTE' . $numeracion;
+
+            if ($copias === 2) {
+
+                $empresa = $documentos[$colorEmpresa][$i];
+
+                $empresa['etiqueta'] =
+                    'COPIA EMPRESA' . $numeracion;
+
+                $filas[] = [$cliente, $empresa];
+
+            } else {
+
+                $notasIndividuales[] = $cliente;
+            }
         }
     }
 
-    $totalPaginas = count($documentos[$colorCliente]);
-
-    if ($totalPaginas !== count($documentos[$colorEmpresa])) {
-        throw new RuntimeException('Las copias de la nota no coinciden.');
+    if ($copias === 1) {
+        $filas = array_chunk($notasIndividuales, 2);
     }
 
-    // DISTRIBUCIÓN DE LAS COPIAS
+    // DISTRIBUCIÓN AUTOMÁTICA EN LA HOJA
 
+    $margen = 5;
+    $separacion = 3;
     $escala = 0.95;
-    $ancho = $this->anchoNota * $escala;
-    $alto = $this->altoNota * $escala;
 
-    for ($pagina = 0; $pagina < $totalPaginas; $pagina++) {
-        $pdf->AddPage();
+    $pdf->AddPage();
 
-        $mitadAncho = $pdf->GetPageWidth() / 2;
-        $mitadAlto = $pdf->GetPageHeight() / 2;
+    $anchoHoja = $pdf->GetPageWidth();
+    $altoHoja = $pdf->GetPageHeight();
 
-        $xInicial = ($mitadAncho - $ancho) / 2;
-        $y = ($mitadAlto - $alto) / 2;
+    $anchoColumna = ($anchoHoja - 2 * $margen) / 2;
 
-        $copiasNota = [
-            [
-                'color' => $colorCliente,
-                'etiqueta' => 'COPIA CLIENTE'
-            ],
-            [
-                'color' => $colorEmpresa,
-                'etiqueta' => 'COPIA EMPRESA'
-            ]
-        ];
+    $y = $margen;
 
-        foreach ($copiasNota as $i => $copia) {
-            $x = $xInicial + ($i * $mitadAncho);
+    foreach ($filas as $fila) {
+
+        $altoFila = 0;
+
+        foreach ($fila as $nota) {
+
+            $altoFila = max(
+                $altoFila,
+                $nota['medidas']['height'] * $escala
+            );
+        }
+
+        if ($altoFila > $altoHoja - 2 * $margen) {
+            throw new RuntimeException(
+                'La nota excede el área de impresión.'
+            );
+        }
+
+        // NUEVA HOJA SOLO CUANDO REALMENTE NO CABE
+
+        if ($y + $altoFila > $altoHoja - $margen) {
+
+            $pdf->AddPage();
+            $y = $margen;
+
+        } elseif ($y > $margen) {
+
+            // GUÍA HORIZONTAL ENTRE FILAS DE NOTAS
+
+            $pdf->SetDrawColor(170);
+            $pdf->SetLineWidth(0.15);
+
+            $lineaY = $y - ($separacion / 2);
+
+            for (
+                $p = $margen;
+                $p + 2 <= $anchoHoja - $margen;
+                $p += 4
+            ) {
+                $pdf->Line($p, $lineaY, $p + 2, $lineaY);
+            }
+        }
+
+        foreach ($fila as $i => $nota) {
+
+            $ancho = $nota['medidas']['width'] * $escala;
+            $alto = $nota['medidas']['height'] * $escala;
+
+            $x = $margen
+                + ($i * $anchoColumna)
+                + (($anchoColumna - $ancho) / 2);
 
             $pdf->useTemplate(
-                $documentos[$copia['color']][$pagina],
+                $nota['plantilla'],
                 $x,
                 $y,
                 $ancho,
@@ -425,40 +650,48 @@ public function generarImpresion(
             $pdf->Cell(
                 25 * $escala,
                 3,
-                $copia['etiqueta'],
+                $nota['etiqueta'],
                 0,
                 0,
                 'C'
             );
         }
 
-        // GUÍAS DE CORTE
+        // GUÍA VERTICAL PARA RECORTAR LAS COPIAS
 
-        $pdf->SetDrawColor(170);
-        $pdf->SetLineWidth(0.15);
+        if (count($fila) === 2) {
 
-        for ($p = 5; $p + 2 <= $mitadAlto; $p += 4) {
-            $pdf->Line(
-                $mitadAncho, $p,
-                $mitadAncho, $p + 2
-            );
+            $pdf->SetDrawColor(170);
+            $pdf->SetLineWidth(0.15);
+
+            $centro = $anchoHoja / 2;
+
+            for (
+                $p = $y;
+                $p + 2 <= $y + $altoFila;
+                $p += 4
+            ) {
+                $pdf->Line(
+                    $centro,
+                    $p,
+                    $centro,
+                    $p + 2
+                );
+            }
         }
 
-        for ($p = 5; $p + 2 <= $pdf->GetPageWidth() - 5; $p += 4) {
-            $pdf->Line(
-                $p, $mitadAlto,
-                $p + 2, $mitadAlto
-            );
-        }
+        $y += $altoFila + $separacion;
     }
-
-    // VISTA PREVIA SIN GUARDAR ARCHIVOS
 
     if ($enMemoria) {
         return $pdf->Output('S');
     }
 
-    return $this->guardarArchivoNota($venta, $pdf, '_doble');
+    return $this->guardarArchivoNota(
+        $ventas[0],
+        $pdf,
+        '_impresion'
+    );
 }
 
 private function textoNota($texto) {
@@ -796,12 +1029,16 @@ private function encabezadoNotaFisica($venta) {
 }
 
 
-private function marcaAguaNota() {
+private function marcaAguaNota($desplazamiento = 0, $logoInferior = true) {
     // TEXTO TENUE DETRÁS DE LOS RENGLONES
     $this->SetTextColor(231, 241, 234);
     $this->SetFont('Arial', 'B', 21);
     $this->SetXY(25, 70);
     $this->Cell(55, 10, $this->textoNota('San Martín'), 0, 0, 'C');
+
+    if (!$logoInferior) {
+        return;
+    }
 
     // LOGO DESVANECIDO EN LA PARTE INFERIOR IZQUIERDA
     $ruta = __DIR__ . '/../recursos/logo.png';
@@ -842,27 +1079,56 @@ private function marcaAguaNota() {
     $temporal = tempnam(sys_get_temp_dir(), 'wm_nota_');
     if ($temporal) {
         if (@imagejpeg($fondo, $temporal, 85)) {
-            $this->Image($temporal, 8, 96, 20, 20, 'JPG');
+            //$this->Image($temporal, 8, 96, 20, 20, 'JPG');
+            $this->Image(
+    $temporal,
+    8,
+    96 + $desplazamiento,
+    20,
+    20,
+    'JPG'
+);
         }
         @unlink($temporal);
     }
 
     imagedestroy($fondo);
 }
+private function pieNotaFisica(
+    $venta,
+    $firmaRuta = '',
+    $desplazamiento = 0
+) {
 
-private function pieNotaFisica($venta, $firmaRuta = '') {
+    $lineasObservaciones = $this->lineasObservacionesNota($venta);
+
+    $extraObservaciones = max(
+        0,
+        count($lineasObservaciones) - 3
+    ) * 2.8;
+
+    $desplazamientoFinal =
+        $desplazamiento + $extraObservaciones;
 
     $this->SetTextColor(35, 45, 39);
 
     // FORMA DE PAGO
-    $this->escribirNota(
-        4, 93, 60,
-        'Forma de pago: ' . ($venta['payment_method'] ?? ''),
-        7, 'B'
-    );
 
     $this->escribirNota(
-        4, 98, 60,
+        4,
+        93 + $desplazamiento,
+        60,
+        'Forma de pago: ' . ($venta['payment_method'] ?? ''),
+        7,
+        'B'
+    );
+
+    // REFERENCIA DE PAGO
+
+    $this->escribirNota(
+        4,
+        98 + $desplazamiento,
+        60,
         'Referencia: ' . (
             !empty($venta['bank_reference'])
                 ? $venta['bank_reference']
@@ -871,36 +1137,24 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
         6.5
     );
 
-    if (!empty($venta['notes'])) {
+    // OBSERVACIONES
+
+    if (!empty($lineasObservaciones)) {
 
         $this->escribirNota(
-            4, 103, 60,
+            4,
+            103 + $desplazamiento,
+            60,
             'Observaciones:',
-            6.5, 'B'
+            6.5,
+            'B'
         );
 
-        $this->SetFont('Arial', '', 6.3);
-
-        $lineas = $this->lineasArticuloNota(
-            $venta['notes'],
-            58
-        );
-
-        $maxLineas = 3;
-
-        if (count($lineas) > $maxLineas) {
-
-            $lineas = array_slice($lineas, 0, $maxLineas);
-
-            $lineas[$maxLineas - 1] =
-                rtrim($lineas[$maxLineas - 1]) . '...';
-        }
-
-        foreach ($lineas as $i => $linea) {
+        foreach ($lineasObservaciones as $i => $linea) {
 
             $this->escribirNota(
                 4,
-                106 + ($i * 2.8),
+                106 + $desplazamiento + ($i * 2.8),
                 60,
                 $linea,
                 6.3
@@ -909,17 +1163,30 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
     }
 
     // ESPACIO PARA FIRMA
+
     $this->SetDrawColor(72, 150, 116);
 
-    $this->Line(11, 116, 57, 116);
+    $yFirma = 116 + $desplazamientoFinal;
+
+    $this->Line(
+        11,
+        $yFirma,
+        57,
+        $yFirma
+    );
 
     $this->escribirNota(
-        11, 116, 46,
+        11,
+        $yFirma,
+        46,
         'Recibí / Firma',
-        6.3, '', 'C'
+        6.3,
+        '',
+        'C'
     );
 
     // SELLO DIGITAL DE PAGADO
+
     if (!empty($venta["pagada"])) {
 
         $this->SetDrawColor(177, 38, 49);
@@ -927,20 +1194,38 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
         $this->SetFillColor(255, 247, 247);
         $this->SetLineWidth(0.25);
 
-        // Sello compacto centrado debajo de la firma
-        $this->Rect(22, 120, 24, 5, 'DF');
+        $ySello = 120 + $desplazamientoFinal;
+
+        $this->Rect(
+            22,
+            $ySello,
+            24,
+            5,
+            'DF'
+        );
 
         $this->SetFont('Arial', 'B', 9);
-        $this->SetXY(22, 120);
-        $this->Cell(24, 5, 'PAGADO', 0, 0, 'C');
 
-        // Restaurar colores
+        $this->SetXY(22, $ySello);
+
+        $this->Cell(
+            24,
+            5,
+            'PAGADO',
+            0,
+            0,
+            'C'
+        );
+
+        // RESTAURAR COLORES
+
         $this->SetDrawColor(72, 150, 116);
         $this->SetTextColor(35, 45, 39);
         $this->SetLineWidth(0.2);
     }
 
     // TOTALES
+
     $filas = [
         [
             'SUBTOTAL',
@@ -969,7 +1254,7 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
 
     foreach ($filas as $i => $fila) {
 
-        $y = 93 + ($i * 4.8);
+        $y = 93 + $desplazamiento + ($i * 4.8);
 
         $ultimo = $i === 4;
 
@@ -996,19 +1281,27 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
         );
 
         $this->escribirNota(
-            66.5, $y + 0.5, 15,
+            66.5,
+            $y + 0.5,
+            15,
             $fila[0],
-            6.4, 'B'
+            6.4,
+            'B'
         );
 
         $this->escribirNota(
-            81.5, $y + 0.5, 19,
+            81.5,
+            $y + 0.5,
+            19,
             $fila[1],
-            7, 'B', 'R'
+            7,
+            'B',
+            'R'
         );
     }
 
     // LEYENDA DE CRÉDITO
+
     $forma = strtoupper(
         trim((string)($venta['payment_method'] ?? ''))
     );
@@ -1025,7 +1318,10 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
         $this->SetTextColor(45, 76, 55);
         $this->SetFont('Arial', 'B', 5.3);
 
-        $this->SetXY(4, 120);
+        $this->SetXY(
+            4,
+            120 + $desplazamientoFinal
+        );
 
         $this->MultiCell(
             97,
@@ -1037,27 +1333,39 @@ private function pieNotaFisica($venta, $firmaRuta = '') {
     }
 
     // AVISOS INFERIORES
+
     $this->SetTextColor(37, 95, 67);
 
     $this->escribirNota(
-        4, 128, 97,
+        4,
+        128 + $desplazamientoFinal,
+        97,
         'CONSERVE SU NOTA PARA PODER RECOGER SU PEDIDO.',
-        6.1, 'B', 'C'
+        6.1,
+        'B',
+        'C'
     );
 
     $this->escribirNota(
-        4, 131, 97,
+        4,
+        131 + $desplazamientoFinal,
+        97,
         'No se entregará el pedido sin presentar esta nota en mostrador.',
-        5.4, '', 'C'
+        5.4,
+        '',
+        'C'
     );
 
     $this->escribirNota(
-        4, 134, 97,
+        4,
+        134 + $desplazamientoFinal,
+        97,
         'Documento de venta. I.V.A. no desglosado.',
-        5.2, '', 'C'
+        5.2,
+        '',
+        'C'
     );
 }
-
 }
 
 

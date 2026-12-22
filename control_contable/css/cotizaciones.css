@@ -1,0 +1,444 @@
+/* =====================================================
+   COTIZACIONES COMERCIALES - SM CORP
+   ===================================================== */
+
+#moduloCotizaciones {
+    --cot-verde: #0c684b;
+    --cot-borde: var(--bs-border-color, #dce5df);
+    --cot-fondo: var(--bs-body-bg, #ffffff);
+    --cot-suave: var(--bs-tertiary-bg, #f4f7f5);
+}
+
+/* ELEMENTOS GENERALES */
+
+#moduloCotizaciones .form-label {
+    font-size: .875rem;
+    font-weight: 600;
+}
+
+#moduloCotizaciones .cot-etiqueta {
+    display: block;
+    width: 100%;
+    margin-bottom: 0;
+}
+
+#moduloCotizaciones .cot-etiqueta > .form-control,
+#moduloCotizaciones .cot-etiqueta > .form-select {
+    margin-top: .4rem;
+    font-weight: 400;
+}
+
+#moduloCotizaciones .cot-cabecera {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+
+#moduloCotizaciones .cot-filtros summary,
+#moduloCotizaciones .cot-articulo summary {
+    color: var(--bs-success-text-emphasis, var(--cot-verde));
+    font-size: .85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* LISTADO DE COTIZACIONES */
+
+#moduloCotizaciones .cot-tabla {
+    width: 100%;
+    table-layout: fixed;
+}
+
+#moduloCotizaciones .cot-tabla thead th {
+    background: var(--cot-suave);
+    color: var(--bs-secondary-color);
+    padding: .9rem .8rem;
+    border-bottom: 1px solid var(--cot-borde);
+    font-size: .75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .035em;
+}
+
+#moduloCotizaciones .cot-tabla th:first-child {
+    width: 25%;
+}
+
+#moduloCotizaciones .cot-tabla th:nth-child(2) {
+    width: 21%;
+}
+
+#moduloCotizaciones .cot-tabla th:last-child {
+    width: 13%;
+}
+
+#moduloCotizaciones .cot-tabla td {
+    vertical-align: middle;
+    padding: 1rem .8rem;
+    border-color: var(--cot-borde);
+    overflow-wrap: anywhere;
+}
+
+#moduloCotizaciones .cot-estado {
+    padding: .45rem .75rem;
+    font-size: .75rem;
+    font-weight: 600;
+    border-radius: 50rem;
+    white-space: normal;
+}
+
+#moduloCotizaciones .dropdown-menu {
+    min-width: 210px;
+    padding: .4rem;
+    border: 1px solid var(--cot-borde);
+    border-radius: .8rem;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, .08);
+}
+
+#moduloCotizaciones .dropdown-item {
+    border-radius: .4rem;
+    padding: .65rem .7rem;
+    font-size: .875rem;
+}
+
+/* ESTADOS VACÍOS */
+
+#moduloCotizaciones .cot-vacio {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: .5rem;
+    padding: 2.5rem 1rem;
+    text-align: center;
+    background: var(--cot-suave);
+    color: var(--bs-secondary-color);
+    border: 1px dashed var(--cot-borde);
+    border-radius: .85rem;
+}
+
+#moduloCotizaciones .cot-vacio i {
+    color: var(--bs-success-text-emphasis, var(--cot-verde));
+    font-size: 2rem;
+    margin-bottom: .25rem;
+}
+
+#moduloCotizaciones .cot-vacio strong {
+    color: var(--bs-body-color);
+    font-size: .95rem;
+}
+
+/* BUSCADOR DE PRODUCTOS */
+
+#moduloCotizaciones .cot-sugerencias:empty {
+    display: none;
+}
+
+#moduloCotizaciones .cot-sugerencias {
+    max-height: 320px;
+    overflow-y: auto;
+    background: var(--cot-fondo);
+    border: 1px solid var(--cot-borde);
+    border-radius: .75rem;
+}
+
+#moduloCotizaciones .cot-sugerencia {
+    display: flex;
+    align-items: center;
+    gap: .85rem;
+    width: 100%;
+    padding: .85rem 1rem;
+    background: transparent;
+    color: var(--bs-body-color);
+    border: 0;
+    border-bottom: 1px solid var(--cot-borde);
+    transition: background-color .15s ease;
+}
+
+#moduloCotizaciones .cot-sugerencia:last-child {
+    border-bottom: 0;
+}
+
+#moduloCotizaciones .cot-sugerencia:hover,
+#moduloCotizaciones .cot-sugerencia:focus-visible {
+    background: var(--cot-suave);
+}
+
+#moduloCotizaciones .cot-sugerencia strong {
+    font-size: .875rem;
+    line-height: 1.45;
+}
+
+#moduloCotizaciones .cot-sugerencia small {
+    font-size: .78rem;
+}
+
+#moduloCotizaciones .cot-icono-producto {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 44px;
+    height: 44px;
+    color: var(--bs-success-text-emphasis, var(--cot-verde));
+    background: var(--cot-suave);
+    border: 1px solid var(--cot-borde);
+    border-radius: .65rem;
+    font-size: 1.2rem;
+}
+
+/* ARTÍCULOS DE LA COTIZACIÓN */
+
+#moduloCotizaciones .cot-articulo {
+    padding: 1rem;
+    margin-bottom: .85rem;
+    border: 1px solid var(--cot-borde);
+    border-radius: .9rem;
+    background: var(--cot-fondo);
+}
+
+#moduloCotizaciones .cot-articulo:last-child {
+    margin-bottom: 0;
+}
+
+#moduloCotizaciones .cot-nombre {
+    display: block;
+    font-size: .95rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+
+#moduloCotizaciones .cot-articulo .form-label {
+    font-size: .8rem;
+}
+
+#moduloCotizaciones .cot-articulo input[readonly] {
+    background: var(--cot-suave);
+}
+
+#moduloCotizaciones .cot-articulo-total {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: .8rem;
+    margin-top: .85rem;
+    border-top: 1px solid var(--cot-borde);
+}
+
+#moduloCotizaciones .cot-articulo-total span {
+    color: var(--bs-secondary-color);
+    font-size: .85rem;
+}
+
+#moduloCotizaciones .cot-articulo-total strong {
+    color: var(--bs-success-text-emphasis, var(--cot-verde));
+    font-size: 1.15rem;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+
+#moduloCotizaciones .cot-error:empty {
+    display: none;
+}
+
+#moduloCotizaciones .cot-fiscal {
+    border-top: 1px solid var(--cot-borde);
+    margin-top: .85rem;
+}
+
+/* RESUMEN COMERCIAL */
+
+#moduloCotizaciones .cot-resumen {
+    position: sticky;
+    top: 100px;
+}
+
+#moduloCotizaciones .cot-resumen .venta-total-principal strong {
+    font-variant-numeric: tabular-nums;
+}
+
+#moduloCotizaciones .cot-aviso {
+    display: flex;
+    align-items: flex-start;
+    gap: .6rem;
+    background: var(--cot-suave);
+    color: var(--bs-secondary-color);
+    padding: .85rem;
+    border-radius: .65rem;
+    line-height: 1.5;
+}
+
+#moduloCotizaciones .cot-aviso i {
+    color: var(--bs-success-text-emphasis, var(--cot-verde));
+}
+
+/* SELECT2 PARA CLIENTES */
+
+#moduloCotizaciones .select2-container {
+    margin-top: .4rem;
+}
+
+#moduloCotizaciones .select2-container .select2-selection--single {
+    min-height: 40px;
+    height: auto;
+    background-color: var(--cot-fondo);
+    border: 1px solid var(--cot-borde);
+    border-radius: .5rem;
+}
+
+#moduloCotizaciones .select2-container .select2-selection__rendered {
+    padding: .35rem .75rem;
+    color: var(--bs-body-color);
+    font-weight: 400;
+}
+
+#moduloCotizaciones .select2-selection__arrow {
+    height: 38px;
+}
+
+#moduloCotizaciones .select2-dropdown {
+    color: var(--bs-body-color);
+    background: var(--cot-fondo);
+    border-color: var(--cot-borde);
+}
+
+#moduloCotizaciones .select2-search__field {
+    color: var(--bs-body-color);
+    background: var(--cot-fondo);
+    border-color: var(--cot-borde);
+    border-radius: .4rem;
+}
+
+#moduloCotizaciones .select2-results__option--highlighted[aria-selected] {
+    color: #ffffff;
+    background-color: var(--cot-verde);
+}
+
+/* VENTANA DE DETALLE */
+
+.cot-detalle {
+    font-size: .9rem;
+}
+
+.cot-detalle-fechas {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .75rem;
+}
+
+.cot-detalle-fechas > div {
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+    padding: .85rem;
+    background: var(--bs-tertiary-bg, #f4f7f5);
+    border: 1px solid var(--bs-border-color);
+    border-radius: .65rem;
+}
+
+.cot-detalle-fechas small {
+    color: var(--bs-secondary-color);
+}
+
+.cot-detalle-totales {
+    max-width: 380px;
+    margin: 1.25rem 0 1.25rem auto;
+}
+
+.cot-detalle-totales > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: .45rem 0;
+}
+
+.cot-detalle-totales .cot-detalle-total {
+    padding-top: .85rem;
+    margin-top: .5rem;
+    border-top: 1px solid var(--bs-border-color);
+    color: var(--bs-success-text-emphasis, #0c684b);
+    font-weight: 700;
+    font-size: 1.2rem;
+}
+
+.cot-texto {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* DISPOSITIVOS MÓVILES */
+
+@media (max-width: 1199px) {
+    #moduloCotizaciones .cot-resumen {
+        position: static;
+    }
+}
+
+@media (max-width: 767px) {
+    #moduloCotizaciones .cot-cabecera {
+        flex-wrap: wrap;
+    }
+
+    #moduloCotizaciones .cot-tabla,
+    #moduloCotizaciones .cot-tabla tbody {
+        display: block;
+    }
+
+    #moduloCotizaciones .cot-tabla thead {
+        display: none;
+    }
+
+    #moduloCotizaciones .cot-tabla tr[data-id] {
+        display: block;
+        padding: .85rem;
+        margin-bottom: .75rem;
+        border: 1px solid var(--cot-borde);
+        border-radius: .8rem;
+    }
+
+    #moduloCotizaciones .cot-tabla tr[data-id] td {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: .5rem;
+        padding: .45rem .2rem;
+        border: 0;
+    }
+
+    #moduloCotizaciones .cot-tabla tr[data-id] td:first-child {
+        display: block;
+        padding-bottom: .75rem;
+        border-bottom: 1px solid var(--cot-borde);
+    }
+
+    #moduloCotizaciones .cot-tabla tr[data-id] td:nth-child(3)::before {
+        content: "Vigencia";
+    }
+
+    #moduloCotizaciones .cot-tabla tr[data-id] td:nth-child(5)::before {
+        content: "Total";
+    }
+
+    #moduloCotizaciones .cot-tabla tr[data-id] td:last-child {
+        justify-content: flex-end;
+    }
+
+    #moduloCotizaciones .cot-articulo {
+        padding: .8rem;
+    }
+
+    #moduloCotizaciones .cot-sugerencias {
+        max-height: 250px;
+    }
+
+    .cot-detalle-fechas {
+        grid-template-columns: 1fr;
+    }
+
+    .cot-detalle-totales {
+        max-width: 100%;
+    }
+}

@@ -923,6 +923,7 @@ $json["results"] = [
 
             $json["results"]["fecha_vencimiento"] = date("Y-m-d", strtotime("+15 days"));
             $json["results"]["moneda"] = "MXN";
+            $json["results"]["unidades"] = $this->unidadesProducto();
         }
 
         $json["status"] = "ok";
@@ -3940,6 +3941,30 @@ $stmtItems = $this->conn->prepare(
     return $venta;
 }
 
+private function preferenciasImpresionNota(): array {
+
+    $configuracion = $this->filaCosteo(
+        "SELECT copias_nota,
+                color_nota_cliente,
+                color_nota_empresa
+         FROM corporativos
+         WHERE corp_id = ?
+           AND id = 1
+           AND activo = 1
+           AND eliminado = 0
+         LIMIT 1",
+        [$this->corpClientes()]
+    );
+
+    if (!$configuracion) {
+        throw new InvalidArgumentException(
+            "No se encontró la configuración de impresión."
+        );
+    }
+
+    return $configuracion;
+}
+
 public function generarPdfNotaVenta($idVenta, array $opciones = []) {
     if (!$this->conn) {
         return [
@@ -3951,6 +3976,19 @@ public function generarPdfNotaVenta($idVenta, array $opciones = []) {
 
     try {
         $vistaPrevia = ($opciones["vista_previa"] ?? "") === "1";
+
+        $previsualizarVenta =
+    ($opciones["previsualizar_venta"] ?? "") === "1";
+
+if (($opciones["solo_configuracion"] ?? "") === "1") {
+
+    return [
+        "status" => "ok",
+        "answer" => "Preferencias consultadas.",
+        "results" => $this->preferenciasImpresionNota(),
+        "code" => 200
+    ];
+}
 
         // CONFIGURACIÓN DE IMPRESIÓN
 
@@ -3990,37 +4028,89 @@ public function generarPdfNotaVenta($idVenta, array $opciones = []) {
             ];
 
         } else {
-            if ($idVenta <= 0) {
-                throw new InvalidArgumentException("ID de venta inválido.");
-            }
 
-            $venta = $this->getDatosNotaVentaPdf($idVenta);
+    $ids = [$idVenta];
 
-            if (!$venta) {
-                return [
-                    "status" => "warning",
-                    "answer" => "No se encontró la nota de venta.",
-                    "code" => 404
-                ];
-            }
+    if (isset($opciones["ids"])) {
 
-            // UTILIZAR EXCLUSIVAMENTE LAS PREFERENCIAS GUARDADAS
-
-            $configuracion = $this->filaCosteo(
-                "SELECT copias_nota, color_nota_cliente, color_nota_empresa
-                 FROM corporativos
-                 WHERE corp_id=? AND id=1
-                   AND activo=1 AND eliminado=0
-                 LIMIT 1",
-                [$this->corpClientes()]
+        if (
+            !is_string($opciones["ids"]) ||
+            strlen($opciones["ids"]) > 200
+        ) {
+            throw new InvalidArgumentException(
+                "La selección de notas no es válida."
             );
-
-            if (!$configuracion) {
-                throw new InvalidArgumentException(
-                    "No se encontró la configuración de impresión de la empresa."
-                );
-            }
         }
+
+        $ids = json_decode($opciones["ids"], true);
+    }
+
+    if (
+        !is_array($ids) ||
+        !$ids ||
+        count($ids) > 4
+    ) {
+        throw new InvalidArgumentException(
+            "Selecciona entre una y cuatro notas."
+        );
+    }
+
+    foreach ($ids as $id) {
+
+        if (!is_int($id) || $id <= 0) {
+            throw new InvalidArgumentException(
+                "ID de venta inválido."
+            );
+        }
+    }
+
+    if (count(array_unique($ids)) !== count($ids)) {
+        throw new InvalidArgumentException(
+            "La selección contiene notas duplicadas."
+        );
+    }
+
+    $ventas = [];
+
+    foreach ($ids as $id) {
+
+        $datosVenta = $this->getDatosNotaVentaPdf($id);
+
+        if (!$datosVenta) {
+
+            return [
+                "status" => "warning",
+                "answer" => "Una de las notas seleccionadas ya no está disponible.",
+                "code" => 404
+            ];
+        }
+
+        $ventas[] = $datosVenta;
+    }
+
+    $venta = $ventas[0];
+
+    // PREFERENCIAS PREDETERMINADAS DE LA EMPRESA
+
+    $configuracion = $this->preferenciasImpresionNota();
+
+    // PREFERENCIAS EXCLUSIVAS DE ESTA IMPRESIÓN
+
+    foreach ([
+        "copias_nota",
+        "color_nota_cliente",
+        "color_nota_empresa"
+    ] as $campo) {
+
+        if (array_key_exists($campo, $opciones)) {
+            $configuracion[$campo] = $opciones[$campo];
+        }
+    }
+}
+
+if ($vistaPrevia) {
+    $ventas = [$venta];
+}
 
         $copias = $configuracion["copias_nota"] ?? null;
         $colorCliente = $configuracion["color_nota_cliente"] ?? null;
@@ -4039,24 +4129,30 @@ public function generarPdfNotaVenta($idVenta, array $opciones = []) {
 
         $pdf = new notaVenta();
 
-        $archivo = $pdf->generarImpresion(
-            $venta,
-            (int)$copias,
-            $colorCliente,
-            $colorEmpresa,
-            $vistaPrevia
-        );
+        $enMemoria = $vistaPrevia || $previsualizarVenta;
 
-        if ($vistaPrevia) {
-            return [
-                "status" => "ok",
-                "answer" => "Vista previa generada.",
-                "results" => [
-                    "pdf" => base64_encode($archivo)
-                ],
-                "code" => 200
-            ];
-        }
+$archivo = $pdf->generarLoteImpresion(
+    $ventas,
+    (int)$copias,
+    $colorCliente,
+    $colorEmpresa,
+    $enMemoria
+);
+
+        if ($enMemoria) {
+
+    return [
+        "status" => "ok",
+        "answer" => "Vista previa generada.",
+        "results" => [
+            "pdf" => base64_encode($archivo),
+            "nombre" => count($ventas) > 1
+                ? "notas-de-venta.pdf"
+                : "nota-" . (int)$venta["id"] . ".pdf"
+        ],
+        "code" => 200
+    ];
+}
 
         return [
             "status" => "ok",
