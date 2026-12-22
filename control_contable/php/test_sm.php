@@ -16,4 +16,4 @@ if ($datos !== null) {
     $corp_id = $datos['corp_id'];
 }
 
-echo $datos;
+echo json_encode($datos, JSON_UNESCAPED_UNICODE);
