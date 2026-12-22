@@ -108,6 +108,10 @@ function renderListadoCotizaciones() {
 
     vista.formulario = null;
 
+    $("#tituloPantalla").text("Cotizaciones");
+    $("#descripcionPantalla").text("Crea y administra tus cotizaciones comerciales.");
+    $("#iconoPantalla").attr("class", "bi bi-file-earmark-text");
+
     $("#cotPantalla").html(
         '<section class="nota-bloque cot-panel mb-3">' +
             '<div class="d-flex justify-content-between align-items-center flex-wrap gap-3 mb-4">' +
@@ -410,109 +414,263 @@ function abrirFormularioCotizacion(id) {
         formulario.estado = datos.estado || "BORRADOR";
         formulario.contexto = catalogos;
 
-        $("#cotPantalla").html(
-            '<form id="formCotizacion">' +
-                '<button type="button" id="cotVolver" class="btn btn-outline-secondary mb-3">' +
-                    '<i class="bi bi-arrow-left me-2"></i>Volver al listado' +
-                '</button>' +
+                $("#tituloPantalla").text(formulario.id ? "Editar cotización" : "Nueva cotización");
+        $("#descripcionPantalla").text("Agrega artículos y prepara una propuesta comercial.");
+        $("#iconoPantalla").attr("class", "bi bi-file-earmark-plus");
 
-                '<fieldset id="cotCampos">' +
-                    '<section class="nota-bloque cot-panel mb-3">' +
-                        '<div class="nota-seccion-titulo">' +
-                            '<i class="bi bi-person-vcard"></i>' +
-                            '<div><h2>' + (formulario.id ? "Editar cotización" : "Nueva cotización") + '</h2>' +
-                            '<small>Información comercial y condiciones de entrega.</small></div>' +
-                        '</div>' +
+        $("#cotPantalla").html(`
+            <form id="formCotizacion">
 
-                        '<div id="cotCabecera" class="row g-3">' +
-                            campoCotizacion("cliente_id", "Cliente o prospecto", "select", "col-lg-6") +
-                            campoCotizacion("vendedor_id", "Vendedor", "select", "col-lg-3") +
-                            campoCotizacion("fecha_vencimiento", "Válida hasta *", "date", "col-lg-3", "required") +
-                            campoCotizacion("titulo", "Proyecto o descripción", "text", "col-md-8", 'maxlength="200"') +
-                            campoCotizacion("referencia", "Referencia", "text", "col-md-4", 'maxlength="100"') +
-                            campoCotizacion("tipo_precio_manual", "Lista de precios", "select", "col-md-4") +
-                            campoCotizacion("almacen_id", "Almacén", "select", "col-md-4") +
-                            campoCotizacion("destino_id", "Lugar de entrega", "select", "col-md-4") +
-                            campoCotizacion("domicilio_entrega", "Domicilio de entrega", "text", "col-md-8", 'maxlength="3000"') +
-                            campoCotizacion("fecha_entrega_estimada", "Entrega estimada", "date", "col-md-4") +
-                            campoCotizacion("condicion_pago", "Condición de pago", "select", "col-md-4") +
-                            campoCotizacion("forma_pago", "Forma de pago propuesta", "text", "col-md-4", 'maxlength="25"') +
-                            campoCotizacion("dias_credito", "Días de crédito", "number", "col-md-4", 'min="0" max="32767" step="1"') +
-                            campoCotizacion("comision_id", "Comisión o recargo", "select", "col-md-4") +
-                        '</div>' +
+                <section class="nota-bloque mb-3">
+                    <button type="button" id="cotVolver" class="btn btn-link text-secondary text-decoration-none fw-semibold p-0">
+                        <i class="bi bi-arrow-left me-2"></i>Volver al listado
+                    </button>
+                </section>
 
-                        '<div class="small text-secondary mt-3">' +
-                            'Lista aplicada: <strong id="cotListaAplicada">Automática</strong>' +
-                        '</div>' +
-                    '</section>' +
+                <fieldset id="cotCampos">
+                    <div class="row g-3">
 
-                    '<section class="nota-bloque cot-panel mb-3">' +
-                        '<div class="nota-seccion-titulo">' +
-                            '<i class="bi bi-box-seam"></i>' +
-                            '<div><h2>Productos y servicios</h2>' +
-                            '<small>Agrega los artículos que deseas cotizar.</small></div>' +
-                        '</div>' +
+                        <div class="col-xl-8">
 
-                        '<div class="row g-2 mb-4">' +
-                            '<div class="col-lg">' +
-                                '<div class="input-group">' +
-                                    '<span class="input-group-text"><i class="bi bi-search"></i></span>' +
-                                    '<input id="cotBuscarProducto" class="form-control" autocomplete="off" maxlength="100" placeholder="Buscar por nombre, código o código de barras...">' +
-                                '</div>' +
-                            '</div>' +
-                            '<div class="col-lg-auto">' +
-                                '<button id="cotCodigoBarras" type="button" class="btn btn-outline-success w-100">' +
-                                    '<i class="bi bi-upc-scan me-2"></i>Código de barras' +
-                                '</button>' +
-                            '</div>' +
-                            '<div class="col-lg-auto">' +
-                                '<button id="cotAgregarManual" type="button" class="btn btn-outline-secondary w-100">' +
-                                    '<i class="bi bi-plus-lg me-2"></i>Concepto manual' +
-                                '</button>' +
-                            '</div>' +
-                        '</div>' +
+                            <!-- ARTÍCULOS DE LA COTIZACIÓN -->
 
-                        '<div id="cotSinArticulos" class="text-center text-secondary py-4">Agrega el primer artículo de la cotización.</div>' +
-                        '<div id="cotArticulos"></div>' +
-                        '<div id="cotEstadoPrecios" class="small text-secondary mt-3" aria-live="polite"></div>' +
-                    '</section>' +
+                            <section class="nota-bloque mb-3">
+                                <div class="nota-seccion-titulo">
+                                    <i class="bi bi-basket"></i>
+                                    <div>
+                                        <h2>Artículos de la cotización</h2>
+                                        <small>Busca, escanea o captura conceptos manualmente.</small>
+                                    </div>
+                                </div>
 
-                    '<section class="nota-bloque cot-panel mb-3">' +
-                        '<div class="nota-seccion-titulo">' +
-                            '<i class="bi bi-file-text"></i>' +
-                            '<div><h2>Información adicional</h2></div>' +
-                        '</div>' +
-                        '<div id="cotInformacion" class="row g-3">' +
-                            campoCotizacion("terminos_condiciones", "Términos y condiciones", "textarea", "col-12", 'maxlength="12000"') +
-                            campoCotizacion("observaciones", "Observaciones para el cliente", "textarea", "col-md-6", 'maxlength="6000"') +
-                            campoCotizacion("notas_internas", "Notas internas", "textarea", "col-md-6", 'maxlength="6000"') +
-                        '</div>' +
-                    '</section>' +
+                                <div class="venta-acciones-articulos mb-3">
+                                    <button type="button" id="cotCodigoBarras" class="btn btn-outline-success">
+                                        <i class="bi bi-upc-scan me-1"></i>
+                                        Escanear productos
+                                    </button>
 
-                    '<section class="nota-bloque cot-panel">' +
-                        '<div class="row g-3 align-items-center">' +
-                            '<div class="col-lg-6">' +
-                                '<small class="text-secondary">Importe preliminar, sujeto al cálculo fiscal y recargos</small>' +
-                                '<h2 id="cotTotal" class="text-success fw-bold mb-1">$0.00</h2>' +
-                                '<small class="text-secondary">La cotización no registra una venta ni descuenta inventario.</small>' +
-                            '</div>' +
-                            '<div class="col-lg-6 d-flex justify-content-lg-end flex-wrap gap-2">' +
-                                '<button type="button" id="cotGuardarBorrador" class="btn btn-outline-success">Guardar borrador</button>' +
-                                '<button type="button" id="cotGuardar" class="btn btn-success">' +
-                                    '<i class="bi bi-check-circle me-2"></i>' +
-                                    (formulario.estado === "PENDIENTE" ? "Guardar cambios" : "Emitir cotización") +
-                                '</button>' +
-                            '</div>' +
-                        '</div>' +
-                    '</section>' +
-                '</fieldset>' +
+                                    <button type="button" id="cotAgregarManual" class="btn btn-success">
+                                        <i class="bi bi-plus-lg me-1"></i>
+                                        Concepto manual
+                                    </button>
+                                </div>
 
-                '<div id="cotReintento" class="alert alert-warning mt-3 d-none">' +
-                    '<p class="mb-2">No se pudo confirmar el resultado del guardado. Reintenta la misma solicitud para evitar duplicados.</p>' +
-                    '<button type="button" id="cotReintentar" class="btn btn-success">Reintentar guardado</button>' +
-                '</div>' +
-            '</form>'
-        );
+                                <div class="input-group mb-3">
+                                    <span class="input-group-text">
+                                        <i class="bi bi-search"></i>
+                                    </span>
+                                    <input id="cotBuscarProducto"
+                                           class="form-control"
+                                           autocomplete="off"
+                                           maxlength="100"
+                                           placeholder="Buscar por nombre, código o código de barras...">
+                                </div>
+
+                                <div class="table-responsive">
+                                    <table class="table nota-tabla cot-tabla-articulos align-middle mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Código</th>
+                                                <th>Descripción del producto</th>
+                                                <th>Cantidad</th>
+                                                <th>Unidad</th>
+                                                <th>Precio unitario</th>
+                                                <th>Descuento</th>
+                                                <th>Importe</th>
+                                                <th></th>
+                                            </tr>
+                                        </thead>
+
+                                        <tbody id="cotArticulos"></tbody>
+
+                                        <tbody>
+                                            <tr id="cotSinArticulos">
+                                                <td colspan="8" class="text-center text-secondary py-4">
+                                                    <i class="bi bi-basket d-block fs-3 mb-2"></i>
+                                                    Agrega un artículo a la cotización.
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div id="cotEstadoPrecios" class="small text-secondary mt-3" aria-live="polite"></div>
+
+                                <p class="text-secondary small mt-3 mb-0">
+                                    <i class="bi bi-info-circle me-1"></i>
+                                    Cotizar productos no modifica sus existencias.
+                                </p>
+                            </section>
+
+                            <!-- DATOS DE LA COTIZACIÓN -->
+
+                            <section class="nota-bloque mb-3">
+                                <div class="nota-seccion-titulo">
+                                    <i class="bi bi-person-vcard"></i>
+                                    <div>
+                                        <h2>Datos de la cotización</h2>
+                                        <small>Cliente, vendedor y vigencia de la propuesta.</small>
+                                    </div>
+                                </div>
+
+                                <div id="cotCabecera">
+                                    <div class="row g-3">
+                                        ${campoCotizacion("cliente_id", "Cliente o prospecto", "select", "col-md-6")}
+                                        ${campoCotizacion("vendedor_id", "Vendedor", "select", "col-md-6")}
+                                        ${campoCotizacion("fecha_vencimiento", "Válida hasta *", "date", "col-md-6", "required")}
+                                        ${campoCotizacion("condicion_pago", "Condición de pago", "select", "col-md-6")}
+                                        ${campoCotizacion("titulo", "Proyecto o descripción", "text", "col-md-8", 'maxlength="200"')}
+                                        ${campoCotizacion("referencia", "Referencia", "text", "col-md-4", 'maxlength="100"')}
+                                    </div>
+
+                                    <details class="venta-opciones-comerciales mt-3">
+                                        <summary>
+                                            <i class="bi bi-sliders2 me-2"></i>
+                                            Opciones comerciales y entrega
+                                        </summary>
+
+                                        <div class="row g-3 mt-1">
+                                            ${campoCotizacion("tipo_precio_manual", "Lista de precios", "select", "col-md-6")}
+                                            ${campoCotizacion("almacen_id", "Almacén", "select", "col-md-6")}
+                                            ${campoCotizacion("destino_id", "Lugar de entrega", "select", "col-md-6")}
+                                            ${campoCotizacion("fecha_entrega_estimada", "Entrega estimada", "date", "col-md-6")}
+                                            ${campoCotizacion("domicilio_entrega", "Domicilio de entrega", "text", "col-12", 'maxlength="3000"')}
+                                            ${campoCotizacion("forma_pago", "Forma de pago propuesta", "text", "col-md-6", 'maxlength="25"')}
+                                            ${campoCotizacion("dias_credito", "Días de crédito", "number", "col-md-6", 'min="0" max="32767" step="1"')}
+                                            ${campoCotizacion("comision_id", "Comisión o recargo", "select", "col-md-6")}
+                                        </div>
+                                    </details>
+
+                                    <div class="small text-secondary mt-3">
+                                        Lista aplicada:
+                                        <strong id="cotListaAplicada">Automática</strong>
+                                    </div>
+                                </div>
+                            </section>
+
+                            <!-- INFORMACIÓN ADICIONAL -->
+
+                            <section class="nota-bloque mb-3">
+                                <div class="nota-seccion-titulo">
+                                    <i class="bi bi-file-text"></i>
+                                    <div>
+                                        <h2>Información adicional</h2>
+                                        <small>Condiciones y observaciones de la propuesta.</small>
+                                    </div>
+                                </div>
+
+                                <div id="cotInformacion" class="row g-3">
+                                    ${campoCotizacion("terminos_condiciones", "Términos y condiciones", "textarea", "col-12", 'maxlength="12000"')}
+                                    ${campoCotizacion("observaciones", "Observaciones para el cliente", "textarea", "col-md-6", 'maxlength="6000"')}
+                                    ${campoCotizacion("notas_internas", "Notas internas", "textarea", "col-md-6", 'maxlength="6000"')}
+                                </div>
+                            </section>
+
+                        </div>
+
+                        <!-- RESUMEN COMERCIAL -->
+
+                        <div class="col-xl-4">
+                            <aside class="nota-bloque nota-resumen venta-resumen cot-resumen">
+                                <div class="nota-seccion-titulo">
+                                    <i class="bi bi-calculator"></i>
+                                    <div>
+                                        <h2>Resumen de cotización</h2>
+                                        <small>Detalle de la propuesta comercial.</small>
+                                    </div>
+                                </div>
+
+                                <div class="venta-total-principal">
+                                    <span>Total de la cotización</span>
+                                    <strong id="cotTotal" aria-live="polite">$0.00</strong>
+                                    <small>MXN</small>
+                                </div>
+
+                                <div class="venta-resumen-detalles mb-4">
+                                    <div class="venta-resumen-fila">
+                                        <span>Conceptos</span>
+                                        <strong id="cotCantidadArticulos">0</strong>
+                                    </div>
+                                    <div class="venta-resumen-fila">
+                                        <span>Subtotal</span>
+                                        <strong id="cotSubtotal">$0.00</strong>
+                                    </div>
+                                    <div class="venta-resumen-fila">
+                                        <span>Descuentos</span>
+                                        <strong id="cotDescuentos">$0.00</strong>
+                                    </div>
+                                    <div class="venta-resumen-fila">
+                                        <span>IVA</span>
+                                        <strong id="cotIVA">$0.00</strong>
+                                    </div>
+                                    <div class="venta-resumen-fila">
+                                        <span>Recargos</span>
+                                        <strong id="cotRecargos">$0.00</strong>
+                                    </div>
+                                </div>
+
+                                <!-- VISTA PREVIA -->
+
+                                <div class="venta-ticket-panel mb-3">
+                                    <div class="venta-ticket-encabezado">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-file-earmark-text text-success"></i>
+                                            <strong class="small">Documento de cotización</strong>
+                                        </div>
+                                    </div>
+
+                                    <details class="venta-ticket-desplegable">
+                                        <summary class="venta-ticket-toggle">
+                                            <i class="bi bi-eye me-2"></i>
+                                            <span class="venta-ticket-ver">Ver vista previa</span>
+                                            <span class="venta-ticket-ocultar">Ocultar vista previa</span>
+                                            <i class="bi bi-chevron-down venta-ticket-flecha"></i>
+                                        </summary>
+
+                                        <div class="venta-ticket-contenido">
+                                            <div id="cotVistaPreviaContenido" class="cot-documento">
+                                                <div class="text-center text-secondary small py-4">
+                                                    Agrega artículos para visualizar la cotización.
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </details>
+                                </div>
+
+                                <div class="d-grid gap-2">
+                                    <button type="button" id="cotGuardar" class="btn btn-success">
+                                        <i class="bi bi-check-circle me-2"></i>
+                                        ${formulario.estado === "PENDIENTE" ? "Guardar cambios" : "Emitir cotización"}
+                                    </button>
+
+                                    <button type="button" id="cotGuardarBorrador" class="btn btn-outline-success">
+                                        <i class="bi bi-file-earmark me-2"></i>
+                                        Guardar borrador
+                                    </button>
+                                </div>
+
+                                <div class="cot-aviso mt-3">
+                                    <i class="bi bi-info-circle"></i>
+                                    <small>La cotización no registra una venta ni descuenta inventario.</small>
+                                </div>
+                            </aside>
+                        </div>
+
+                    </div>
+                </fieldset>
+
+                <div id="cotReintento" class="alert alert-warning mt-3 d-none">
+                    <p class="mb-2">
+                        No se pudo confirmar el resultado del guardado.
+                        Reintenta la misma solicitud para evitar duplicados.
+                    </p>
+                    <button type="button" id="cotReintentar" class="btn btn-success">
+                        Reintentar guardado
+                    </button>
+                </div>
+
+            </form>
+        `);
 
         // CLIENTES, VENDEDORES Y CATÁLOGOS COMERCIALES
 
@@ -741,6 +899,7 @@ function agregarProductoCotizacion(producto) {
         nombre: producto.nombre,
         codigo: producto.codigo,
         unidad: producto.unidad,
+        image_path: producto.image_path || "",
         cantidad: "1",
         precio: producto.precio,
         tipo_producto: producto.tipo_producto,
@@ -863,47 +1022,129 @@ function agregarPartidaCotizacion(item) {
     var catalogo = Number(item.product_id) > 0;
     var numero = ++formulario.secuencia;
 
-    var $fila = $('<div class="cot-articulo border rounded-3 p-3 mb-3"></div>')
+        var $fila = $('<tr class="cot-articulo"></tr>')
         .attr("data-item-id", numero)
         .data("partida", $.extend({}, item, {id: numero}));
 
-    $fila.html(
-        '<div class="d-flex justify-content-between align-items-center mb-3">' +
-            '<span class="small fw-semibold text-secondary">' +
-                (catalogo ? "Artículo de catálogo" : "Concepto manual") +
-            '</span>' +
-            '<button type="button" class="btn btn-sm btn-outline-danger cot-quitar" aria-label="Quitar artículo">' +
-                '<i class="bi bi-trash"></i>' +
-            '</button>' +
-        '</div>' +
+    $fila.html(`
+        <td>
+            <input name="codigo"
+                   class="form-control form-control-sm"
+                   maxlength="80"
+                   aria-label="Código"
+                   placeholder="Código"
+                   ${catalogo ? "readonly" : ""}>
+        </td>
 
-        '<div class="row g-3">' +
-            campoCotizacion("nombre", "Producto o concepto", "text", "col-lg-8", catalogo ? "readonly" : 'required maxlength="200"') +
-            campoCotizacion("codigo", "Código", "text", "col-lg-4", catalogo ? "readonly" : 'maxlength="80"') +
-            campoCotizacion("cantidad", "Cantidad", "number", "col-md-3", 'min="0.01" max="100000" step="0.01" required') +
-            campoCotizacion("unidad", "Unidad", catalogo ? "text" : "select", "col-md-3", catalogo ? "readonly" : "required") +
-            campoCotizacion("precio", "Precio unitario", "number", "col-md-3", 'min="0" step="0.01" max="1000000"') +
-            campoCotizacion("descuento", "Descuento en importe", "number", "col-md-3", 'min="0" step="0.01"') +
+        <td>
+            <div class="venta-producto-celda">
+                <span class="cot-foto">
+                    <i class="bi bi-image cot-foto-placeholder"></i>
+                    <img class="cot-foto-img d-none" alt="" loading="lazy">
+                </span>
 
-            (catalogo
-                ? campoCotizacion("presentacion_id", "Presentación", "select", "col-md-6 d-none") +
-                  campoCotizacion("vehiculo_id", "Vehículo de entrega", "select", "col-md-6 d-none") +
-                  campoCotizacion("precio_manual_venta", "Precio personalizado (opcional)", "number", "col-md-6 d-none", 'min="0.01" step="0.01"')
-                : campoCotizacion("tipo_producto", "Tipo de concepto", "select", "col-md-6")
-            ) +
+                <input name="nombre"
+                       class="form-control form-control-sm"
+                       aria-label="Producto o concepto"
+                       placeholder="Descripción del concepto"
+                       ${catalogo ? "readonly" : 'required maxlength="200"'}>
+            </div>
 
-            campoCotizacion("concepto_descuento", "Concepto del descuento (opcional)", "text", "col-md-6", 'maxlength="255"') +
-            campoCotizacion("descripcion", "Descripción adicional (opcional)", "text", "col-12", 'maxlength="3000"') +
-        '</div>' +
+            <div class="small text-secondary cot-precio-info mt-1" aria-live="polite"></div>
 
-        (!catalogo ? camposFiscalesCotizacion("fiscal_", "Información fiscal") : "") +
-        (catalogo ? camposFiscalesCotizacion("flete_", "Información fiscal del flete (si aplica)") : "") +
+            ${catalogo
+                ? campoCotizacion("presentacion_id", "Presentación", "select", "mt-2 d-none") +
+                  campoCotizacion("vehiculo_id", "Vehículo de entrega", "select", "mt-2 d-none")
+                : ""
+            }
 
-        '<div class="d-flex justify-content-between align-items-center gap-2 mt-3 pt-3 border-top">' +
-            '<div class="small text-secondary cot-precio-info" aria-live="polite"></div>' +
-            '<strong class="text-success cot-importe">$0.00</strong>' +
-        '</div>'
-    );
+            <details class="cot-opciones-articulo mt-2">
+                <summary>
+                    <i class="bi bi-sliders2 me-1"></i>Más opciones
+                </summary>
+
+                <div class="row g-2 mt-1">
+                    ${catalogo
+                        ? campoCotizacion("precio_manual_venta", "Precio personalizado", "number", "col-12 d-none", 'min="0.01" step="0.01"')
+                        : campoCotizacion("tipo_producto", "Tipo de concepto", "select", "col-12")
+                    }
+
+                    ${campoCotizacion("concepto_descuento", "Concepto del descuento", "text", "col-12", 'maxlength="255"')}
+                    ${campoCotizacion("descripcion", "Descripción adicional", "text", "col-12", 'maxlength="3000"')}
+                </div>
+
+                ${catalogo
+                    ? camposFiscalesCotizacion("flete_", "Información fiscal del flete")
+                    : camposFiscalesCotizacion("fiscal_", "Información fiscal")
+                }
+            </details>
+        </td>
+
+        <td>
+            <input type="number"
+                   name="cantidad"
+                   class="form-control form-control-sm"
+                   min="0.01"
+                   max="100000"
+                   step="0.01"
+                   inputmode="decimal"
+                   aria-label="Cantidad"
+                   required>
+        </td>
+
+        <td>
+            ${catalogo
+                ? '<input name="unidad" class="form-control form-control-sm" aria-label="Unidad" readonly>'
+                : '<select name="unidad" class="form-select form-select-sm" aria-label="Unidad" required></select>'
+            }
+        </td>
+
+        <td>
+            <input type="number"
+                   name="precio"
+                   class="form-control form-control-sm"
+                   min="0"
+                   max="1000000"
+                   step="0.01"
+                   placeholder="0.00"
+                   inputmode="decimal"
+                   aria-label="Precio unitario">
+        </td>
+
+        <td>
+            <input type="number"
+                   name="descuento"
+                   class="form-control form-control-sm"
+                   min="0"
+                   step="0.01"
+                   inputmode="decimal"
+                   aria-label="Descuento en importe">
+        </td>
+
+        <td class="text-end">
+            <strong class="cot-importe nota-importe-fila">—</strong>
+        </td>
+
+        <td>
+            <button type="button"
+                    class="btn btn-sm btn-outline-danger cot-quitar"
+                    title="Quitar artículo"
+                    aria-label="Quitar artículo">
+                <i class="bi bi-trash"></i>
+            </button>
+        </td>
+    `);
+
+    var ruta = catalogo ? rutaImagenProducto(item.image_path || "") : "";
+
+    if (ruta) {
+        $fila.find(".cot-foto-img").on("error", function() {
+            $(this).addClass("d-none");
+            $fila.find(".cot-foto-placeholder").removeClass("d-none");
+        }).attr("src", ruta).removeClass("d-none");
+
+        $fila.find(".cot-foto-placeholder").addClass("d-none");
+    }
 
     if (!catalogo) {
         var $unidades = $fila.find("[name='unidad']");
@@ -1063,8 +1304,18 @@ function programarPreciosCotizacion() {
     clearTimeout(formulario.timer);
     formulario.versionPrecios++;
 
-    $("#cotEstadoPrecios").text("Actualizando importes...");
-    $("#cotTotal").text("—");
+    $("#cotCantidadArticulos").text($("#cotArticulos .cot-articulo").length);
+
+    $("#cotEstadoPrecios")
+        .removeClass("text-danger")
+        .text("Actualizando importes...");
+
+    $("#cotTotal, #cotSubtotal, #cotDescuentos, #cotIVA, #cotRecargos").text("—");
+    $("#cotArticulos .cot-importe").text("—");
+
+    $("#cotVistaPreviaContenido").html(
+        '<div class="text-center text-secondary small py-3">Actualizando vista previa...</div>'
+    );
 
     formulario.timer = setTimeout(function() {
         if (vistaCotizacionVigente(vista) && vista.formulario === formulario) {
@@ -1073,14 +1324,32 @@ function programarPreciosCotizacion() {
     }, 250);
 }
 
+function actualizarPreciosCotizacion(callback) {
+    var vista = estadoCotizaciones;
+    var formulario = vista && vista.formulario;
+
+    if (!formulario || !vistaCotizacionVigente(vista)) return;
+
+    var solicitud = ++formulario.versionPrecios;
+
+    clearTimeout(formulario.timer);
+
+    var datos = obtenerDatosCotizacion();
+
+    var catalogo = $.grep(datos.items, function(item) {
+        return item.product_id > 0;
+    });
+
     function finalizar(correcto, mensaje) {
-        var total = 0;
         var valido = correcto;
 
         $("#cotArticulos .cot-articulo").each(function() {
             var $fila = $(this);
             var original = $fila.data("partida");
             var resultado = $fila.data("resultado");
+
+            var cantidad = Number($fila.find("[name='cantidad']").val());
+            var precio = Number($fila.find("[name='precio']").val());
 
             var descuento = Math.round(
                 Number($fila.find("[name='descuento']").val() || 0) * 100
@@ -1090,7 +1359,7 @@ function programarPreciosCotizacion() {
             var limiteDescuento = 0;
 
             if (Number(original.product_id) > 0) {
-                if (!resultado || resultado.error) {
+                if (!correcto || !resultado || resultado.error) {
                     valido = false;
                     $fila.find(".cot-importe").text("—");
                     return;
@@ -1100,12 +1369,9 @@ function programarPreciosCotizacion() {
                 limiteDescuento = Math.round(Number(resultado.subtotal) * 100);
 
             } else {
-                var cantidad = Number($fila.find("[name='cantidad']").val());
-                var precio = Number($fila.find("[name='precio']").val());
-
                 if (
-                    !$fila.find("[name='precio']").val() ||
                     !$.trim($fila.find("[name='nombre']").val()) ||
+                    $fila.find("[name='precio']").val() === "" ||
                     !Number.isFinite(cantidad) ||
                     !Number.isFinite(precio) ||
                     cantidad <= 0 || precio < 0
@@ -1135,20 +1401,307 @@ function programarPreciosCotizacion() {
                 return;
             }
 
-            importe -= descuento;
-            total += importe;
-
-            $fila.find(".cot-importe").text(monedaMXN(importe / 100));
+            $fila.find(".cot-importe").text(
+                monedaMXN((importe - descuento) / 100)
+            );
         });
-
-        $("#cotTotal").text(valido ? monedaMXN(total / 100) : "—");
 
         $("#cotEstadoPrecios")
             .toggleClass("text-danger", !valido)
-            .text(mensaje || (valido ? "" : "Revisa los artículos y sus descuentos."));
+            .text(mensaje || (valido ? "" : "Revisa las cantidades, precios y descuentos."));
 
-        if (typeof callback === "function") callback(valido);
+        if (!valido) {
+            $("#cotTotal, #cotSubtotal, #cotDescuentos, #cotIVA, #cotRecargos").text("—");
+            $("#cotVistaPreviaContenido").text("Completa correctamente los artículos para visualizar la cotización.");
+        }
+
+        // EL GUARDADO YA REALIZA SU PROPIO CÁLCULO DEFINITIVO
+
+        if (typeof callback === "function") {
+            callback(valido);
+            return;
+        }
+
+        if (!valido) return;
+
+        if (!$("#cotArticulos .cot-articulo").length) {
+            pintarResumenCotizacion(null);
+            return;
+        }
+
+        // CALCULAR EL RESUMEN REAL SIN GUARDAR LA COTIZACIÓN
+
+        $("#cotEstadoPrecios").text("Calculando total de la cotización...");
+
+        peticionCotizacion("calcularCotizacion", {
+            cotizacion: JSON.stringify(obtenerDatosCotizacion(formulario.estado))
+        }).done(function(r) {
+            if (!vistaCotizacionVigente(vista) ||
+                vista.formulario !== formulario ||
+                formulario.versionPrecios !== solicitud) return;
+
+            if (r.status !== "ok" || !r.results) {
+                $("#cotEstadoPrecios").addClass("text-danger").text(mensajeErrorCotizacion(r));
+                $("#cotVistaPreviaContenido").text(mensajeErrorCotizacion(r));
+                return;
+            }
+
+            pintarResumenCotizacion(r.results);
+
+            $("#cotEstadoPrecios").removeClass("text-danger").text("");
+
+        }).fail(function(xhr) {
+            if (!vistaCotizacionVigente(vista) ||
+                vista.formulario !== formulario ||
+                formulario.versionPrecios !== solicitud) return;
+
+            $("#cotEstadoPrecios").addClass("text-danger").text(mensajeErrorCotizacion(xhr));
+            $("#cotVistaPreviaContenido").text("No fue posible actualizar la vista previa.");
+        });
     }
+
+    if (!catalogo.length) {
+        finalizar(true);
+        return;
+    }
+
+    peticionCotizacion("calcularPreciosVenta", {
+        venta: JSON.stringify({
+            tipo: "cotizacion",
+            cliente_id: datos.cliente_id,
+            cliente: "",
+            destino_id: datos.destino_id,
+            entrega_libre: datos.entrega_libre,
+            tipo_precio_manual: datos.tipo_precio_manual,
+
+            items: $.map(catalogo, function(item) {
+                return {
+                    id: item.id,
+                    product_id: item.product_id,
+                    cantidad: item.cantidad,
+                    precio: item.precio,
+                    precio_manual_venta: item.precio_manual_venta,
+                    presentacion_id: item.presentacion_id,
+                    vehiculo_id: item.vehiculo_id
+                };
+            })
+        })
+    }).done(function(r) {
+        if (!vistaCotizacionVigente(vista) ||
+            vista.formulario !== formulario ||
+            formulario.versionPrecios !== solicitud) return;
+
+        if (r.status !== "ok" || !r.results ||
+            !Array.isArray(r.results.items) ||
+            r.results.items.length !== catalogo.length) {
+            finalizar(false, mensajeErrorCotizacion(r));
+            return;
+        }
+
+        $("#cotListaAplicada").text(r.results.lista_nombre || "Público general");
+
+        var recibidos = {};
+
+        $.each(r.results.items, function(i, resultado) {
+            var $fila = $("#cotArticulos .cot-articulo[data-item-id='" + Number(resultado.id) + "']");
+
+            if (!$fila.length) return;
+
+            recibidos[resultado.id] = true;
+
+            $fila.data("resultado", resultado);
+            $fila.data("preciosCargados", true);
+
+            var original = $fila.data("partida");
+
+            if (!resultado.producto_id) {
+                $fila.find(".cot-precio-info")
+                    .addClass("text-danger")
+                    .text(resultado.error || "Producto no disponible.");
+
+                return;
+            }
+
+            original.especial = Boolean(resultado.especial);
+            original.variable = Boolean(resultado.variable);
+
+            $fila.find("[name='nombre']").val(resultado.nombre);
+            $fila.find("[name='codigo']").val(resultado.codigo);
+            $fila.find("[name='unidad']").val(resultado.unidad);
+
+            $fila.find("[name='precio']").prop("readonly", !resultado.variable);
+
+            if (!resultado.error) {
+                $fila.find("[name='precio']").val(resultado.precio);
+            } else if (!resultado.variable) {
+                $fila.find("[name='precio']").val("");
+            }
+
+            var $presentacion = $fila.find("[name='presentacion_id']");
+            var $vehiculo = $fila.find("[name='vehiculo_id']");
+            var $manual = $fila.find("[name='precio_manual_venta']");
+
+            $presentacion.closest(".cot-campo")
+                .toggleClass("d-none", !resultado.especial);
+
+            opcionesCotizacion(
+                $presentacion,
+                resultado.presentaciones || [],
+                "Seleccionar presentación",
+                resultado.presentacion_id || 0
+            );
+
+            var logistica = resultado.logistica || {};
+            var vehiculoSeleccionado = 0;
+
+            $.each(catalogo, function(j, item) {
+                if (Number(item.id) === Number(resultado.id)) {
+                    vehiculoSeleccionado = item.vehiculo_id || 0;
+                    return false;
+                }
+            });
+
+            $vehiculo.closest(".cot-campo")
+                .toggleClass("d-none", !resultado.especial || datos.destino_id === 0);
+
+            opcionesCotizacion(
+                $vehiculo,
+                $.map(logistica.opciones || [], function(v) {
+                    return {
+                        id: v.id,
+                        nombre: v.nombre + " · " + v.viajes + " viaje(s)"
+                    };
+                }),
+                "Selección automática",
+                vehiculoSeleccionado || 0
+            );
+
+            $manual.closest(".cot-campo")
+                .toggleClass("d-none", Boolean(resultado.especial || resultado.variable));
+
+            if (resultado.especial || resultado.variable) {
+                $manual.val("");
+            }
+
+            var informacion = resultado.error || "";
+
+            if (!informacion && Number(resultado.flete) > 0) {
+                informacion = "Incluye " + monedaMXN(resultado.flete) + " de flete.";
+            }
+
+            if (!informacion && resultado.precio_catalogo && resultado.precio_editado) {
+                informacion = "Precio de catálogo: " + monedaMXN(resultado.precio_catalogo);
+            }
+
+            $fila.find(".cot-precio-info")
+                .toggleClass("text-danger", Boolean(resultado.error))
+                .text(informacion);
+        });
+
+        var completo = catalogo.every(function(item) {
+            return recibidos[item.id] === true;
+        });
+
+        finalizar(
+            completo,
+            completo ? "" : "No se recibieron los precios de todos los artículos."
+        );
+
+    }).fail(function(xhr) {
+        if (!vistaCotizacionVigente(vista) ||
+            vista.formulario !== formulario ||
+            formulario.versionPrecios !== solicitud) return;
+
+        finalizar(false, mensajeErrorCotizacion(xhr));
+    });
+}
+
+function pintarResumenCotizacion(calculo) {
+    var datos = calculo || {};
+    var $filas = $("#cotArticulos .cot-articulo");
+
+    $("#cotCantidadArticulos").text($filas.length);
+    $("#cotSubtotal").text(monedaMXN(datos.subtotal || 0));
+    $("#cotDescuentos").text(monedaMXN(datos.total_descuento || 0));
+    $("#cotIVA").text(monedaMXN(datos.iva || 0));
+    $("#cotRecargos").text(monedaMXN(datos.total_comision || 0));
+    $("#cotTotal").text(monedaMXN(datos.total || 0));
+
+    if (!calculo) {
+        $("#cotVistaPreviaContenido").html(
+            '<div class="text-center text-secondary small py-3">Agrega artículos para visualizar la cotización.</div>'
+        );
+
+        return;
+    }
+
+    // AGRUPAR LOS IMPORTES DE PRODUCTOS Y SUS FLETES
+
+    var importes = [];
+
+    $.each(datos.items || [], function(i, item) {
+        var detalle = item.detalle_comercial || {};
+
+        var importe = Math.round(Number(
+            detalle.total_partida != null
+                ? detalle.total_partida : item.importe_producto
+        ) * 100);
+
+        if (!Number.isFinite(importe)) return;
+
+        if (Number(item.es_flete) === 1 && importes.length) {
+            importes[importes.length - 1] += importe;
+        } else {
+            importes.push(importe);
+        }
+    });
+
+    if (importes.length === $filas.length) {
+        $filas.each(function(i) {
+            $(this).find(".cot-importe").text(monedaMXN(importes[i] / 100));
+        });
+    }
+
+    var cliente = $("#cotCabecera [name='cliente_id']").val()
+        ? $("#cotCabecera [name='cliente_id'] option:selected").text()
+        : "Por definir";
+
+    if ($("#cotCabecera [name='cliente_id']").val() === "0") {
+        cliente = "Por definir";
+    }
+
+    var vigencia = $("#cotCabecera [name='fecha_vencimiento']").val() || "Por definir";
+    var condiciones = $("#cotInformacion [name='terminos_condiciones']").val() || "";
+    var observaciones = $("#cotInformacion [name='observaciones']").val() || "";
+
+    $("#cotVistaPreviaContenido").html(`
+        <div class="cot-documento-encabezado">
+            <strong>COTIZACIÓN</strong>
+            <small>Vista preliminar</small>
+        </div>
+
+        <div class="small mb-3">
+            <div><strong>Cliente:</strong> ${vmEscapar(cliente)}</div>
+            <div><strong>Vigencia:</strong> ${vmEscapar(vigencia)}</div>
+        </div>
+
+        ${resumenCotizacion(datos)}
+
+        ${condiciones ? `
+            <div class="cot-texto small mt-3">
+                <strong>Términos y condiciones</strong>
+                <div>${vmEscapar(condiciones)}</div>
+            </div>
+        ` : ""}
+
+        ${observaciones ? `
+            <div class="cot-texto small mt-3">
+                <strong>Observaciones</strong>
+                <div>${vmEscapar(observaciones)}</div>
+            </div>
+        ` : ""}
+    `);
+}
 
 // RESUMEN COMERCIAL
 
@@ -1158,51 +1711,74 @@ function resumenCotizacion(datos) {
     $.each(datos.items || [], function(i, item) {
         var detalle = item.detalle_comercial || {};
 
-        filas += '<tr>' +
-            '<td class="text-start">' +
-                '<strong>' + vmEscapar(item.producto) + '</strong>' +
-                '<small class="d-block text-secondary">' +
-                    vmEscapar(item.cantidad) + ' ' + vmEscapar(item.unidad) +
-                '</small>' +
-            '</td>' +
-            '<td class="text-end">' + monedaMXN(item.precio) + '</td>' +
-            '<td class="text-end fw-semibold">' +
-                monedaMXN(detalle.total_partida != null
-                    ? detalle.total_partida : item.importe_producto) +
-            '</td>' +
-        '</tr>';
+        filas += `
+            <tr>
+                <td class="text-start">
+                    <strong>${vmEscapar(item.producto)}</strong>
+                    <small class="d-block text-secondary">
+                        ${vmEscapar(item.cantidad)} ${vmEscapar(item.unidad)}
+                    </small>
+                </td>
+                <td class="text-end">
+                    ${monedaMXN(item.precio)}
+                </td>
+                <td class="text-end fw-semibold">
+                    ${monedaMXN(detalle.total_partida != null
+                        ? detalle.total_partida : item.importe_producto)}
+                </td>
+            </tr>
+        `;
     });
 
-    return '<div class="text-start">' +
-        '<div class="table-responsive">' +
-            '<table class="table align-middle">' +
-                '<thead><tr>' +
-                    '<th>Concepto</th><th class="text-end">Precio</th><th class="text-end">Importe</th>' +
-                '</tr></thead>' +
-                '<tbody>' + filas + '</tbody>' +
-            '</table>' +
-        '</div>' +
-        '<div class="border rounded-3 p-3 mt-3">' +
-            '<div class="d-flex justify-content-between mb-2">' +
-                '<span>Subtotal</span><strong>' + monedaMXN(datos.subtotal) + '</strong>' +
-            '</div>' +
-            '<div class="d-flex justify-content-between mb-2">' +
-                '<span>Descuentos</span><strong>' + monedaMXN(datos.total_descuento) + '</strong>' +
-            '</div>' +
-            '<div class="d-flex justify-content-between mb-2">' +
-                '<span>IVA</span><strong>' + monedaMXN(datos.iva) + '</strong>' +
-            '</div>' +
-            (Number(datos.total_comision) > 0
-                ? '<div class="d-flex justify-content-between mb-2"><span>Recargos</span><strong>' +
-                    monedaMXN(datos.total_comision) + '</strong></div>'
-                : "") +
-            '<hr>' +
-            '<div class="d-flex justify-content-between align-items-center">' +
-                '<strong>Total de la cotización</strong>' +
-                '<strong class="fs-4 text-success">' + monedaMXN(datos.total) + '</strong>' +
-            '</div>' +
-        '</div>' +
-    '</div>';
+    return `
+        <div class="text-start">
+            <div class="table-responsive">
+                <table class="table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Concepto</th>
+                            <th class="text-end">Precio</th>
+                            <th class="text-end">Importe</th>
+                        </tr>
+                    </thead>
+                    <tbody>${filas}</tbody>
+                </table>
+            </div>
+
+            <div class="border rounded-3 p-3 mt-3">
+                <div class="d-flex justify-content-between mb-2">
+                    <span>Subtotal</span>
+                    <strong>${monedaMXN(datos.subtotal)}</strong>
+                </div>
+
+                <div class="d-flex justify-content-between mb-2">
+                    <span>Descuentos</span>
+                    <strong>${monedaMXN(datos.total_descuento)}</strong>
+                </div>
+
+                <div class="d-flex justify-content-between mb-2">
+                    <span>IVA</span>
+                    <strong>${monedaMXN(datos.iva)}</strong>
+                </div>
+
+                ${Number(datos.total_comision) > 0 ? `
+                    <div class="d-flex justify-content-between mb-2">
+                        <span>Recargos</span>
+                        <strong>${monedaMXN(datos.total_comision)}</strong>
+                    </div>
+                ` : ""}
+
+                <hr>
+
+                <div class="d-flex justify-content-between align-items-center gap-2">
+                    <strong>Total de la cotización</strong>
+                    <strong class="fs-4 text-success">
+                        ${monedaMXN(datos.total)}
+                    </strong>
+                </div>
+            </div>
+        </div>
+    `;
 }
 
 function revisarCotizacion(estado) {
@@ -1210,6 +1786,14 @@ function revisarCotizacion(estado) {
     var formulario = vista && vista.formulario;
 
     if (!formulario || formulario.ocupado || formulario.pendiente) return;
+
+        var $invalido = $("#formCotizacion")
+        .find("input:invalid, select:invalid, textarea:invalid")
+        .first();
+
+    if ($invalido.length) {
+        $invalido.parents("details").prop("open", true);
+    }
 
     if (!$("#formCotizacion")[0].reportValidity()) return;
 
@@ -1264,6 +1848,7 @@ function revisarCotizacion(estado) {
             }
 
             var calculo = r.results;
+            pintarResumenCotizacion(calculo);
 
             Swal.fire({
                 title: estado === "BORRADOR" ? "Guardar borrador" : "Confirmar cotización",

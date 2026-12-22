@@ -3512,3 +3512,39 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
         padding: 12px;
     }
 }
+
+/* SELECCIÓN MÚLTIPLE DE NOTAS */
+
+.ventas-seleccion-nota {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    align-self: flex-start;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+}
+
+.ventas-seleccion-nota .form-check-input {
+    float: none;
+    margin: 0;
+    width: 2.2rem;
+    height: 1.2rem;
+    cursor: pointer;
+}
+
+.ventas-seleccion-nota .form-check-input:checked {
+    background-color: #086b47;
+    border-color: #086b47;
+}
+
+.ventas-seleccion-nota .form-check-input:focus {
+    border-color: #086b47;
+    box-shadow: 0 0 0 0.2rem rgba(8, 107, 71, 0.15);
+}
+
+#btnAccionesNotasSeleccionadas {
+    border-radius: 10px;
+    font-weight: 600;
+}

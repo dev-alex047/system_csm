@@ -309,13 +309,11 @@ $(document).on("click", ".js-pdf-venta", function() {
 
 $(document).on("change", ".js-seleccionar-nota", function() {
 
-    let cantidad = $(".js-seleccionar-nota:checked").length;
+    const cantidad = $("#tablaListadoVentas .js-seleccionar-nota:checked").length;
 
     if (cantidad > 4) {
 
         this.checked = false;
-
-        cantidad--;
 
         Swal.fire({
             icon: "info",
@@ -325,32 +323,21 @@ $(document).on("change", ".js-seleccionar-nota", function() {
         });
     }
 
-    $("#btnImprimirNotasSeleccionadas")
-        .toggleClass("d-none", cantidad === 0);
-
-    $("#textoNotasSeleccionadas").text(
-        cantidad === 1
-            ? "Imprimir 1 nota"
-            : "Imprimir " + cantidad + " notas"
-    );
+    actualizarAccionesNotasSeleccionadas();
 });
 
-$(document).on(
-    "click",
-    "#btnImprimirNotasSeleccionadas",
-    function() {
+$(document).on("click", "#btnImprimirNotasSeleccionadas", function() {
 
-        const ids = $(".js-seleccionar-nota:checked")
-            .map(function() {
-                return Number(this.value);
-            })
-            .get();
+    const ids = $("#tablaListadoVentas .js-seleccionar-nota:checked")
+        .map(function() {
+            return Number(this.value);
+        })
+        .get();
 
-        if (!ids.length) return;
+    if (!ids.length) return;
 
-        generarPdfNotaVenta(ids);
-    }
-);
+    generarPdfNotaVenta(ids);
+});
 
 $(document).on("click", ".js-editar-venta", function() {
     const id = Number($(this).attr("data-id"));
@@ -1870,11 +1857,11 @@ function mostrarSubmodulo(id) {
 return $(this).data("submodulo") === activo;
     }).addClass("active").attr("aria-current", "page");
 
-    $("#vistaModulo").toggleClass(
-    "ventas-unificadas",
-    state.moduloActual === "ventas" &&
-    ["listado", "captura"].includes(id)
-);
+        $("#vistaModulo").toggleClass(
+        "ventas-unificadas",
+        state.moduloActual === "ventas" &&
+        ["listado", "captura", "cotizaciones"].includes(id)
+    );
     cargarContenidoModulo(state.moduloActual, id, item);
 }
 
@@ -8088,8 +8075,34 @@ function renderListadoVentas() {
     consultarListadoVentas(1);
 }
 
+function actualizarAccionesNotasSeleccionadas(cantidad = null) {
+
+    if (cantidad === null) {
+
+        cantidad = $("#tablaListadoVentas .js-seleccionar-nota:checked").length;
+    }
+
+    const sinSeleccion = cantidad === 0;
+
+    $("#btnAccionesNotasSeleccionadas")
+        .prop("disabled", sinSeleccion);
+
+    $("#btnImprimirNotasSeleccionadas")
+        .prop("disabled", sinSeleccion);
+
+    $("#cantidadNotasSeleccionadas")
+        .text(cantidad)
+        .toggleClass("d-none", sinSeleccion);
+
+    $("#textoNotasSeleccionadas").text(
+        cantidad === 1
+            ? "Imprimir nota"
+            : "Imprimir notas"
+    );
+}
+
 function consultarListadoVentas(pagina) {
-    $("#btnImprimirNotasSeleccionadas").addClass("d-none");
+    actualizarAccionesNotasSeleccionadas(0);
     const version = state.versionVista, solicitud = ++state.peticionVentas;
     const parametros = Object.assign({action:"getVentas",pagina:pagina},state.filtrosVentas);
 
@@ -8125,6 +8138,25 @@ datos.ventas.forEach(function(v) {
     const $tr = $('<tr class="ventas-fila"></tr>');
 
     const $acciones = $('<div class="ventas-acciones"></div>');
+    if (esNota && !cancelada) {
+
+    $acciones.append(
+
+        $('<div class="form-check form-switch ventas-seleccion-nota"></div>')
+
+            .append(
+
+                $('<input type="checkbox" role="switch" class="form-check-input js-seleccionar-nota">')
+
+                    .val(v.id)
+
+                    .attr({
+                        "aria-label": "Seleccionar nota " + folio,
+                        "title": "Seleccionar nota " + folio
+                    })
+            )
+    );
+}
     $acciones.append($('<div class="ventas-folio"></div>').append(
         $("<span>").text((esNota ? "Nota " : "Venta ") + folio),
         $('<i class="bi bi-arrow-right"></i>')
@@ -8157,22 +8189,6 @@ if (Number(v.inventario_estado) === 1) {
     );
 }
 
-if (esNota && !cancelada) {
-
-    $acciones.append(
-
-        $('<label class="form-check small mt-1 mb-1"></label>')
-
-            .append(
-
-                $('<input type="checkbox" class="form-check-input js-seleccionar-nota">')
-                    .val(v.id),
-
-                $('<span class="form-check-label">Seleccionar nota</span>')
-
-            )
-    );
-}
 
 if (!cancelada) {
     
