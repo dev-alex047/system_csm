@@ -16,6 +16,7 @@ const almacenState = {
     pendiente: null,
     conteo: null,
     claveAjustes: "",
+    cargandoConteo: false,
     guardando: false
 };
 
@@ -1400,11 +1401,17 @@ function actualizarBotonConteoAlmacen() {
             almacenState.seccion === "mermas"
         )
         .prop("disabled",
-            almacenState.guardando || !!almacenState.pendiente ||
+            almacenState.cargandoConteo ||
+            almacenState.guardando ||
+            !!almacenState.pendiente ||
             (!almacenState.conteo && !almacenState.productos.size)
         )
         .find("span").text(
-            almacenState.conteo ? "Continuar ajuste" : "Ajuste continuo"
+            almacenState.cargandoConteo
+                ? "Cargando productos..."
+                : almacenState.conteo
+                    ? "Continuar ajuste"
+                    : "Ajuste continuo"
         );
 
 }
@@ -1578,51 +1585,256 @@ function resumenConteoAlmacen(items,resultados = null) {
 
 }
 
+async function consultarProductosConteoAlmacen(filtros,vigente,progreso) {
+
+    const productos = new Map();
+
+    let total = null;
+    let paginas = 1;
+
+    for (let pagina = 1; pagina <= paginas; pagina++) {
+
+        if (!vigente()) {
+            throw new Error(
+                "Los filtros cambiaron. Inicia nuevamente el ajuste."
+            );
+        }
+
+        const r = await almacenAjax("getInventarioAlmacen",{
+            ...filtros,
+            pagina:pagina,
+            limite:100
+        },60000);
+
+        if (!vigente()) {
+            throw new Error(
+                "Los filtros cambiaron. Inicia nuevamente el ajuste."
+            );
+        }
+
+        const datos = r?.results;
+
+        if (r?.status !== "ok" || !Array.isArray(datos?.productos)) {
+            throw new Error(
+                r?.answer || "No fue posible consultar los productos."
+            );
+        }
+
+        const cantidad = Number(datos.total);
+        const paginasRecibidas = Number(datos.paginas);
+
+        if (!Number.isSafeInteger(cantidad) || cantidad < 0 ||
+            paginasRecibidas !== Math.max(1,Math.ceil(cantidad/100)) ||
+            Number(datos.pagina) !== pagina ||
+            Number(datos.limite) !== 100) {
+
+            throw new Error("La respuesta de inventario no es válida.");
+        }
+
+        if (total === null) {
+
+            total = cantidad;
+            paginas = paginasRecibidas;
+
+        } else if (cantidad !== total || paginasRecibidas !== paginas) {
+
+            throw new Error(
+                "El catálogo cambió durante la consulta. Inicia nuevamente."
+            );
+
+        }
+
+        const esperados = Math.min(
+            100,Math.max(0,total-(pagina-1)*100)
+        );
+
+        if (datos.productos.length !== esperados) {
+            throw new Error(
+                "La consulta de inventario quedó incompleta. Intenta nuevamente."
+            );
+        }
+
+        for (const p of datos.productos) {
+
+            const id = Number(p.id);
+
+            if (!Number.isSafeInteger(id) || id <= 0 || productos.has(id)) {
+                throw new Error(
+                    "El catálogo cambió durante la consulta. Inicia nuevamente."
+                );
+            }
+
+            productos.set(id,p);
+
+        }
+
+        progreso(productos.size,total);
+
+    }
+
+    if (productos.size !== total) {
+        throw new Error("No se pudo recuperar el inventario completo.");
+    }
+
+    return Array.from(productos.values());
+
+}
+
 async function abrirConteoAlmacen() {
 
     if (almacenState.guardando || almacenState.pendiente ||
+        almacenState.cargandoConteo || !almacenState.almacenId ||
         almacenState.vista !== "stock" ||
         almacenState.seccion === "mermas") return;
 
-    // INICIAR O RECUPERAR EL CONTEO
+    const version = state.versionVista;
 
-    if (!almacenState.conteo) {
+    const filtros = {
+        almacen_id:almacenState.almacenId,
+        categoria_id:almacenState.categoriaId,
+        buscar:almacenState.buscar
+    };
 
-        const productos = Array.from(
-            almacenState.productos.values()
-        );
+    const vistaVigente = () =>
+        almacenVigente(version) &&
+        almacenState.vista === "stock" &&
+        almacenState.seccion !== "mermas";
 
-        if (!productos.length || productos.length > 100) return;
+    const consultaVigente = () =>
+        vistaVigente() &&
+        filtros.almacen_id === almacenState.almacenId &&
+        filtros.categoria_id === almacenState.categoriaId &&
+        filtros.buscar === almacenState.buscar;
 
-        almacenState.conteo = {
-            id:generarIdSolicitudVenta(),
-            almacen_id:almacenState.almacenId,
-            alcance:[
-                $("#almAlmacen option:selected").text(),
-                $("#almCategoria option:selected").text(),
-                almacenState.buscar ? "Búsqueda: "+almacenState.buscar : "",
-                "Página "+almacenState.pagina
-            ].filter(Boolean).join(" · "),
-            productos:productos.map(p => ({
-                id:Number(p.id),
-                name:p.name,
-                code:p.code,
-                unit:p.unit,
-                stock:String(p.stock ?? "0"),
-                image_path:p.image_path
-            })),
-            indice:0,
-            valores:{},
-            resultados:{},
-            motivo:""
-        };
+    // RECUPERAR CONTEO PREVIO O INICIAR UNO NUEVO
 
-        conservarEstadoAlmacen();
+    if (almacenState.conteo) {
+
+        const anterior = almacenState.conteo;
+        const f = anterior.filtros;
+
+        if (!f ||
+            f.almacen_id !== filtros.almacen_id ||
+            f.categoria_id !== filtros.categoria_id ||
+            f.buscar !== filtros.buscar) {
+
+            const respuesta = await Swal.fire({
+
+                icon:"info",
+                title:"Tienes un ajuste pausado",
+                text:"Conteo anterior: "+anterior.alcance+
+                    ". Puedes continuarlo o finalizarlo antes de iniciar otro.",
+                showCancelButton:true,
+                confirmButtonText:"Continuar ajuste anterior",
+                cancelButtonText:"Volver",
+                confirmButtonColor:"#086b47"
+
+            });
+
+            if (!respuesta.isConfirmed || !vistaVigente()) return;
+
+        }
+
+    } else {
+
+        const alcance = [
+            $("#almAlmacen option:selected").text(),
+            $("#almCategoria option:selected").text(),
+            filtros.buscar ? "Búsqueda: "+filtros.buscar : ""
+        ].filter(Boolean).join(" · ");
+
+        almacenState.cargandoConteo = true;
+
+        actualizarBotonConteoAlmacen();
+
+        Swal.fire({
+            title:"Preparando ajuste continuo",
+            text:"Consultando todos los productos seleccionados.",
+            allowOutsideClick:false,
+            allowEscapeKey:false,
+            showConfirmButton:false,
+            didOpen:() => Swal.showLoading()
+        });
+
+        const popup = Swal.getPopup();
+
+        try {
+
+            const productos = await consultarProductosConteoAlmacen(
+                filtros,
+                consultaVigente,
+                (cargados,total) => {
+
+                    if (Swal.getPopup() === popup) {
+
+                        Swal.update({
+                            text:cargados.toLocaleString("es-MX")+" de "+
+                                total.toLocaleString("es-MX")+" productos cargados."
+                        });
+
+                    }
+
+                }
+            );
+
+            if (!consultaVigente()) return;
+
+            if (!productos.length) {
+                throw new Error(
+                    "No hay productos con los filtros seleccionados."
+                );
+            }
+
+            almacenState.conteo = {
+                id:generarIdSolicitudVenta(),
+                almacen_id:filtros.almacen_id,
+                filtros:filtros,
+                alcance:alcance+" · "+
+                    productos.length.toLocaleString("es-MX")+" productos",
+                productos:productos.map(p => ({
+                    id:Number(p.id),
+                    name:p.name,
+                    code:p.code,
+                    unit:p.unit,
+                    stock:String(p.stock ?? "0"),
+                    image_path:p.image_path
+                })),
+                indice:0,
+                valores:{},
+                resultados:{},
+                motivo:""
+            };
+
+            conservarEstadoAlmacen();
+
+        } catch (error) {
+
+            if (vistaVigente()) {
+
+                await Swal.fire({
+                    icon:"warning",
+                    title:"No se pudo iniciar el ajuste",
+                    text:almacenError(error),
+                    confirmButtonColor:"#086b47"
+                });
+
+            }
+
+            return;
+
+        } finally {
+
+            almacenState.cargandoConteo = false;
+
+            actualizarBotonConteoAlmacen();
+
+            if (Swal.getPopup() === popup) Swal.close();
+
+        }
 
     }
 
     const c = almacenState.conteo;
-    const version = state.versionVista;
 
     function vigente() {
 

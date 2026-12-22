@@ -1,14 +1,51 @@
-<?php 
-class consultas{
-    private const OPERACION_INVENTARIO_VENTA = 2;
-    private $token;
-    private $conn;
-    //private $usuarioOperador = 1; // ID real del operador en la tabla users
-    private $usuarioOperador = 0;
+<?php
 
-    public function __construct() {
-        //$this->token = $session;
-        $this->usuarioOperador = isset($_SESSION['csm_user_id']) ? (int)$_SESSION['csm_user_id'] : 0;
+class consultas {
+
+    private const OPERACION_INVENTARIO_VENTA = 2;
+
+    private $conn;
+
+    private string $corpId = '';
+    private string $corpMatrizId = '';
+    private string $corpOrigenId = '';
+
+    private string $nombreSucursal = '';
+    private string $nombreOperador = '';
+    private string $username = '';
+
+    private int $usuarioOperador = 0;
+    private int $roleId = 0;
+
+    public function __construct(
+        ?string $tokenColaborador = null,
+        bool $publico = false
+    ) {
+        if (!$publico) {
+
+            require_once __DIR__ . '/sesion.php';
+
+            // VALIDAR EL JWT Y RECUPERAR EL CONTEXTO AUTORIZADO
+
+            $contexto = csmExigirSesion($tokenColaborador);
+
+            $this->corpId = (string)$contexto['csm_corp_id'];
+            $this->corpMatrizId = (string)$contexto['csm_corp_matriz_id'];
+            $this->corpOrigenId = (string)$contexto['csm_corp_origen_id'];
+
+            $this->nombreSucursal = (string)$contexto['csm_sucursal'];
+            $this->nombreOperador = (string)$contexto['csm_nombre'];
+            $this->username = (string)$contexto['csm_username'];
+
+            $this->usuarioOperador = (int)$contexto['csm_user_id'];
+            $this->roleId = (int)$contexto['csm_role_id'];
+
+        } elseif ($tokenColaborador !== null) {
+            throw new InvalidArgumentException(
+                'El acceso público no admite credenciales.'
+            );
+        }
+
         $this->connectToDatabase();
     }
 
@@ -20,91 +57,204 @@ class consultas{
             $this->conn = null;
             return false;
         }
-        
+
         $this->conn->set_charset("utf8mb4");
         $this->conn->query("SET SESSION collation_connection = 'utf8mb4_general_ci'");
 
         return true;
     }
-
  
 public function getResumenInicial($data = []) {
     $json = [];
-    $inicio = isset($data["fecha_inicio"]) ? trim((string)$data["fecha_inicio"]) : date("Y-m-01");
-    $fin = isset($data["fecha_fin"]) ? trim((string)$data["fecha_fin"]) : date("Y-m-d");
-    $fechaInicio = DateTime::createFromFormat("!Y-m-d", $inicio);
-    $fechaFin = DateTime::createFromFormat("!Y-m-d", $fin);
+
+    $inicio = is_string($data["fecha_inicio"] ?? null)
+        ? trim($data["fecha_inicio"]) : date("Y-m-01");
+
+    $fin = is_string($data["fecha_fin"] ?? null)
+        ? trim($data["fecha_fin"]) : date("Y-m-d");
 
     if (!$this->conn) {
-        $json = ["status"=>"error","answer"=>"No hay conexión con MySQL.","code"=>500];
-    } elseif (!$fechaInicio || !$fechaFin || $fechaInicio->format("Y-m-d") !== $inicio || $fechaFin->format("Y-m-d") !== $fin || $inicio > $fin) {
-        $json = ["status"=>"warning","answer"=>"Selecciona un rango de fechas válido.","code"=>400];
-    } elseif ($fechaInicio->diff($fechaFin)->days > 366) {
-        $json = ["status"=>"warning","answer"=>"El periodo máximo permitido es de 366 días.","code"=>400];
-    } else {
-        try {
-            $consultasPeriodo = [
-                "ventas" => "SELECT COUNT(*) cantidad, COALESCE(SUM(total_amount),0) importe FROM sales WHERE eliminado=0 AND cancelado=0 AND created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY)",
-                "salidas" => "SELECT COUNT(*) cantidad, COALESCE(SUM(amount),0) importe FROM account_moves WHERE type = 'SALIDA' AND status = 'PAGADO' AND `date` >= ? AND `date` < DATE_ADD(?, INTERVAL 1 DAY)",
-                "ultimas_ventas" => "SELECT id,client_name,payment_method,total_amount,created_at FROM sales WHERE eliminado=0 AND cancelado=0 AND created_at >= ? AND created_at < DATE_ADD(?, INTERVAL 1 DAY) ORDER BY created_at DESC,id DESC LIMIT 8",
-                "movimientos" => "SELECT id, `date`, type, origin, user_reference_name, amount, status FROM account_moves WHERE `date` >= ? AND `date` < DATE_ADD(?, INTERVAL 1 DAY) ORDER BY `date` DESC, id DESC LIMIT 8"
-            ];
+        return [
+            "status" => "error",
+            "answer" => "No hay conexión con MySQL.",
+            "code" => 500
+        ];
+    }
 
-            $resultados = [];
+    try {
 
-            foreach ($consultasPeriodo as $clave => $sql) {
-                $stmt = $this->conn->prepare($sql);
-                if (!$stmt) throw new RuntimeException($this->conn->error);
-                $stmt->bind_param("ss", $inicio, $fin);
-                if (!$stmt->execute()) throw new RuntimeException($stmt->error);
-                $result = $stmt->get_result();
-
-                if ($clave === "ultimas_ventas" || $clave === "movimientos") {
-                    $resultados[$clave] = [];
-                    while ($fila = $result->fetch_assoc()) $resultados[$clave][] = $fila;
-                } else {
-                    $resultados[$clave] = $result->fetch_assoc();
-                }
-                $stmt->close();
-            }
-
-            $consultasSaldo = [
-                "caja" => "SELECT COUNT(*) cantidad, COALESCE(SUM(current_balance),0) saldo FROM cash_registers WHERE kind = 'CASH' AND is_active = 1",
-                "cobrar" => "SELECT COUNT(*) cantidad, COALESCE(SUM(pending_amount),0) saldo FROM receivables WHERE status <> 'CANCELADO' AND pending_amount > 0",
-                "pagar" => "SELECT COUNT(*) cantidad, COALESCE(SUM(pending_amount),0) saldo FROM payables WHERE status <> 'CANCELADO' AND pending_amount > 0"
-            ];
-
-            foreach ($consultasSaldo as $clave => $sql) {
-                $result = $this->conn->query($sql);
-                if (!$result) throw new RuntimeException($this->conn->error);
-                $resultados[$clave] = $result->fetch_assoc();
-                $result->free();
-            }
-
-            $json["status"] = "ok";
-            $json["answer"] = "Resumen consultado correctamente.";
-            $json["results"] = [
-                "periodo" => ["inicio"=>$inicio,"fin"=>$fin],
-                "ventas" => $resultados["ventas"],
-                "salidas" => $resultados["salidas"],
-                "caja" => $resultados["caja"],
-                "cobrar" => $resultados["cobrar"],
-                "pagar" => $resultados["pagar"],
-                "ultimas_ventas" => $resultados["ultimas_ventas"],
-                "movimientos" => $resultados["movimientos"]
-            ];
-            $json["code"] = 200;
-
-        } catch (Throwable $e) {
-            
-            $json = ["status"=>"error","answer"=>"No fue posible obtener el resumen contable.","code"=>500];
+        if (
+            !preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/', $inicio) ||
+            !preg_match('/\A[0-9]{4}-[0-9]{2}-[0-9]{2}\z/', $fin)
+        ) {
+            throw new InvalidArgumentException(
+                "Selecciona un rango de fechas válido."
+            );
         }
+
+        $fechaInicio = DateTime::createFromFormat("!Y-m-d", $inicio);
+        $fechaFin = DateTime::createFromFormat("!Y-m-d", $fin);
+
+        if (
+            !$fechaInicio ||
+            !$fechaFin ||
+            $fechaInicio->format("Y-m-d") !== $inicio ||
+            $fechaFin->format("Y-m-d") !== $fin ||
+            $inicio > $fin
+        ) {
+            throw new InvalidArgumentException(
+                "Selecciona un rango de fechas válido."
+            );
+        }
+
+        if ($fechaInicio->diff($fechaFin)->days > 366) {
+            throw new InvalidArgumentException(
+                "El periodo máximo permitido es de 366 días."
+            );
+        }
+
+        $corp = $this->corpClientes();
+
+        $consultasPeriodo = [
+            "ventas" => "
+                SELECT COUNT(*) AS cantidad,
+                       COALESCE(SUM(total_amount), 0) AS importe
+                FROM sales
+                WHERE corp_id = ?
+                  AND eliminado = 0
+                  AND cancelado = 0
+                  AND created_at >= ?
+                  AND created_at < DATE_ADD(?, INTERVAL 1 DAY)
+            ",
+
+            "salidas" => "
+                SELECT COUNT(*) AS cantidad,
+                       COALESCE(SUM(amount), 0) AS importe
+                FROM account_moves
+                WHERE corp_id = ?
+                  AND type = 'SALIDA'
+                  AND status = 'PAGADO'
+                  AND `date` >= ?
+                  AND `date` < DATE_ADD(?, INTERVAL 1 DAY)
+            ",
+
+            "ultimas_ventas" => "
+                SELECT id, client_name, payment_method,
+                       total_amount, created_at
+                FROM sales
+                WHERE corp_id = ?
+                  AND eliminado = 0
+                  AND cancelado = 0
+                  AND created_at >= ?
+                  AND created_at < DATE_ADD(?, INTERVAL 1 DAY)
+                ORDER BY created_at DESC, id DESC
+                LIMIT 8
+            ",
+
+            "movimientos" => "
+                SELECT id, `date`, type, origin,
+                       user_reference_name, amount, status
+                FROM account_moves
+                WHERE corp_id = ?
+                  AND `date` >= ?
+                  AND `date` < DATE_ADD(?, INTERVAL 1 DAY)
+                ORDER BY `date` DESC, id DESC
+                LIMIT 8
+            "
+        ];
+
+        $resultados = [];
+
+        foreach ($consultasPeriodo as $clave => $sql) {
+
+            $filas = $this->filasCosteo(
+                $sql,
+                [$corp, $inicio, $fin]
+            );
+
+            $resultados[$clave] = in_array(
+                $clave,
+                ["ultimas_ventas", "movimientos"],
+                true
+            ) ? $filas : $filas[0];
+
+        }
+
+        $consultasSaldo = [
+            "caja" => "
+                SELECT COUNT(*) AS cantidad,
+                       COALESCE(SUM(current_balance), 0) AS saldo
+                FROM cash_registers
+                WHERE corp_id = ?
+                  AND kind = 'CASH'
+                  AND is_active = 1
+            ",
+
+            "cobrar" => "
+                SELECT COUNT(*) AS cantidad,
+                       COALESCE(SUM(pending_amount), 0) AS saldo
+                FROM receivables
+                WHERE corp_id = ?
+                  AND status <> 'CANCELADO'
+                  AND pending_amount > 0
+            ",
+
+            "pagar" => "
+                SELECT COUNT(*) AS cantidad,
+                       COALESCE(SUM(pending_amount), 0) AS saldo
+                FROM payables
+                WHERE corp_id = ?
+                  AND status <> 'CANCELADO'
+                  AND pending_amount > 0
+            "
+        ];
+
+        foreach ($consultasSaldo as $clave => $sql) {
+            $resultados[$clave] = $this->filaCosteo(
+                $sql,
+                [$corp]
+            );
+        }
+
+        $json["status"] = "ok";
+        $json["answer"] = "Resumen consultado correctamente.";
+        $json["results"] = [
+            "periodo" => [
+                "inicio" => $inicio,
+                "fin" => $fin
+            ],
+            "ventas" => $resultados["ventas"],
+            "salidas" => $resultados["salidas"],
+            "caja" => $resultados["caja"],
+            "cobrar" => $resultados["cobrar"],
+            "pagar" => $resultados["pagar"],
+            "ultimas_ventas" => $resultados["ultimas_ventas"],
+            "movimientos" => $resultados["movimientos"]
+        ];
+        $json["code"] = 200;
+
+    } catch (InvalidArgumentException $e) {
+
+        $json = [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (Throwable $e) {
+
+        error_log("Resumen contable: " . $e->getMessage());
+
+        $json = [
+            "status" => "error",
+            "answer" => "No fue posible obtener el resumen contable.",
+            "code" => 500
+        ];
+
     }
 
     return $json;
 }
-
-
 
 private function ejecutarSqlVenta($sql, $tipos = '', $parametros = []) {
     $stmt = $this->conn->prepare($sql);
@@ -897,8 +1047,14 @@ $json["results"] = [
         if ($cotizacion) {
             $usuario = $this->filaCosteo(
                 "SELECT id FROM users
-                 WHERE corp_id=? AND id=? AND is_active=1 LIMIT 1",
-                [$corp, $this->usuarioOperador]
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND is_active = 1
+                 LIMIT 1",
+                [
+                    $this->corpOrigenId,
+                    $this->usuarioOperador
+                ]
             );
 
             if (!$usuario) {
@@ -1199,9 +1355,13 @@ private function fechaOperacion($datos, $cajaId = null, $permitirSoloFecha = fal
     if ($cajaId !== null && $cajaId > 0) {
         $stmt = $this->ejecutarSqlVenta(
             "SELECT opened_at FROM cash_shifts
-             WHERE cash_register_id = ? AND status = 'ABIERTO'
-             ORDER BY id DESC LIMIT 1",
-            "i", [$cajaId]
+             WHERE corp_id = ?
+               AND cash_register_id = ?
+               AND status = 'ABIERTO'
+             ORDER BY id DESC
+             LIMIT 1",
+            "si",
+            [$this->corpClientes(), $cajaId]
         );
         $turno = $stmt->get_result()->fetch_assoc();
         $stmt->close();
@@ -1228,24 +1388,54 @@ public function getCajasVenta() {
     $json = [];
 
     if (!$this->conn) {
-        $json = ['status'=>'error','answer'=>'No existe conexión con MySQL.','code'=>500];
-    } else {
-        try {
-                        
-            $cajas = [];
-            $stmt = $this->ejecutarSqlVenta("SELECT r.id,r.name,r.current_balance FROM cash_registers r WHERE r.kind='CASH' AND r.is_active=1 AND EXISTS (SELECT 1 FROM cash_shifts s WHERE s.cash_register_id=r.id AND s.status='ABIERTO') ORDER BY r.name ASC");
-            $result = $stmt->get_result();
+        return [
+            "status" => "error",
+            "answer" => "No existe conexión con MySQL.",
+            "code" => 500
+        ];
+    }
 
-            while ($fila = $result->fetch_assoc()) {
-                $fila['id'] = (int)$fila['id'];
-                $cajas[] = $fila;
-            }
-            $stmt->close();
-            $json = ['status'=>'ok','answer'=>'Cajas consultadas correctamente.','results'=>$cajas,'code'=>200];
-        } catch (Throwable $e) {
-            
-            $json = ['status'=>'error','answer'=>'No fue posible consultar las cajas.','code'=>500];
+    try {
+
+        $cajas = $this->filasCosteo(
+            "SELECT r.id, r.name, r.current_balance
+             FROM cash_registers r
+             WHERE r.corp_id = ?
+               AND r.kind = 'CASH'
+               AND r.is_active = 1
+               AND EXISTS (
+                   SELECT 1
+                   FROM cash_shifts s
+                   WHERE s.corp_id = r.corp_id
+                     AND s.cash_register_id = r.id
+                     AND s.status = 'ABIERTO'
+               )
+             ORDER BY r.name ASC",
+            [$this->corpClientes()]
+        );
+
+        foreach ($cajas as &$caja) {
+            $caja["id"] = (int)$caja["id"];
         }
+        unset($caja);
+
+        $json = [
+            "status" => "ok",
+            "answer" => "Cajas consultadas correctamente.",
+            "results" => $cajas,
+            "code" => 200
+        ];
+
+    } catch (Throwable $e) {
+
+        error_log("Consultar cajas de venta: " . $e->getMessage());
+
+        $json = [
+            "status" => "error",
+            "answer" => "No fue posible consultar las cajas.",
+            "code" => 500
+        ];
+
     }
 
     return $json;
@@ -1320,6 +1510,7 @@ public function getVentas($data = []) {
                     OR EXISTS (
                         SELECT 1 FROM sale_items si
                         WHERE si.sale_id = s.id
+                        AND si.corp_id = s.corp_id
                         AND si.manual_name LIKE ? ESCAPE '!'
                     )
                 )";
@@ -1371,12 +1562,16 @@ public function getVentas($data = []) {
             if ($ids) {
                 $marcas = implode(",", array_fill(0, count($ids), "?"));
 
-                $stmt = $this->ejecutarSqlVenta(
-                    "SELECT sale_id, quantity, price, total, manual_name, manual_code, unit_code AS unidad 
-                    FROM sale_items WHERE sale_id IN (" . $marcas . ")
-                    ORDER BY sale_id, id",
-                    str_repeat("i", count($ids)), $ids
-                );
+               $stmt = $this->ejecutarSqlVenta(
+    "SELECT sale_id, quantity, price, total,
+            manual_name, manual_code, unit_code AS unidad
+     FROM sale_items
+     WHERE corp_id = ?
+       AND sale_id IN (" . $marcas . ")
+     ORDER BY sale_id, id",
+    "s" . str_repeat("i", count($ids)),
+    array_merge([$this->corpClientes()], $ids)
+);
 
                 $items = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
                 $stmt->close();
@@ -1453,11 +1648,13 @@ private function validarCobrosCancelacion(
         }
 
         $abonos = $this->filasCosteo(
-            "SELECT * FROM account_settlements
-             WHERE account_type='COBRAR' AND account_id=?
-             ORDER BY id".$lock,
-            [$cuenta["id"]]
-        );
+    "SELECT * FROM account_settlements
+     WHERE corp_id = ?
+       AND account_type='COBRAR'
+       AND account_id=?
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $cuenta["id"]]
+);
 
     } elseif ($cuentas || $inicial !== $total || $saldo !== 0) {
         throw new InvalidArgumentException("El cobro original presenta inconsistencias.",409);
@@ -1466,11 +1663,15 @@ private function validarCobrosCancelacion(
     // VALIDAR COBRO INICIAL
 
     $movimientos = $this->filasCosteo(
-        "SELECT * FROM account_moves
-         WHERE (link_type='VENTA' AND link_id=?) OR ticket_number=?
-         ORDER BY id".$lock,
-        [$id,$folio]
-    );
+    "SELECT * FROM account_moves
+     WHERE corp_id = ?
+       AND (
+           (link_type='VENTA' AND link_id=?)
+           OR ticket_number=?
+       )
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $id, $folio]
+);
 
     $cajaInicial = (int)$venta["cash_register_id"];
 
@@ -1496,12 +1697,17 @@ private function validarCobrosCancelacion(
         $cobros[] = $m;
 
     } elseif ($movimientos || $cajaInicial > 0 ||
-        $this->filaCosteo(
-            "SELECT id FROM cash_flows WHERE reference=? LIMIT 1".$lock,
-            [$folio]
-        )) {
-        throw new InvalidArgumentException("Existen cobros iniciales inesperados.",409);
-    }
+    $this->filaCosteo(
+        "SELECT id FROM cash_flows
+         WHERE corp_id = ?
+           AND reference=?
+         LIMIT 1".$lock,
+        [$this->corpClientes(), $folio]
+    )) {
+    throw new InvalidArgumentException(
+        "Existen cobros iniciales inesperados.", 409
+    );
+}
 
     // VALIDAR ABONOS INDIVIDUALES Y GLOBALES
 
@@ -1526,9 +1732,12 @@ private function validarCobrosCancelacion(
 
     foreach (array_keys($grupos) as $movimientoId) {
         $m = $this->filaCosteo(
-            "SELECT * FROM account_moves WHERE id=? LIMIT 1".$lock,
-            [$movimientoId]
-        );
+    "SELECT * FROM account_moves
+     WHERE corp_id = ?
+       AND id=?
+     LIMIT 1".$lock,
+    [$this->corpClientes(), $movimientoId]
+);
 
         if (!$m || $m["type"] !== "ENTRADA" ||
             $m["link_type"] !== "CXC" || $m["status"] !== "PAGADO" ||
@@ -1538,11 +1747,13 @@ private function validarCobrosCancelacion(
 
         // Un abono global puede pertenecer a varias cuentas.
 
-        $aplicaciones = $this->filasCosteo(
-            "SELECT * FROM account_settlements
-             WHERE account_move_id=? ORDER BY id".$lock,
-            [$movimientoId]
-        );
+       $aplicaciones = $this->filasCosteo(
+    "SELECT * FROM account_settlements
+     WHERE corp_id = ?
+       AND account_move_id=?
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $movimientoId]
+);
 
         $sumaMovimiento = 0;
         $cuentasMovimiento = [];
@@ -1574,10 +1785,13 @@ private function validarCobrosCancelacion(
 
     if ($cuenta) {
         $movimientosCuenta = $this->filasCosteo(
-            "SELECT id FROM account_moves
-             WHERE link_type='CXC' AND link_id=? ORDER BY id".$lock,
-            [$cuenta["id"]]
-        );
+    "SELECT id FROM account_moves
+     WHERE corp_id = ?
+       AND link_type='CXC'
+       AND link_id=?
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $cuenta["id"]]
+);
 
         foreach ($movimientosCuenta as $m) {
             if (!isset($grupos[(int)$m["id"]])) {
@@ -1592,9 +1806,12 @@ private function validarCobrosCancelacion(
 
     foreach ($cobros as $m) {
         $registros = $this->filasCosteo(
-            "SELECT * FROM cash_flows WHERE reference=? ORDER BY id".$lock,
-            [$m["ticket_number"]]
-        );
+    "SELECT * FROM cash_flows
+     WHERE corp_id = ?
+       AND reference=?
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $m["ticket_number"]]
+);
 
         if ($m["origin"] === "CAJA") {
             $f = $registros[0] ?? null;
@@ -1639,8 +1856,12 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
     }
 
     $cuentas = $this->filasCosteo(
-        "SELECT * FROM receivables WHERE sale_id=? ORDER BY id".$lock, [$id]
-    );
+    "SELECT * FROM receivables
+     WHERE corp_id = ?
+       AND sale_id=?
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $id]
+);
 
     $venta = $this->filaCosteo(
         "SELECT * FROM sales WHERE corp_id=? AND id=? LIMIT 1".$lock,
@@ -1747,13 +1968,18 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
             throw new InvalidArgumentException("La venta tiene abonos o saldos inconsistentes.", 409);
         }
 
-        if ($this->filaCosteo(
-            "SELECT id FROM account_settlements
-             WHERE account_type='COBRAR' AND account_id=? LIMIT 1".$lock,
-            [$cuenta["id"]]
-        )) {
-            throw new InvalidArgumentException("La venta tiene abonos registrados.", 409);
-        }
+       if ($this->filaCosteo(
+    "SELECT id FROM account_settlements
+     WHERE corp_id = ?
+       AND account_type='COBRAR'
+       AND account_id=?
+     LIMIT 1".$lock,
+    [$this->corpClientes(), $cuenta["id"]]
+)) {
+    throw new InvalidArgumentException(
+        "La venta tiene abonos registrados.", 409
+    );
+}
 
     } elseif ($cuentas ||
         $this->centavosVenta($venta["initial_paid"]) !== $total ||
@@ -1766,17 +1992,26 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
     if ($efectivo) {
         $idCaja = (int)$venta["cash_register_id"];
 
-        $caja = $this->filaCosteo(
-            "SELECT id, name, current_balance FROM cash_registers
-             WHERE id=? AND kind='CASH' AND is_active=1 LIMIT 1".$lock,
-            [$idCaja]
-        );
+       $caja = $this->filaCosteo(
+    "SELECT id, name, current_balance
+     FROM cash_registers
+     WHERE corp_id = ?
+       AND id=?
+       AND kind='CASH'
+       AND is_active=1
+     LIMIT 1".$lock,
+    [$this->corpClientes(), $idCaja]
+);
 
         $turno = $this->filaCosteo(
-            "SELECT id, opening_flow_id, opened_at FROM cash_shifts
-             WHERE cash_register_id=? AND status='ABIERTO' LIMIT 1".$lock,
-            [$idCaja]
-        );
+    "SELECT id, opening_flow_id, opened_at
+     FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id=?
+       AND status='ABIERTO'
+     LIMIT 1".$lock,
+    [$this->corpClientes(), $idCaja]
+);
 
         if (!$caja || !$turno) {
             throw new InvalidArgumentException("La caja original no tiene un turno abierto.", 409);
@@ -1793,10 +2028,13 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         }
 
         $flujos = $this->filasCosteo(
-            "SELECT * FROM cash_flows
-             WHERE cash_register_id=? AND reference=? ORDER BY id".$lock,
-            [$idCaja, $folio]
-        );
+    "SELECT * FROM cash_flows
+     WHERE corp_id = ?
+       AND cash_register_id=?
+       AND reference=?
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $idCaja, $folio]
+);
 
         if (count($flujos) !== 1) {
             throw new InvalidArgumentException("No se encontró un movimiento único de efectivo.", 409);
@@ -1812,23 +2050,36 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         }
 
     } elseif ($venta["cash_register_id"] !== null ||
-        $this->filaCosteo(
-            "SELECT id FROM cash_flows WHERE reference=? LIMIT 1".$lock,
-            [$folio]
-        )) {
-        throw new InvalidArgumentException("La venta tiene movimientos de efectivo inesperados.", 409);
-    }
+    $this->filaCosteo(
+        "SELECT id FROM cash_flows
+         WHERE corp_id = ?
+           AND reference=?
+         LIMIT 1".$lock,
+        [$this->corpClientes(), $folio]
+    )) {
+    throw new InvalidArgumentException(
+        "La venta tiene movimientos de efectivo inesperados.", 409
+    );
+}
 
     // VALIDAR MOVIMIENTO CONTABLE
 
-    $movimientos = $this->filasCosteo(
-        "SELECT * FROM account_moves
-         WHERE (link_type='VENTA' AND link_id=?)
-            OR ticket_number=?
-            OR (link_type='CXC' AND link_id=?)
-         ORDER BY id".$lock,
-        [$id, $folio, $cuenta["id"] ?? null]
-    );
+   $movimientos = $this->filasCosteo(
+    "SELECT * FROM account_moves
+     WHERE corp_id = ?
+       AND (
+           (link_type='VENTA' AND link_id=?)
+           OR ticket_number=?
+           OR (link_type='CXC' AND link_id=?)
+       )
+     ORDER BY id".$lock,
+    [
+        $this->corpClientes(),
+        $id,
+        $folio,
+        $cuenta["id"] ?? null
+    ]
+);
 
     if ($credito) {
         if ($movimientos) {
@@ -1859,24 +2110,28 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
     // VALIDAR OPERACIONES DEPENDIENTES
 
     $validaciones = [
-        [
-            "SELECT id FROM vales_material WHERE corp_id=? AND venta_id=?".
-            ($cancelacion ? " AND estado<>'ANULADO'" : "")." LIMIT 1",
-            [$corp,$id],
-            "La venta tiene vales de material asociados."
-        ],
-        [
-            "SELECT id FROM refund_requests WHERE sale_id=?".
-            ($cancelacion ? " AND status<>'RECHAZADO'" : "")." LIMIT 1",
-            [$id],
-            "La venta tiene solicitudes de devolución."
-        ],
-        [
-            "SELECT id FROM refunds WHERE sale_id=? LIMIT 1",
-            [$id],
-            "La venta tiene devoluciones registradas."
-        ]
-    ];
+    [
+        "SELECT id FROM vales_material
+         WHERE corp_id=? AND venta_id=?".
+        ($cancelacion ? " AND estado<>'ANULADO'" : "")." LIMIT 1",
+        [$corp, $id],
+        "La venta tiene vales de material asociados."
+    ],
+    [
+        "SELECT id FROM refund_requests
+         WHERE corp_id = ? AND sale_id=?".
+        ($cancelacion ? " AND status<>'RECHAZADO'" : "")." LIMIT 1",
+        [$this->corpClientes(), $id],
+        "La venta tiene solicitudes de devolución."
+    ],
+    [
+        "SELECT id FROM refunds
+         WHERE corp_id = ? AND sale_id=?
+         LIMIT 1",
+        [$this->corpClientes(), $id],
+        "La venta tiene devoluciones registradas."
+    ]
+];
 
     foreach ($validaciones as $v) {
         if ($this->filaCosteo($v[0].$lock,$v[1])) {
@@ -1884,9 +2139,13 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         }
     }
 
-    $items = $this->filasCosteo(
-        "SELECT * FROM sale_items WHERE sale_id=? ORDER BY id".$lock, [$id]
-    );
+   $items = $this->filasCosteo(
+    "SELECT * FROM sale_items
+     WHERE corp_id = ?
+       AND sale_id=?
+     ORDER BY id".$lock,
+    [$this->corpClientes(), $id]
+);
 
     if (!$items) {
         throw new InvalidArgumentException("La venta no tiene artículos.", 409);
@@ -2173,18 +2432,24 @@ public function cancelarVenta(array $data = []): array {
                 $cajaId = $this->idCosteo($data,"caja_id");
 
                 $caja = $this->filaCosteo(
-                    "SELECT id,current_balance FROM cash_registers
-                     WHERE id=? AND kind='CASH' AND is_active=1
-                     LIMIT 1 FOR UPDATE",
-                    [$cajaId]
-                );
+    "SELECT id,current_balance
+     FROM cash_registers
+     WHERE corp_id = ?
+       AND id=?
+       AND kind='CASH'
+       AND is_active=1
+     LIMIT 1 FOR UPDATE",
+    [$this->corpClientes(), $cajaId]
+);
 
                 $turno = $this->filaCosteo(
-                    "SELECT id FROM cash_shifts
-                     WHERE cash_register_id=? AND status='ABIERTO'
-                     LIMIT 1 FOR UPDATE",
-                    [$cajaId]
-                );
+    "SELECT id FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id=?
+       AND status='ABIERTO'
+     LIMIT 1 FOR UPDATE",
+    [$this->corpClientes(), $cajaId]
+);
 
                 if (!$caja || !$turno) {
                     throw new InvalidArgumentException(
@@ -2206,12 +2471,22 @@ public function cancelarVenta(array $data = []): array {
 
         if ($credito) {
             $stmt = $this->ejecutarSqlVenta(
-                "UPDATE receivables SET status='CANCELADO',updated_at=NOW()
-                 WHERE id=? AND sale_id=?
-                 AND status IN ('PENDIENTE','PAGADO')
-                 AND paid_amount=?",
-                "iis",[$cuenta["id"],$id,$importeDevuelto]
-            );
+    "UPDATE receivables
+     SET status='CANCELADO',
+         updated_at=NOW()
+     WHERE corp_id = ?
+       AND id=?
+       AND sale_id=?
+       AND status IN ('PENDIENTE','PAGADO')
+       AND paid_amount=?",
+    "siis",
+    [
+        $this->corpClientes(),
+        $cuenta["id"],
+        $id,
+        $importeDevuelto
+    ]
+);
 
             $afectados = $stmt->affected_rows;
             $stmt->close();
@@ -2257,52 +2532,90 @@ public function cancelarVenta(array $data = []): array {
             $refMovimiento = $r["referencia"] ?? $codigo;
 
             $this->ejecutarSqlVenta(
-                "INSERT INTO refunds
-                 (sale_id,code,amount,cash_register_id,origin,
-                  bank_reference,note,created_at)
-                 VALUES (?,?,?,?,?,?,?,?)",
-                "ississss",[
-                    $id,$codigo,$importe,$idCaja,$origen,
-                    $r["referencia"],$descripcion,$fecha
-                ]
-            )->close();
+    "INSERT INTO refunds (
+        corp_id,
+        sale_id,code,amount,cash_register_id,origin,
+        bank_reference,note,created_at
+    ) VALUES (?,?,?,?,?,?,?,?,?)",
+    "sississss",
+    [
+        $this->corpClientes(),
+        $id,
+        $codigo,
+        $importe,
+        $idCaja,
+        $origen,
+        $r["referencia"],
+        $descripcion,
+        $fecha
+    ]
+)->close();
 
             $this->ejecutarSqlVenta(
-                "INSERT INTO account_moves
-                 (`date`,`type`,`origin`,cash_register_id,
-                  user_reference_name,reference,amount,user_id,
-                  link_type,link_id,ticket_number,status,
-                  note,notes,created_at,updated_at)
-                 VALUES (?,'SALIDA',?,?,?,?,?,?,'VENTA',?,?,
-                         'PAGADO',?,?,?,?)",
-                "ssisssiisssss",[
-                    $fecha,$origen,$idCaja,$venta["client_name"],
-                    $refMovimiento,$importe,$this->usuarioOperador,
-                    $id,$codigo,$descripcion,
-                    "Reembolso por cancelación de venta.",
-                    $fecha,$fecha
-                ]
-            )->close();
+    "INSERT INTO account_moves (
+        corp_id,
+        `date`,`type`,`origin`,cash_register_id,
+        user_reference_name,reference,amount,user_id,
+        link_type,link_id,ticket_number,status,
+        note,notes,created_at,updated_at
+    ) VALUES (?,?,'SALIDA',?,?,?,?,?,?,'VENTA',?,?,
+              'PAGADO',?,?,?,?)",
+    "sssisssiisssss",
+    [
+        $this->corpClientes(),
+        $fecha,
+        $origen,
+        $idCaja,
+        $venta["client_name"],
+        $refMovimiento,
+        $importe,
+        $this->usuarioOperador,
+        $id,
+        $codigo,
+        $descripcion,
+        "Reembolso por cancelación de venta.",
+        $fecha,
+        $fecha
+    ]
+)->close();
 
             if ($origen === "CAJA") {
                 $this->ejecutarSqlVenta(
-                    "INSERT INTO cash_flows
-                     (cash_register_id,user_id,amount,`type`,
-                      description,reference,created_at)
-                     VALUES (?,?,?,'OUT',?,?,?)",
-                    "iissss",[
-                        $idCaja,$this->usuarioOperador,$importe,
-                        $descripcion,$codigo,$fecha
-                    ]
-                )->close();
+    "INSERT INTO cash_flows (
+        corp_id,
+        cash_register_id,user_id,amount,`type`,
+        description,reference,created_at
+    ) VALUES (?,?,?,?,'OUT',?,?,?)",
+    "siissss",
+    [
+        $this->corpClientes(),
+        $idCaja,
+        $this->usuarioOperador,
+        $importe,
+        $descripcion,
+        $codigo,
+        $fecha
+    ]
+)->close();
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "UPDATE cash_registers
-                     SET current_balance=current_balance-?,updated_at=?
-                     WHERE id=? AND kind='CASH' AND is_active=1
-                     AND current_balance>=?",
-                    "ssis",[$importe,$fecha,$idCaja,$importe]
-                );
+    "UPDATE cash_registers
+     SET current_balance=current_balance-?,
+         updated_at=?
+     WHERE corp_id = ?
+       AND id=?
+       AND kind='CASH'
+       AND is_active=1
+       AND current_balance>=?",
+    "sssis",
+    [
+        $importe,
+        $fecha,
+        $this->corpClientes(),
+        $idCaja,
+        $importe
+    ]
+);
 
                 $afectados = $stmt->affected_rows;
                 $stmt->close();
@@ -2518,9 +2831,12 @@ private function actualizarVentaExistente(
     // ACTUALIZAR ARTÍCULOS
 
     $stmt = $this->ejecutarSqlVenta(
-        "DELETE FROM sale_items WHERE sale_id=?", "i", [$id]
-    );
-
+    "DELETE FROM sale_items
+     WHERE corp_id = ?
+       AND sale_id=?",
+    "si",
+    [$this->corpClientes(), $id]
+);
     $eliminados = $stmt->affected_rows;
     $stmt->close();
 
@@ -2534,50 +2850,91 @@ private function actualizarVentaExistente(
 
     if ($credito) {
         $stmt = $this->ejecutarSqlVenta(
-            "UPDATE receivables SET
-                client_id=?, client_name=?, total_amount=?,
-                created_at=?, updated_at=NOW()
-             WHERE id=? AND sale_id=?
-               AND status='PENDIENTE' AND paid_amount=0",
-            "isssii", [
-                $datos["clienteId"], $datos["cliente"], $total,
-                $fechaOperacion, $cuenta["id"], $id
-            ]
-        );
+    "UPDATE receivables SET
+        client_id=?,
+        client_name=?,
+        total_amount=?,
+        created_at=?,
+        updated_at=NOW()
+     WHERE corp_id = ?
+       AND id=?
+       AND sale_id=?
+       AND status='PENDIENTE'
+       AND paid_amount=0",
+    "issssii",
+    [
+        $datos["clienteId"],
+        $datos["cliente"],
+        $total,
+        $fechaOperacion,
+        $this->corpClientes(),
+        $cuenta["id"],
+        $id
+    ]
+);
         $stmt->close();
 
     } else {
         $referenciaMovimiento = $referencia !== "" ? $referencia : $folio;
 
         $stmt = $this->ejecutarSqlVenta(
-            "UPDATE account_moves SET
-                amount=?, reference=?, user_reference_name=?,
-                notes=?, updated_at=NOW()
-             WHERE id=? AND link_type='VENTA' AND link_id=?",
-            "ssssii", [
-                $total, $referenciaMovimiento, $datos["vendedor"],
-                $datos["observaciones"], $movimiento["id"], $id
-            ]
-        );
+    "UPDATE account_moves SET
+        amount=?,
+        reference=?,
+        user_reference_name=?,
+        notes=?,
+        updated_at=NOW()
+     WHERE corp_id = ?
+       AND id=?
+       AND link_type='VENTA'
+       AND link_id=?",
+    "sssssii",
+    [
+        $total,
+        $referenciaMovimiento,
+        $datos["vendedor"],
+        $datos["observaciones"],
+        $this->corpClientes(),
+        $movimiento["id"],
+        $id
+    ]
+);
         $stmt->close();
 
         // AJUSTAR ÚNICAMENTE LA DIFERENCIA DE EFECTIVO
 
         if ($flujo && $diferencia !== 0) {
             $stmt = $this->ejecutarSqlVenta(
-                "UPDATE cash_flows SET amount=?
-                 WHERE id=? AND cash_register_id=? AND type='IN'",
-                "sii", [$total, $flujo["id"], $caja["id"]]
-            );
+    "UPDATE cash_flows SET amount=?
+     WHERE corp_id = ?
+       AND id=?
+       AND cash_register_id=?
+       AND type='IN'",
+    "ssii",
+    [
+        $total,
+        $this->corpClientes(),
+        $flujo["id"],
+        $caja["id"]
+    ]
+);
             $stmt->close();
 
             $stmt = $this->ejecutarSqlVenta(
-                "UPDATE cash_registers SET
-                    current_balance=current_balance+?,
-                    updated_at=NOW()
-                 WHERE id=? AND kind='CASH' AND is_active=1",
-                "si", [$ajuste, $caja["id"]]
-            );
+    "UPDATE cash_registers SET
+        current_balance=current_balance+?,
+        updated_at=NOW()
+     WHERE corp_id = ?
+       AND id=?
+       AND kind='CASH'
+       AND is_active=1",
+    "ssi",
+    [
+        $ajuste,
+        $this->corpClientes(),
+        $caja["id"]
+    ]
+);
 
             $actualizados = $stmt->affected_rows;
             $stmt->close();
@@ -3470,13 +3827,30 @@ $fechaCobro = $idCajaVenta !== null ? $fecha : $fechaOperacion;
                 $transaccion = true;
 
                 if ($idCajaVenta !== null) {
-                    $stmt = $this->ejecutarSqlVenta("SELECT id FROM cash_registers WHERE id = ? AND kind = 'CASH' AND is_active = 1 FOR UPDATE", 'i', [$idCajaVenta]);
+                    $stmt = $this->ejecutarSqlVenta(
+    "SELECT id FROM cash_registers
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $idCajaVenta]
+);
                     $cajaValida = $stmt->get_result()->fetch_assoc();
                     $stmt->close();
                     
                     if (!$cajaValida) throw new InvalidArgumentException('La caja seleccionada ya no está activa.');
                     
-                    $stmt = $this->ejecutarSqlVenta("SELECT id FROM cash_shifts WHERE cash_register_id = ? AND status = 'ABIERTO' LIMIT 1", "i", [$idCajaVenta]);
+                   $stmt = $this->ejecutarSqlVenta(
+    "SELECT id FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id = ?
+       AND status = 'ABIERTO'
+     LIMIT 1",
+    "si",
+    [$this->corpClientes(), $idCajaVenta]
+);
 $turnoAbierto = $stmt->get_result()->fetch_assoc();
 $stmt->close();
 if (!$turnoAbierto) throw new InvalidArgumentException("Debes abrir un turno de caja antes de recibir efectivo.");
@@ -3550,14 +3924,31 @@ $stmt = $this->ejecutarSqlVenta(
 );
                 $folio = $folioInicial !== null ? $folioInicial : 'N-' . str_pad((string)$idVenta, 8, '0', STR_PAD_LEFT);
 
-                $stmt = $this->ejecutarSqlVenta('UPDATE sales SET note_folio = ?, ticket_barcode = ? WHERE id = ?', 'ssi', [$folio,$folio,$idVenta]);
+                $stmt = $this->ejecutarSqlVenta(
+    "UPDATE sales
+     SET note_folio = ?,
+         ticket_barcode = ?
+     WHERE corp_id = ?
+       AND id = ?",
+    "sssi",
+    [
+        $folio,
+        $folio,
+        $this->corpClientes(),
+        $idVenta
+    ]
+);
+
                 $stmt->close();
 
 
 $stmtFecha = $this->ejecutarSqlVenta(
-    "SELECT created_at FROM sales WHERE id = ? LIMIT 1",
-    "i",
-    [$idVenta]
+    "SELECT created_at FROM sales
+     WHERE corp_id = ?
+       AND id = ?
+     LIMIT 1",
+    "si",
+    [$this->corpClientes(), $idVenta]
 );
 
 $filaFecha = $stmtFecha->get_result()->fetch_assoc();
@@ -3649,13 +4040,15 @@ if ($saldoCentavos > 0) {
 
 $stmt = $this->ejecutarSqlVenta(
     "INSERT INTO receivables (
+        corp_id,
         sale_id, client_id, client_name, user_id,
         total_amount, paid_amount, status, due_date,
         created_at, updated_at, description,
         document_reference, request_token
-    ) VALUES (?,?,?,?,?,?,'PENDIENTE',NULL,?,?,?,?,?)",
-    "iisisssssss",
+    ) VALUES (?,?,?,?,?,?,?,'PENDIENTE',NULL,?,?,?,?,?)",
+    "siisisssssss",
     [
+        $this->corpClientes(),
         $idVenta,
         $clienteId,
         $cliente,
@@ -3670,9 +4063,7 @@ $stmt = $this->ejecutarSqlVenta(
     ]
 );
 
-
-
-    $stmt->close();
+$stmt->close();
 }
 
 $etapa = "registrar_cobro";
@@ -3682,40 +4073,74 @@ $etapa = "registrar_cobro";
                     $notaMovimiento = 'Cobro inicial de venta';
 
                     $stmt = $this->ejecutarSqlVenta(
-                        "INSERT INTO account_moves (`date`,`type`,`origin`,cash_register_id,user_reference_name,reference,amount,user_id,link_type,link_id,ticket_number,status,note,notes,created_at,updated_at) VALUES (?,'VENTA',?,?,?,?,?,?,'VENTA',?,?,'PAGADO',?,?,?,?)",
-                        
-'ssisssiisssss', [
-    $fechaCobro,
-    $origen,
-    $idCajaVenta,
-    $vendedor,
-    $referenciaMovimiento,
-    $pagado,
-    $this->usuarioOperador,
-    $idVenta,
-    $folio,
-    $notaMovimiento,
-    $observaciones,
-    $fecha,
-    $fecha
-]
+    "INSERT INTO account_moves (
+        corp_id,
+        `date`,`type`,`origin`,cash_register_id,
+        user_reference_name,reference,amount,user_id,
+        link_type,link_id,ticket_number,status,
+        note,notes,created_at,updated_at
+    ) VALUES (?,?,'VENTA',?,?,?,?,?,?,'VENTA',?,?,
+              'PAGADO',?,?,?,?)",
+    "sssisssiisssss",
+    [
+        $this->corpClientes(),
+        $fechaCobro,
+        $origen,
+        $idCajaVenta,
+        $vendedor,
+        $referenciaMovimiento,
+        $pagado,
+        $this->usuarioOperador,
+        $idVenta,
+        $folio,
+        $notaMovimiento,
+        $observaciones,
+        $fecha,
+        $fecha
+    ]
+);
 
-                    );
                     $stmt->close();
 
                     if ($metodoCobro === 'EFECTIVO') {
                         $descripcion = 'Cobro de venta ' . $folio;
 
                         $stmt = $this->ejecutarSqlVenta(
-                            "INSERT INTO cash_flows (cash_register_id,user_id,amount,`type`,description,reference,created_at) VALUES (?,?,?,'IN',?,?,?)",
-                            'iissss', [$idCajaVenta,$this->usuarioOperador,$pagado,$descripcion,$folio,$fecha]
-                        );
+    "INSERT INTO cash_flows (
+        corp_id,
+        cash_register_id,user_id,amount,
+        `type`,description,reference,created_at
+    ) VALUES (?,?,?,?,'IN',?,?,?)",
+    "siissss",
+    [
+        $this->corpClientes(),
+        $idCajaVenta,
+        $this->usuarioOperador,
+        $pagado,
+        $descripcion,
+        $folio,
+        $fecha
+    ]
+);
+
                         $stmt->close();
 
                         $stmt = $this->ejecutarSqlVenta(
-                            "UPDATE cash_registers SET current_balance = current_balance + ?, updated_at = ? WHERE id = ? AND kind = 'CASH' AND is_active = 1",
-                            'ssi', [$pagado,$fecha,$idCajaVenta]
-                        );
+    "UPDATE cash_registers
+     SET current_balance = current_balance + ?,
+         updated_at = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1",
+    "sssi",
+    [
+        $pagado,
+        $fecha,
+        $this->corpClientes(),
+        $idCajaVenta
+    ]
+);
                         if ($stmt->affected_rows !== 1) throw new RuntimeException('No se pudo actualizar la caja.');
                         $stmt->close();
                     }
@@ -3824,7 +4249,9 @@ $stmt = $this->conn->prepare(
         r.pending_amount AS cuenta_saldo,
         r.status AS cuenta_estado
      FROM sales s
-     LEFT JOIN receivables r ON r.sale_id = s.id
+     LEFT JOIN receivables r
+    ON r.sale_id = s.id
+    AND r.corp_id = s.corp_id
      WHERE s.id = ?
        AND s.corp_id = ?
        AND s.sale_kind = 'NOTA'
@@ -3891,8 +4318,9 @@ $stmtItems = $this->conn->prepare(
      FROM sale_items si
 
      INNER JOIN sales s
-        ON s.id = si.sale_id
-        AND s.corp_id = ?
+    ON s.id = si.sale_id
+    AND s.corp_id = si.corp_id
+    AND s.corp_id = ?
 
      LEFT JOIN products p
         ON p.id = si.product_id
@@ -4400,18 +4828,29 @@ if ($modoFecha === "MANUAL") {
 
             if ($idCajaVenta !== null) {
                 $stmt = $this->ejecutarSqlVenta(
-                    "SELECT id FROM cash_registers WHERE id = ? AND kind = 'CASH' AND is_active = 1 FOR UPDATE",
-                    "i", [$idCajaVenta]
-                );
+    "SELECT id FROM cash_registers
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $idCajaVenta]
+);
                 $caja = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
                 if (!$caja) throw new InvalidArgumentException("La caja no existe o está inactiva.");
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "SELECT id FROM cash_shifts WHERE cash_register_id = ? AND status = 'ABIERTO' LIMIT 1 FOR UPDATE",
-                    "i", [$idCajaVenta]
-                );
+    "SELECT id FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id = ?
+       AND status = 'ABIERTO'
+     LIMIT 1 FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $idCajaVenta]
+);
                 $turno = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
@@ -4464,18 +4903,29 @@ $stmt = $this->ejecutarSqlVenta(
             $numero = "VR-" . str_pad((string)$idVenta, 8, "0", STR_PAD_LEFT);
 
             $stmt = $this->ejecutarSqlVenta(
-                "UPDATE sales SET ticket_barcode = ? WHERE id = ?",
-                "si", [$numero, $idVenta]
-            );
-            $stmt->close();
+    "UPDATE sales
+     SET ticket_barcode = ?
+     WHERE corp_id = ?
+       AND id = ?",
+    "ssi",
+    [
+        $numero,
+        $this->corpClientes(),
+        $idVenta
+    ]
+);
 
+$stmt->close();
 
 if ($modoFecha === "MANUAL") {
     $stmtFecha = $this->ejecutarSqlVenta(
-        "SELECT created_at FROM sales WHERE id = ? LIMIT 1",
-        "i",
-        [$idVenta]
-    );
+    "SELECT created_at FROM sales
+     WHERE corp_id = ?
+       AND id = ?
+     LIMIT 1",
+    "si",
+    [$this->corpClientes(), $idVenta]
+);
 
     $filaFecha = $stmtFecha->get_result()->fetch_assoc();
     $stmtFecha->close();
@@ -4541,24 +4991,72 @@ $this->guardarPlanInventarioVenta(
             $referenciaMovimiento = $referencia !== "" ? $referencia : $numero;
 
             $stmt = $this->ejecutarSqlVenta(
-                "INSERT INTO account_moves (`date`,`type`,`origin`,cash_register_id,user_reference_name,reference,amount,user_id,link_type,link_id,ticket_number,status,note,notes,created_at,updated_at) VALUES (?,'VENTA',?,?,?,?,?,?,'VENTA',?,?,'PAGADO',?,?,?,?)",
-                "ssisssiisssss",
-                [$fechaCobro, $origen, $idCajaVenta, "Mostrador", $referenciaMovimiento, $total, $usuario, $idVenta, $numero, "Cobro de venta rápida", $observaciones, $fecha, $fecha]
-            );
+    "INSERT INTO account_moves (
+        corp_id,
+        `date`,`type`,`origin`,cash_register_id,
+        user_reference_name,reference,amount,user_id,
+        link_type,link_id,ticket_number,status,
+        note,notes,created_at,updated_at
+    ) VALUES (?,?,'VENTA',?,?,?,?,?,?,'VENTA',?,?,
+              'PAGADO',?,?,?,?)",
+    "sssisssiisssss",
+    [
+        $this->corpClientes(),
+        $fechaCobro,
+        $origen,
+        $idCajaVenta,
+        "Mostrador",
+        $referenciaMovimiento,
+        $total,
+        $usuario,
+        $idVenta,
+        $numero,
+        "Cobro de venta rápida",
+        $observaciones,
+        $fecha,
+        $fecha
+    ]
+);
+
             $stmt->close();
 
             if ($idCajaVenta !== null) {
                 $stmt = $this->ejecutarSqlVenta(
-                    "INSERT INTO cash_flows (cash_register_id,user_id,amount,`type`,description,reference,created_at) VALUES (?,?,?,'IN',?,?,?)",
-                    "iissss",
-                    [$idCajaVenta, $usuario, $total, "Cobro venta rápida " . $numero, $numero, $fecha]
-                );
+    "INSERT INTO cash_flows (
+        corp_id,
+        cash_register_id,user_id,amount,`type`,
+        description,reference,created_at
+    ) VALUES (?,?,?,?,'IN',?,?,?)",
+    "siissss",
+    [
+        $this->corpClientes(),
+        $idCajaVenta,
+        $usuario,
+        $total,
+        "Cobro venta rápida " . $numero,
+        $numero,
+        $fecha
+    ]
+);
+
                 $stmt->close();
 
-                $stmt = $this->ejecutarSqlVenta(
-                    "UPDATE cash_registers SET current_balance = current_balance + ?, updated_at = ? WHERE id = ? AND kind = 'CASH' AND is_active = 1",
-                    "ssi", [$total, $fecha, $idCajaVenta]
-                );
+               $stmt = $this->ejecutarSqlVenta(
+    "UPDATE cash_registers
+     SET current_balance = current_balance + ?,
+         updated_at = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1",
+    "sssi",
+    [
+        $total,
+        $fecha,
+        $this->corpClientes(),
+        $idCajaVenta
+    ]
+);
 
                 if ($stmt->affected_rows !== 1) throw new RuntimeException("No se pudo actualizar el saldo de la caja.");
                 $stmt->close();
@@ -4666,24 +5164,45 @@ if (
     return $json;
 }
 
-
 private function resumenMovimientosCaja($cajaId, $inicioId, $finId = null) {
     $json = [];
+
     $extra = $finId === null ? "" : " AND id <= ?";
-    $parametros = [$cajaId, $inicioId];
-    $tipos = "ii";
+    $parametros = [
+        $this->corpClientes(),
+        $cajaId,
+        $inicioId
+    ];
+
+    $tipos = "sii";
 
     if ($finId !== null) {
         $parametros[] = $finId;
         $tipos .= "i";
     }
 
-    $sql = "SELECT COALESCE(SUM(CASE WHEN `type` = 'IN' THEN amount ELSE 0 END),0) AS ingresos,
-            COALESCE(SUM(CASE WHEN `type` = 'OUT' THEN amount ELSE 0 END),0) AS salidas,
-            COALESCE(MAX(id),0) AS ultimo
-            FROM cash_flows WHERE cash_register_id = ? AND id > ?" . $extra;
+    $sql = "SELECT
+                COALESCE(SUM(
+                    CASE WHEN `type` = 'IN' THEN amount ELSE 0 END
+                ), 0) AS ingresos,
 
-    $stmt = $this->ejecutarSqlVenta($sql, $tipos, $parametros);
+                COALESCE(SUM(
+                    CASE WHEN `type` = 'OUT' THEN amount ELSE 0 END
+                ), 0) AS salidas,
+
+                COALESCE(MAX(id), 0) AS ultimo
+
+            FROM cash_flows
+            WHERE corp_id = ?
+              AND cash_register_id = ?
+              AND id > ?" . $extra;
+
+    $stmt = $this->ejecutarSqlVenta(
+        $sql,
+        $tipos,
+        $parametros
+    );
+
     $resultado = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
@@ -4703,7 +5222,18 @@ public function getControlCaja($data = []) {
         $json["code"] = 500;
     } else {
         try {
-            $stmt = $this->ejecutarSqlVenta("SELECT id, name, current_balance FROM cash_registers WHERE kind = 'CASH' AND is_active = 1 ORDER BY name ASC");
+            $corp = $this->corpClientes();
+
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT id, name, current_balance
+                 FROM cash_registers
+                 WHERE corp_id = ?
+                   AND kind = 'CASH'
+                   AND is_active = 1
+                 ORDER BY name ASC",
+                "s",
+                [$corp]
+            );
             $cajas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
             $stmt->close();
 
@@ -4728,7 +5258,16 @@ public function getControlCaja($data = []) {
             $movimientos = [];
 
             if ($id > 0) {
-                $stmt = $this->ejecutarSqlVenta("SELECT * FROM cash_shifts WHERE cash_register_id = ? ORDER BY id DESC LIMIT 1", "i", [$id]);
+                $stmt = $this->ejecutarSqlVenta(
+                    "SELECT *
+                     FROM cash_shifts
+                     WHERE corp_id = ?
+                       AND cash_register_id = ?
+                     ORDER BY id DESC
+                     LIMIT 1",
+                    "si",
+                    [$corp, $id]
+                );
                 $turno = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
 
@@ -4764,17 +5303,22 @@ public function getControlCaja($data = []) {
                     }
 
                     $extra = $finId === null ? "" : " AND id <= ?";
-                    $parametros = [$id, $inicioId];
-                    $tipos = "ii";
+                    $parametros = [$corp, $id, $inicioId];
+                    $tipos = "sii";
 
                     if ($finId !== null) {
                         $parametros[] = $finId;
                         $tipos .= "i";
                     }
 
-                    $sql = "SELECT id, created_at, `type`, description, reference, amount
-                            FROM cash_flows WHERE cash_register_id = ? AND id > ?" . $extra . "
-                            ORDER BY id DESC LIMIT 15";
+                    $sql = "SELECT id, created_at, `type`,
+                                   description, reference, amount
+                            FROM cash_flows
+                            WHERE corp_id = ?
+                              AND cash_register_id = ?
+                              AND id > ?" . $extra . "
+                            ORDER BY id DESC
+                            LIMIT 15";
 
                     $stmt = $this->ejecutarSqlVenta($sql, $tipos, $parametros);
                     $movimientos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -4841,7 +5385,17 @@ public function abrirCaja($data) {
             }
             $transaccion = true;
 
-            $stmt = $this->ejecutarSqlVenta("SELECT id, current_balance FROM cash_registers WHERE id = ? AND kind = 'CASH' AND is_active = 1 FOR UPDATE", "i", [$id]);
+            $stmt = $this->ejecutarSqlVenta(
+    "SELECT id, current_balance
+     FROM cash_registers
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $id]
+);
             $caja = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
@@ -4849,7 +5403,15 @@ public function abrirCaja($data) {
                 throw new InvalidArgumentException("La caja seleccionada no existe o está inactiva.");
             }
 
-            $stmt = $this->ejecutarSqlVenta("SELECT id FROM cash_shifts WHERE cash_register_id = ? AND status = 'ABIERTO' LIMIT 1", "i", [$id]);
+            $stmt = $this->ejecutarSqlVenta(
+    "SELECT id FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id = ?
+       AND status = 'ABIERTO'
+     LIMIT 1",
+    "si",
+    [$this->corpClientes(), $id]
+);
             $turnoAbierto = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
@@ -4873,17 +5435,47 @@ public function abrirCaja($data) {
                 $descripcion = "Ajuste del fondo al abrir turno";
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "INSERT INTO cash_flows (cash_register_id, user_id, amount, `type`, description, reference, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    "iisssss",
-                    [$id, $this->usuarioOperador, $monto, $tipo, $descripcion, "AJUSTE_APERTURA", $fecha]
-                );
+    "INSERT INTO cash_flows (
+        corp_id,
+        cash_register_id,
+        user_id,
+        amount,
+        `type`,
+        description,
+        reference,
+        created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "siisssss",
+    [
+        $this->corpClientes(),
+        $id,
+        $this->usuarioOperador,
+        $monto,
+        $tipo,
+        $descripcion,
+        "AJUSTE_APERTURA",
+        $fecha
+    ]
+);
+
                 $stmt->close();
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "UPDATE cash_registers SET current_balance = ?, updated_at = ? WHERE id = ? AND kind = 'CASH' AND is_active = 1",
-                    "ssi",
-                    [$fondo, $fecha, $id]
-                );
+    "UPDATE cash_registers
+     SET current_balance = ?,
+         updated_at = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1",
+    "sssi",
+    [
+        $fondo,
+        $fecha,
+        $this->corpClientes(),
+        $id
+    ]
+);
 
                 if ($stmt->affected_rows !== 1) {
                     throw new RuntimeException("No se pudo actualizar el fondo inicial de la caja.");
@@ -4891,17 +5483,44 @@ public function abrirCaja($data) {
                 $stmt->close();
             }
 
-            $stmt = $this->ejecutarSqlVenta("SELECT COALESCE(MAX(id), 0) AS ultimo FROM cash_flows WHERE cash_register_id = ?", "i", [$id]);
+            $stmt = $this->ejecutarSqlVenta(
+    "SELECT COALESCE(MAX(id), 0) AS ultimo
+     FROM cash_flows
+     WHERE corp_id = ?
+       AND cash_register_id = ?",
+    "si",
+    [$this->corpClientes(), $id]
+);
             $ultimoMovimiento = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
             $base = (int)$ultimoMovimiento["ultimo"];
 
-            $stmt = $this->ejecutarSqlVenta(
-                "INSERT INTO cash_shifts (cash_register_id, user_id, opened_at, opening_balance, opening_flow_id, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'ABIERTO', ?, ?)",
-                "iississ",
-                [$id, $this->usuarioOperador, $fecha, $fondo, $base, $fecha, $fecha]
-            );
+           $stmt = $this->ejecutarSqlVenta(
+    "INSERT INTO cash_shifts (
+        corp_id,
+        cash_register_id,
+        user_id,
+        opened_at,
+        opening_balance,
+        opening_flow_id,
+        status,
+        created_at,
+        updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, 'ABIERTO', ?, ?)",
+    "siississ",
+    [
+        $this->corpClientes(),
+        $id,
+        $this->usuarioOperador,
+        $fecha,
+        $fondo,
+        $base,
+        $fecha,
+        $fecha
+    ]
+);
+
             $stmt->close();
 
             $turnoId = (int)$this->conn->insert_id;
@@ -5023,9 +5642,16 @@ if ($desgloseJson === false) {
             $transaccion = true;
 
             $stmt = $this->ejecutarSqlVenta(
-                "SELECT id, current_balance FROM cash_registers WHERE id = ? AND kind = 'CASH' AND is_active = 1 FOR UPDATE",
-                "i", [$idCaja]
-            );
+    "SELECT id, current_balance
+     FROM cash_registers
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $idCaja]
+);
             $caja = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
@@ -5034,9 +5660,15 @@ if ($desgloseJson === false) {
             }
 
             $stmt = $this->ejecutarSqlVenta(
-                "SELECT * FROM cash_shifts WHERE cash_register_id = ? AND status = 'ABIERTO' LIMIT 1 FOR UPDATE",
-                "i", [$idCaja]
-            );
+    "SELECT * FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id = ?
+       AND status = 'ABIERTO'
+     LIMIT 1 FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $idCaja]
+);
+
             $turno = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
@@ -5083,8 +5715,10 @@ $stmt = $this->ejecutarSqlVenta(
          difference_amount = ?,
          denomination_breakdown = ?,
          updated_at = ?
-     WHERE id = ? AND status = 'ABIERTO'",
-    "sisssssssi",
+     WHERE corp_id = ?
+       AND id = ?
+       AND status = 'ABIERTO'",
+    "sissssssssi",
     [
         $fecha,
         $ultimoMovimiento,
@@ -5095,6 +5729,7 @@ $stmt = $this->ejecutarSqlVenta(
         $diferenciaFormato,
         $desgloseJson,
         $fecha,
+        $this->corpClientes(),
         (int)$turno["id"]
     ]
 );
@@ -5152,50 +5787,57 @@ public function getEgresos() {
     $json = [];
 
     if (!$this->conn) {
-        $json["status"] = "error";
-        $json["answer"] = "No hay conexión con MySQL.";
-        $json["code"] = 500;
-    } else {
-        try {
-            $stmt = $this->ejecutarSqlVenta(
-                "SELECT r.id, r.name, r.current_balance
-                 FROM cash_registers r
-                 WHERE r.kind = 'CASH' AND r.is_active = 1
-                 AND EXISTS (
-                     SELECT 1 FROM cash_shifts s
-                     WHERE s.cash_register_id = r.id AND s.status = 'ABIERTO'
-                 ) ORDER BY r.name ASC"
+        return [
+            "status" => "error",
+            "answer" => "No hay conexión con MySQL.",
+            "code" => 500
+        ];
+    }
+
+    try {
+
+        $resultadoCajas = $this->getCajasVenta();
+
+        if (($resultadoCajas["status"] ?? "") !== "ok") {
+            throw new RuntimeException(
+                "No fue posible consultar las cajas."
             );
-
-            $cajas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-
-            $stmt = $this->ejecutarSqlVenta(
-                "SELECT id, `date`, origin, cash_register_id, user_reference_name,
-                 expense_category, reference, amount, ticket_number, note, notes
-                 FROM account_moves
-                 WHERE `type` = 'SALIDA' AND status = 'PAGADO'
-AND (link_type IS NULL OR link_type <> 'CXP')
-                 ORDER BY `date` DESC, id DESC LIMIT 20"
-            );
-
-            $egresos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
-            $stmt->close();
-
-            $json["status"] = "ok";
-            $json["answer"] = "Egresos consultados correctamente.";
-            $json["results"] = [
-                "cajas" => $cajas,
-                "egresos" => $egresos
-            ];
-            $json["code"] = 200;
-
-        } catch (Throwable $e) {
-            
-            $json["status"] = "error";
-            $json["answer"] = "No fue posible consultar los egresos.";
-            $json["code"] = 500;
         }
+
+        $cajas = $resultadoCajas["results"];
+
+        $egresos = $this->filasCosteo(
+            "SELECT id, `date`, origin, cash_register_id,
+                    user_reference_name, expense_category,
+                    reference, amount, ticket_number, note, notes
+             FROM account_moves
+             WHERE corp_id = ?
+               AND `type` = 'SALIDA'
+               AND status = 'PAGADO'
+               AND (link_type IS NULL OR link_type <> 'CXP')
+             ORDER BY `date` DESC, id DESC
+             LIMIT 20",
+            [$this->corpClientes()]
+        );
+
+        $json["status"] = "ok";
+        $json["answer"] = "Egresos consultados correctamente.";
+        $json["results"] = [
+            "cajas" => $cajas,
+            "egresos" => $egresos
+        ];
+        $json["code"] = 200;
+
+    } catch (Throwable $e) {
+
+        error_log("Consultar egresos: " . $e->getMessage());
+
+        $json = [
+            "status" => "error",
+            "answer" => "No fue posible consultar los egresos.",
+            "code" => 500
+        ];
+
     }
 
     return $json;
@@ -5248,9 +5890,15 @@ public function guardarEgreso($data) {
             }
 
             $stmt = $this->ejecutarSqlVenta(
-                "SELECT id, ticket_number FROM account_moves WHERE request_token = ? LIMIT 1",
-                "s", [$token]
-            );
+    "SELECT id, ticket_number
+     FROM account_moves
+     WHERE corp_id = ?
+       AND request_token = ?
+     LIMIT 1",
+    "ss",
+    [$this->corpClientes(), $token]
+);
+
             $anterior = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
@@ -5277,10 +5925,16 @@ public function guardarEgreso($data) {
 
                 if ($idCajaMovimiento !== null) {
                     $stmt = $this->ejecutarSqlVenta(
-                        "SELECT id, current_balance FROM cash_registers
-                         WHERE id = ? AND kind = 'CASH' AND is_active = 1 FOR UPDATE",
-                        "i", [$idCaja]
-                    );
+    "SELECT id, current_balance
+     FROM cash_registers
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $idCaja]
+);
                     $caja = $stmt->get_result()->fetch_assoc();
                     $stmt->close();
 
@@ -5289,10 +5943,14 @@ public function guardarEgreso($data) {
                     }
 
                     $stmt = $this->ejecutarSqlVenta(
-                        "SELECT id FROM cash_shifts
-                         WHERE cash_register_id = ? AND status = 'ABIERTO' LIMIT 1",
-                        "i", [$idCaja]
-                    );
+    "SELECT id FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id = ?
+       AND status = 'ABIERTO'
+     LIMIT 1",
+    "si",
+    [$this->corpClientes(), $idCaja]
+);
                     $turno = $stmt->get_result()->fetch_assoc();
                     $stmt->close();
 
@@ -5313,47 +5971,103 @@ public function guardarEgreso($data) {
                 $notaMovimiento = $categorias[$categoria];
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "INSERT INTO account_moves
-                    (`date`, `type`, `origin`, cash_register_id, user_reference_name,
-                    reference, amount, user_id, link_type, link_id, ticket_number,
-                    status, note, notes, created_at, updated_at, expense_category, request_token)
-                    VALUES (?, 'SALIDA', ?, ?, ?, ?, ?, ?, NULL, NULL, NULL,
-                    'PAGADO', ?, ?, ?, ?, ?, ?)",
-                    "ssisssissssss",
-                    [$fechaOperacion, $origen, $idCajaMovimiento, $beneficiario,
-                    $referencia, $monto, $this->usuarioOperador,
-                    $notaMovimiento, $notas, $fecha, $fecha, $categoria, $token]
-                );
+    "INSERT INTO account_moves (
+        corp_id,
+        `date`, `type`, `origin`,
+        cash_register_id, user_reference_name,
+        reference, amount, user_id,
+        link_type, link_id, ticket_number,
+        status, note, notes,
+        created_at, updated_at,
+        expense_category, request_token
+    ) VALUES (?, ?, 'SALIDA', ?, ?, ?, ?, ?, ?,
+              NULL, NULL, NULL,
+              'PAGADO', ?, ?, ?, ?, ?, ?)",
+    "sssisssissssss",
+    [
+        $this->corpClientes(),
+        $fechaOperacion,
+        $origen,
+        $idCajaMovimiento,
+        $beneficiario,
+        $referencia,
+        $monto,
+        $this->usuarioOperador,
+        $notaMovimiento,
+        $notas,
+        $fecha,
+        $fecha,
+        $categoria,
+        $token
+    ]
+);
+
                 $stmt->close();
 
                 $idEgreso = (int)$this->conn->insert_id;
                 $folio = "EG-" . str_pad((string)$idEgreso, 8, "0", STR_PAD_LEFT);
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "UPDATE account_moves SET ticket_number = ? WHERE id = ?",
-                    "si", [$folio, $idEgreso]
-                );
+    "UPDATE account_moves
+     SET ticket_number = ?
+     WHERE corp_id = ?
+       AND id = ?",
+    "ssi",
+    [
+        $folio,
+        $this->corpClientes(),
+        $idEgreso
+    ]
+);
+
                 $stmt->close();
 
                 if ($idCajaMovimiento !== null) {
                     $descripcion = "Egreso " . $folio . " - " . $beneficiario;
 
-                    $stmt = $this->ejecutarSqlVenta(
-                        "INSERT INTO cash_flows
-                        (cash_register_id, user_id, amount, `type`, description, reference, created_at)
-                        VALUES (?, ?, ?, 'OUT', ?, ?, ?)",
-                        "iissss",
-                        [$idCaja, $this->usuarioOperador, $monto, $descripcion, $folio, $fechaOperacion]
-                    );
+                   $stmt = $this->ejecutarSqlVenta(
+    "INSERT INTO cash_flows (
+        corp_id,
+        cash_register_id,
+        user_id,
+        amount,
+        `type`,
+        description,
+        reference,
+        created_at
+    ) VALUES (?, ?, ?, ?, 'OUT', ?, ?, ?)",
+    "siissss",
+    [
+        $this->corpClientes(),
+        $idCaja,
+        $this->usuarioOperador,
+        $monto,
+        $descripcion,
+        $folio,
+        $fechaOperacion
+    ]
+);
+
                     $stmt->close();
 
                     $stmt = $this->ejecutarSqlVenta(
-                        "UPDATE cash_registers
-                         SET current_balance = current_balance - ?, updated_at = ?
-                         WHERE id = ? AND kind = 'CASH' AND is_active = 1
-                         AND current_balance >= ?",
-                        "ssis", [$monto, $fecha, $idCaja, $monto]
-                    );
+    "UPDATE cash_registers
+     SET current_balance = current_balance - ?,
+         updated_at = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1
+       AND current_balance >= ?",
+    "sssis",
+    [
+        $monto,
+        $fecha,
+        $this->corpClientes(),
+        $idCaja,
+        $monto
+    ]
+);
 
                     if ($stmt->affected_rows !== 1) {
                         throw new RuntimeException("No fue posible descontar el saldo de la caja.");
@@ -5397,9 +6111,14 @@ public function guardarEgreso($data) {
             if ((int)$e->getCode() === 1062 && $token !== "") {
                 try {
                     $stmt = $this->ejecutarSqlVenta(
-                        "SELECT id, ticket_number FROM account_moves WHERE request_token = ? LIMIT 1",
-                        "s", [$token]
-                    );
+    "SELECT id, ticket_number
+     FROM account_moves
+     WHERE corp_id = ?
+       AND request_token = ?
+     LIMIT 1",
+    "ss",
+    [$this->corpClientes(), $token]
+);
                     $repetido = $stmt->get_result()->fetch_assoc();
                     $stmt->close();
 
@@ -5447,7 +6166,11 @@ public function getCuentas($data = []) {
             if (!in_array($estado,["TODAS","PENDIENTE","VENCIDO","PAGADO","CANCELADO","HOY"],true)) throw new InvalidArgumentException("Filtro de estado inválido.");
 
            
-            $where = " WHERE 1=1"; $tipos = ""; $params = [];
+            $corp = $this->corpClientes();
+
+            $where = " WHERE corp_id = ?";
+            $tipos = "s";
+            $params = [$corp];
 
             if ($tipo === "COBRAR" && isset($data["cliente_id"])) {
                 $clienteIdFiltro = filter_var(
@@ -5467,13 +6190,13 @@ public function getCuentas($data = []) {
                 $params[] = $clienteIdFiltro;
             }
 
-            $resumenWhere = " WHERE status <> 'CANCELADO'";
-            $resumenTipos = "";
-            $resumenParams = [];
+            $resumenWhere = " WHERE corp_id = ? AND status <> 'CANCELADO'";
+            $resumenTipos = "s";
+            $resumenParams = [$corp];
 
             if ($tipo === "COBRAR" && isset($clienteIdFiltro)) {
                 $resumenWhere .= " AND client_id = ?";
-                $resumenTipos = "i";
+                $resumenTipos .= "i";
                 $resumenParams[] = $clienteIdFiltro;
             }
 
@@ -5522,10 +6245,12 @@ $camposFechas = $tipo === "COBRAR"
     ? ", (SELECT s.created_at
            FROM sales s
            WHERE s.id = `$tabla`.sale_id
+           AND s.corp_id = `$tabla`.corp_id
            LIMIT 1) AS fecha_venta,
          (SELECT s.registered_at
            FROM sales s
            WHERE s.id = `$tabla`.sale_id
+           AND s.corp_id = `$tabla`.corp_id
            LIMIT 1) AS fecha_registro_utc"
     : ", NULL AS fecha_venta,
          NULL AS fecha_registro_utc";
@@ -5605,6 +6330,7 @@ public function crearCuenta($data) {
             $tipo = isset($data["tipo"]) ? $data["tipo"] : "";
             $meta = $this->metaCuenta($tipo);
             $tabla = $meta["tabla"]; $nombreCol = $meta["nombre"];
+            $corp = $this->corpClientes();
             $token = $this->textoVenta($data,"solicitud_id",32);
             $nombre = $this->textoVenta($data,"nombre",100);
             $referencia = $this->textoVenta($data,"referencia",80);
@@ -5675,8 +6401,17 @@ public function crearCuenta($data) {
                 if (!$fecha || $fecha->format("Y-m-d")!==$fechaVence) throw new InvalidArgumentException("Fecha de vencimiento inválida.");
             } else $fechaVence = null;
 
-            $stmt = $this->ejecutarSqlVenta("SELECT id FROM `$tabla` WHERE request_token=? LIMIT 1","s",[$token]);
-            $anterior = $stmt->get_result()->fetch_assoc(); $stmt->close();
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT id FROM `$tabla`
+                 WHERE corp_id = ?
+                   AND request_token = ?
+                 LIMIT 1",
+                "ss",
+                [$corp, $token]
+            );
+
+            $anterior = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
 
             if ($anterior) {
                 $json["status"]="ok"; $json["answer"]="Esta cuenta ya estaba registrada; no se duplicó.";
@@ -5696,28 +6431,29 @@ public function crearCuenta($data) {
 
                 
                 $sql = "INSERT INTO `$tabla`
-    ($relacion, `$nombreCol`, user_id,
-     total_amount, paid_amount, status, due_date,
-     created_at, updated_at, description,
-     document_reference, request_token)
-    VALUES (NULL,?,?,?,?,0,'PENDIENTE',?,?,?,?,?,?)";
+                    (corp_id, $relacion, `$nombreCol`, user_id,
+                     total_amount, paid_amount, status, due_date,
+                     created_at, updated_at, description,
+                     document_reference, request_token)
+                    VALUES (?,NULL,?,?,?,?,0,'PENDIENTE',?,?,?,?,?,?)";
 
-$stmt = $this->ejecutarSqlVenta(
-    $sql,
-    "isisssssss",
-    [
-        $idRelacionado,
-        $nombre,
-        $this->usuarioOperador,
-        $monto,
-        $fechaVence,
-        $fechaOperacion,
-        $ahora,
-        $concepto,
-        $referencia,
-        $token
-    ]
-);
+                $stmt = $this->ejecutarSqlVenta(
+                    $sql,
+                    "sisisssssss",
+                    [
+                        $corp,
+                        $idRelacionado,
+                        $nombre,
+                        $this->usuarioOperador,
+                        $monto,
+                        $fechaVence,
+                        $fechaOperacion,
+                        $ahora,
+                        $concepto,
+                        $referencia,
+                        $token
+                    ]
+                );
 
                 
                 $stmt->close();
@@ -5747,21 +6483,57 @@ public function getDetalleCuenta($data) {
             $id = isset($data["id"]) ? (int)$data["id"] : 0;
             if ($id<=0) throw new InvalidArgumentException("Cuenta inválida.");
             $tabla = $meta["tabla"]; $nombre = $meta["nombre"];
+            $corp = $this->corpClientes();
 
-            $stmt = $this->ejecutarSqlVenta("SELECT *, `$nombre` AS nombre FROM `$tabla` WHERE id=? LIMIT 1","i",[$id]);
-            $cuenta = $stmt->get_result()->fetch_assoc(); $stmt->close();
-            if (!$cuenta) throw new InvalidArgumentException("No se encontró la cuenta.");
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT *, `$nombre` AS nombre
+                 FROM `$tabla`
+                 WHERE corp_id = ?
+                   AND id = ?
+                 LIMIT 1",
+                "si",
+                [$corp, $id]
+            );
 
-            $stmt = $this->ejecutarSqlVenta("SELECT id,amount,method,cash_register_id,reference,notes,created_at FROM account_settlements WHERE account_type=? AND account_id=? ORDER BY id DESC","si",[$tipo,$id]);
-            $historial = $stmt->get_result()->fetch_all(MYSQLI_ASSOC); $stmt->close();
+            $cuenta = $stmt->get_result()->fetch_assoc();
+            $stmt->close();
+
+            if (!$cuenta) {
+                throw new InvalidArgumentException(
+                    "No se encontró la cuenta."
+                );
+            }
+
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT id, amount, method, cash_register_id,
+                        reference, notes, created_at
+                 FROM account_settlements
+                 WHERE corp_id = ?
+                   AND account_type = ?
+                   AND account_id = ?
+                 ORDER BY id DESC",
+                "ssi",
+                [$corp, $tipo, $id]
+            );
+
+            $historial = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
 
 
 if ($tipo==="COBRAR" && (int)$cuenta["sale_id"]>0) {
-    $stmt = $this->ejecutarSqlVenta("SELECT initial_paid,cash_register_id,bank_reference,
-       note_folio,created_at,registered_at
-FROM sales
-WHERE id=? LIMIT 1","i",[(int)$cuenta["sale_id"]]);
-    $venta = $stmt->get_result()->fetch_assoc(); $stmt->close();
+       $stmt = $this->ejecutarSqlVenta(
+        "SELECT initial_paid, cash_register_id, bank_reference,
+                note_folio, created_at, registered_at
+         FROM sales
+         WHERE corp_id = ?
+           AND id = ?
+         LIMIT 1",
+        "si",
+        [$corp, (int)$cuenta["sale_id"]]
+    );
+
+    $venta = $stmt->get_result()->fetch_assoc();
+    $stmt->close();
 
 
             if ($venta) {
@@ -5826,13 +6598,17 @@ WHERE id=? LIMIT 1","i",[(int)$cuenta["sale_id"]]);
 
             if ($tipo === "COBRAR" && (int)$cuenta["sale_id"] > 0) {
                 $reembolsos = $this->filasCosteo(
-                    "SELECT f.id,f.code,f.amount,f.origin,f.cash_register_id,
-                            f.bank_reference,f.note,f.created_at
+                    "SELECT f.id, f.code, f.amount, f.origin,
+                            f.cash_register_id, f.bank_reference,
+                            f.note, f.created_at
                      FROM refunds f
-                     INNER JOIN sales s ON s.id=f.sale_id
-                     WHERE s.corp_id=? AND s.id=?
+                     INNER JOIN sales s
+                        ON s.corp_id = f.corp_id
+                       AND s.id = f.sale_id
+                     WHERE f.corp_id = ?
+                       AND f.sale_id = ?
                      ORDER BY f.id DESC",
-                    [$this->corpClientes(),$cuenta["sale_id"]]
+                    [$corp, (int)$cuenta["sale_id"]]
                 );
             }
 
@@ -5876,7 +6652,15 @@ public function registrarAbonoCuenta($data) {
             if ($metodo==="EFECTIVO" && $cajaId<=0) throw new InvalidArgumentException("Selecciona una caja abierta.");
             if ($metodo==="TRANSFERENCIA" && $referencia==="") throw new InvalidArgumentException("Captura la referencia de la transferencia.");
 
-            $stmt = $this->ejecutarSqlVenta("SELECT id,account_type,account_id FROM account_settlements WHERE request_token=? LIMIT 1","s",[$token]);
+            $stmt = $this->ejecutarSqlVenta(
+    "SELECT id, account_type, account_id
+     FROM account_settlements
+     WHERE corp_id = ?
+       AND request_token = ?
+     LIMIT 1",
+    "ss",
+    [$this->corpClientes(), $token]
+);
             $anterior = $stmt->get_result()->fetch_assoc(); $stmt->close();
 
             if ($anterior) {
@@ -5888,7 +6672,22 @@ public function registrarAbonoCuenta($data) {
                 $transaccion = true;
 
                 $relacion = $meta["relacion"];
-                $stmt = $this->ejecutarSqlVenta("SELECT id,`$nombreCol` AS nombre,total_amount,paid_amount,pending_amount,status,created_at,`$relacion` AS documento_id FROM `$tabla` WHERE id=? FOR UPDATE","i",[$id]);
+                $stmt = $this->ejecutarSqlVenta(
+    "SELECT id,
+            `$nombreCol` AS nombre,
+            total_amount,
+            paid_amount,
+            pending_amount,
+            status,
+            created_at,
+            `$relacion` AS documento_id
+     FROM `$tabla`
+     WHERE corp_id = ?
+       AND id=?
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $id]
+);
                 $cuenta = $stmt->get_result()->fetch_assoc(); $stmt->close();
                 if (!$cuenta) throw new InvalidArgumentException("La cuenta no existe.");
                 if ($cuenta["status"]!=="PENDIENTE") throw new InvalidArgumentException("Esta cuenta ya está liquidada o cancelada.");
@@ -5908,11 +6707,29 @@ public function registrarAbonoCuenta($data) {
                 $idCajaMovimiento = $metodo==="EFECTIVO" ? $cajaId : null;
                 $saldoCaja = null;
                 if ($idCajaMovimiento!==null) {
-                    $stmt = $this->ejecutarSqlVenta("SELECT current_balance FROM cash_registers WHERE id=? AND kind='CASH' AND is_active=1 FOR UPDATE","i",[$cajaId]);
+                    $stmt = $this->ejecutarSqlVenta(
+    "SELECT current_balance
+     FROM cash_registers
+     WHERE corp_id = ?
+       AND id=?
+       AND kind='CASH'
+       AND is_active=1
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $cajaId]
+);
                     $caja = $stmt->get_result()->fetch_assoc(); $stmt->close();
                     if (!$caja) throw new InvalidArgumentException("La caja no está activa.");
 
-                    $stmt = $this->ejecutarSqlVenta("SELECT id FROM cash_shifts WHERE cash_register_id=? AND status='ABIERTO' LIMIT 1 FOR UPDATE","i",[$cajaId]);
+                    $stmt = $this->ejecutarSqlVenta(
+    "SELECT id FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id=?
+       AND status='ABIERTO'
+     LIMIT 1 FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $cajaId]
+);
                     $turno = $stmt->get_result()->fetch_assoc(); $stmt->close();
                     if (!$turno) throw new InvalidArgumentException("Debes tener un turno abierto.");
 
@@ -5938,33 +6755,110 @@ public function registrarAbonoCuenta($data) {
                 $categoria = $tipo==="PAGAR" ? "PROVEEDORES" : null;
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "INSERT INTO account_settlements (account_type,account_id,amount,method,cash_register_id,reference,notes,user_id,request_token,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    "sissississ",[$tipo,$id,$monto,$metodo,$idCajaMovimiento,$referencia,$notas,$this->usuarioOperador,$token,$fechaOperacion]
-                );
+    "INSERT INTO account_settlements (
+        corp_id,
+        account_type,
+        account_id,
+        amount,
+        method,
+        cash_register_id,
+        reference,
+        notes,
+        user_id,
+        request_token,
+        created_at
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+    "ssissississ",
+    [
+        $this->corpClientes(),
+        $tipo,
+        $id,
+        $monto,
+        $metodo,
+        $idCajaMovimiento,
+        $referencia,
+        $notas,
+        $this->usuarioOperador,
+        $token,
+        $fechaOperacion
+    ]
+);
+
                 $stmt->close();
                 $idAbono = (int)$this->conn->insert_id;
                 $folio = ($tipo==="COBRAR" ? "CXC-" : "CXP-").str_pad((string)$idAbono,8,"0",STR_PAD_LEFT);
                 $refMovimiento = $referencia!=="" ? $referencia : $folio;
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "INSERT INTO account_moves (`date`,`type`,`origin`,cash_register_id,user_reference_name,reference,amount,user_id,link_type,link_id,ticket_number,status,note,notes,created_at,updated_at,expense_category,request_token) VALUES (?,?,?,?,?,?,?,?,?,?,?,'PAGADO',?,?,?,?,?,?)",
-                    "sssisssisisssssss",
-                    [$fechaOperacion,$movTipo,$origen,$idCajaMovimiento,$cuenta["nombre"],$refMovimiento,$monto,$this->usuarioOperador,$tipo==="COBRAR" ? "CXC" : "CXP",$id,$folio,$notaMovimiento,$notas,$ahora,$ahora,$categoria,$token]
-                );
-                $stmt->close();
+    "INSERT INTO account_moves (
+        corp_id,
+        `date`,`type`,`origin`,cash_register_id,
+        user_reference_name,reference,amount,user_id,
+        link_type,link_id,ticket_number,status,
+        note,notes,created_at,updated_at,
+        expense_category,request_token
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,
+              'PAGADO',?,?,?,?,?,?)",
+    "ssssisssisisssssss",
+    [
+        $this->corpClientes(),
+        $fechaOperacion,
+        $movTipo,
+        $origen,
+        $idCajaMovimiento,
+        $cuenta["nombre"],
+        $refMovimiento,
+        $monto,
+        $this->usuarioOperador,
+        $tipo === "COBRAR" ? "CXC" : "CXP",
+        $id,
+        $folio,
+        $notaMovimiento,
+        $notas,
+        $ahora,
+        $ahora,
+        $categoria,
+        $token
+    ]
+);
+
+$stmt->close();
                 $idMovimiento = (int)$this->conn->insert_id;
 
-                $stmt = $this->ejecutarSqlVenta("UPDATE account_settlements SET account_move_id=? WHERE id=?","ii",[$idMovimiento,$idAbono]); $stmt->close();
+               $stmt = $this->ejecutarSqlVenta(
+    "UPDATE account_settlements
+     SET account_move_id=?
+     WHERE corp_id = ?
+       AND id=?",
+    "isi",
+    [
+        $idMovimiento,
+        $this->corpClientes(),
+        $idAbono
+    ]
+);
+
+$stmt->close();
                 //$stmt = $this->ejecutarSqlVenta("UPDATE `$tabla` SET paid_amount=?,pending_amount=?,status=?,updated_at=? WHERE id=?","ssssi",[$pagadoNuevo,$saldoNuevo,$estadoNuevo,$ahora,$id]);
                 
 
                 $stmt = $this->ejecutarSqlVenta(
     "UPDATE `$tabla`
-     SET paid_amount = ?, status = ?, updated_at = ?
-     WHERE id = ? AND status = 'PENDIENTE'",
-    "sssi", [$pagadoNuevo, $estadoNuevo, $ahora, $id]
+     SET paid_amount = ?,
+         status = ?,
+         updated_at = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND status = 'PENDIENTE'",
+    "ssssi",
+    [
+        $pagadoNuevo,
+        $estadoNuevo,
+        $ahora,
+        $this->corpClientes(),
+        $id
+    ]
 );
-
 
                 
                 if ($stmt->affected_rows!==1) throw new RuntimeException("No fue posible actualizar la cuenta.");
@@ -5979,16 +6873,65 @@ public function registrarAbonoCuenta($data) {
                 if ($idCajaMovimiento!==null) {
                     $flujo = $tipo==="COBRAR" ? "IN" : "OUT";
                     $descripcion = $notaMovimiento." ".$folio;
-                    $stmt = $this->ejecutarSqlVenta("INSERT INTO cash_flows (cash_register_id,user_id,amount,`type`,description,reference,created_at) VALUES (?,?,?,?,?,?,?)","iisssss",[$cajaId,$this->usuarioOperador,$monto,$flujo,$descripcion,$folio,$fechaOperacion]);
+                    $stmt = $this->ejecutarSqlVenta(
+    "INSERT INTO cash_flows (
+        corp_id,
+        cash_register_id,user_id,amount,`type`,
+        description,reference,created_at
+    ) VALUES (?,?,?,?,?,?,?,?)",
+    "siisssss",
+    [
+        $this->corpClientes(),
+        $cajaId,
+        $this->usuarioOperador,
+        $monto,
+        $flujo,
+        $descripcion,
+        $folio,
+        $fechaOperacion
+    ]
+);
+
                     $stmt->close();
 
-                    if ($tipo==="COBRAR") {
-                        $sqlCaja = "UPDATE cash_registers SET current_balance=current_balance+?,updated_at=? WHERE id=? AND kind='CASH' AND is_active=1";
-                        $paramsCaja = [$monto,$ahora,$cajaId]; $tiposCaja = "ssi";
-                    } else {
-                        $sqlCaja = "UPDATE cash_registers SET current_balance=current_balance-?,updated_at=? WHERE id=? AND kind='CASH' AND is_active=1 AND current_balance>=?";
-                        $paramsCaja = [$monto,$ahora,$cajaId,$monto]; $tiposCaja = "ssis";
-                    }
+                    if ($tipo === "COBRAR") {
+    $sqlCaja = "UPDATE cash_registers
+                SET current_balance=current_balance+?,
+                    updated_at=?
+                WHERE corp_id = ?
+                  AND id=?
+                  AND kind='CASH'
+                  AND is_active=1";
+
+    $paramsCaja = [
+        $monto,
+        $ahora,
+        $this->corpClientes(),
+        $cajaId
+    ];
+
+    $tiposCaja = "sssi";
+
+} else {
+    $sqlCaja = "UPDATE cash_registers
+                SET current_balance=current_balance-?,
+                    updated_at=?
+                WHERE corp_id = ?
+                  AND id=?
+                  AND kind='CASH'
+                  AND is_active=1
+                  AND current_balance>=?";
+
+    $paramsCaja = [
+        $monto,
+        $ahora,
+        $this->corpClientes(),
+        $cajaId,
+        $monto
+    ];
+
+    $tiposCaja = "sssis";
+}
                     $stmt = $this->ejecutarSqlVenta($sqlCaja,$tiposCaja,$paramsCaja);
                     if ($stmt->affected_rows!==1) throw new RuntimeException("No fue posible actualizar la caja.");
                     $stmt->close();
@@ -6012,12 +6955,14 @@ public function registrarAbonoCuenta($data) {
     if ((int)$e->getCode() === 1062 && $token !== "") {
         try {
             $stmt = $this->ejecutarSqlVenta(
-                "SELECT id, account_type, account_id
-                 FROM account_settlements
-                 WHERE request_token = ?
-                 LIMIT 1",
-                "s", [$token]
-            );
+    "SELECT id, account_type, account_id
+     FROM account_settlements
+     WHERE corp_id = ?
+       AND request_token = ?
+     LIMIT 1",
+    "ss",
+    [$this->corpClientes(), $token]
+);
 
             $repetido = $stmt->get_result()->fetch_assoc();
             $stmt->close();
@@ -6039,7 +6984,7 @@ public function registrarAbonoCuenta($data) {
 
     if ($json["code"] === 500 &&
         defined("DEBUG_ABONOS") && DEBUG_ABONOS &&
-        (int)($_SESSION["csm_role_id"] ?? 0) === 1) {
+        $this->roleId === 1) {
 
         $json["debug"] = [
             "funcion" => "registrarAbonoCuenta",
@@ -6105,20 +7050,22 @@ public function registrarAbonoCuenta($data) {
                         s.created_at, r.created_at
                     ) AS fecha_origen
                 FROM receivables r
-                LEFT JOIN sales s ON s.id = r.sale_id
-                WHERE r.client_id = ?
+                LEFT JOIN sales s
+                    ON s.corp_id = r.corp_id
+                   AND s.id = r.sale_id
+                WHERE r.corp_id = ?
+                  AND r.client_id = ?
                   AND r.status = 'PENDIENTE'
                   AND r.pending_amount > 0
-                  
-AND (
-    r.sale_id IS NULL
-    OR (
-        s.corp_id = ?
-        AND s.cliente_id = r.client_id
-        AND s.cancelado = 0
-        AND s.eliminado = 0
-    )
-)
+                  AND (
+                      r.sale_id IS NULL
+                      OR (
+                          s.id IS NOT NULL
+                          AND s.cliente_id = r.client_id
+                          AND s.cancelado = 0
+                          AND s.eliminado = 0
+                      )
+                  )
 
                 
                 ORDER BY
@@ -6143,8 +7090,8 @@ AND (
 
         $stmt = $this->ejecutarSqlVenta(
             $sql,
-            "is",
-            [$clienteId, $corpId]
+            "si",
+            [$corpId, $clienteId]
         );
 
         $cuentas = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -6362,30 +7309,37 @@ AND (
             $transaccion = true;
 
             $stmt = $this->ejecutarSqlVenta(
-                "SELECT id, amount, origin,
-                        cash_register_id, reference, note
-                 FROM account_moves
-                 WHERE request_token = ?
-                 LIMIT 1 FOR UPDATE",
-                "s",
-                [$token]
-            );
+    "SELECT id, amount, origin,
+            cash_register_id, reference, note
+     FROM account_moves
+     WHERE corp_id = ?
+       AND request_token = ?
+     LIMIT 1 FOR UPDATE",
+    "ss",
+    [$this->corpClientes(), $token]
+);
 
             $previo = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
             if ($previo) {
                 $stmt = $this->ejecutarSqlVenta(
-                    "SELECT COUNT(*) AS n
-                     FROM account_settlements a
-                     INNER JOIN receivables r
-                         ON r.id = a.account_id
-                     WHERE a.account_move_id = ?
-                       AND a.account_type = 'COBRAR'
-                       AND r.client_id = ?",
-                    "ii",
-                    [(int)$previo["id"], $clienteId]
-                );
+    "SELECT COUNT(*) AS n
+     FROM account_settlements a
+     INNER JOIN receivables r
+         ON r.id = a.account_id
+         AND r.corp_id = a.corp_id
+     WHERE a.corp_id = ?
+       AND a.account_move_id = ?
+       AND a.account_type = 'COBRAR'
+       AND r.client_id = ?",
+    "sii",
+    [
+        $this->corpClientes(),
+        (int)$previo["id"],
+        $clienteId
+    ]
+);
 
                 $coincide = (int)$stmt
                     ->get_result()
@@ -6459,16 +7413,17 @@ AND (
                 : null;
 
             if ($idCajaMovimiento !== null) {
-                $stmt = $this->ejecutarSqlVenta(
-                    "SELECT current_balance
-                     FROM cash_registers
-                     WHERE id = ?
-                       AND kind = 'CASH'
-                       AND is_active = 1
-                     FOR UPDATE",
-                    "i",
-                    [$cajaId]
-                );
+               $stmt = $this->ejecutarSqlVenta(
+    "SELECT current_balance
+     FROM cash_registers
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1
+     FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $cajaId]
+);
 
                 $caja = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
@@ -6480,13 +7435,14 @@ AND (
                 }
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "SELECT id FROM cash_shifts
-                     WHERE cash_register_id = ?
-                       AND status = 'ABIERTO'
-                     LIMIT 1 FOR UPDATE",
-                    "i",
-                    [$cajaId]
-                );
+    "SELECT id FROM cash_shifts
+     WHERE corp_id = ?
+       AND cash_register_id = ?
+       AND status = 'ABIERTO'
+     LIMIT 1 FOR UPDATE",
+    "si",
+    [$this->corpClientes(), $cajaId]
+);
 
                 $turno = $stmt->get_result()->fetch_assoc();
                 $stmt->close();
@@ -6560,41 +7516,41 @@ AND (
                 : $folio;
 
             $stmt = $this->ejecutarSqlVenta(
-                "INSERT INTO account_moves
-                 (`date`, `type`, `origin`,
-                  cash_register_id, user_reference_name,
-                  reference, amount, user_id,
-                  link_type, link_id, ticket_number,
-                  status, note, notes,
-                  created_at, updated_at,
-                  expense_category, request_token)
-                 VALUES (
-                     ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                     'PAGADO', ?, ?, ?, ?, ?, ?
-                 )",
-                "sssisssisisssssss",
-                [
-                    $fechaOperacion,
-                    "ENTRADA",
-                    $metodo === "EFECTIVO"
-                        ? "CAJA"
-                        : "BANCO",
-                    $idCajaMovimiento,
-                    $cartera["nombre"],
-                    $refMovimiento,
-                    $monto,
-                    $this->usuarioOperador,
-                    "CXC",
-                    $aplicaciones[0]["id"],
-                    $folio,
-                    "Abono global de cliente",
-                    $notas,
-                    $ahora,
-                    $ahora,
-                    null,
-                    $token
-                ]
-            );
+    "INSERT INTO account_moves (
+        corp_id,
+        `date`, `type`, `origin`,
+        cash_register_id, user_reference_name,
+        reference, amount, user_id,
+        link_type, link_id, ticket_number,
+        status, note, notes,
+        created_at, updated_at,
+        expense_category, request_token
+    ) VALUES (
+        ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+        'PAGADO', ?, ?, ?, ?, ?, ?
+    )",
+    "ssssisssisisssssss",
+    [
+        $this->corpClientes(),
+        $fechaOperacion,
+        "ENTRADA",
+        $metodo === "EFECTIVO" ? "CAJA" : "BANCO",
+        $idCajaMovimiento,
+        $cartera["nombre"],
+        $refMovimiento,
+        $monto,
+        $this->usuarioOperador,
+        "CXC",
+        $aplicaciones[0]["id"],
+        $folio,
+        "Abono global de cliente",
+        $notas,
+        $ahora,
+        $ahora,
+        null,
+        $token
+    ]
+);
 
             $stmt->close();
 
@@ -6638,53 +7594,67 @@ AND (
                     32
                 );
 
-                $notaGrupo = "[GLOBAL " . $token . "] " .
-                    $notas;
+                $notaGrupo = "[GLOBAL " . $token . "] " . $notas;
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "INSERT INTO account_settlements
-                     (account_type, account_id,
-                      account_move_id, amount, method,
-                      cash_register_id, reference,
-                      notes, user_id, request_token,
-                      created_at)
-                     VALUES (
-                         'COBRAR',
-                         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-                     )",
-                    "iissississ",
-                    [
-                        $aplicacion["id"],
-                        $movimientoId,
-                        $abonado,
-                        $metodo,
-                        $idCajaMovimiento,
-                        $refMovimiento,
-                        $notaGrupo,
-                        $this->usuarioOperador,
-                        $tokenCuenta,
-                        $fechaOperacion
-                    ]
-                );
+    "INSERT INTO account_settlements (
+        corp_id,
+        account_type,
+        account_id,
+        account_move_id,
+        amount,
+        method,
+        cash_register_id,
+        reference,
+        notes,
+        user_id,
+        request_token,
+        created_at
+    ) VALUES (?,'COBRAR',?,?,?,?,?,?,?,?,?,?)",
+    "siissississ",
+    [
+        $this->corpClientes(),
+        $aplicacion["id"],
+        $movimientoId,
+        $abonado,
+        $metodo,
+        $idCajaMovimiento,
+        $refMovimiento,
+        $notaGrupo,
+        $this->usuarioOperador,
+        $tokenCuenta,
+        $fechaOperacion
+    ]
+);
 
-                $stmt->close();
+$stmt->close();
 
                 $stmt = $this->ejecutarSqlVenta(
     "UPDATE receivables
-     SET paid_amount = ?, status = ?, updated_at = ?
-     WHERE id = ? AND client_id = ?
-       AND status = 'PENDIENTE' AND pending_amount = ?",
-    "sssiis",
+     SET paid_amount = ?,
+         status = ?,
+         updated_at = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND client_id = ?
+       AND status = 'PENDIENTE'
+       AND pending_amount = ?",
+    "ssssiis",
     [
         $pagadoNuevo,
         $estadoNuevo,
         $ahora,
+        $this->corpClientes(),
         $aplicacion["id"],
         $clienteId,
-        number_format($aplicacion["anterior"] / 100, 2, ".", "")
+        number_format(
+            $aplicacion["anterior"] / 100,
+            2,
+            ".",
+            ""
+        )
     ]
 );
-
                 if ($stmt->affected_rows !== 1) {
                     throw new RuntimeException(
                         "Cambió el saldo de un crédito."
@@ -6756,36 +7726,47 @@ AND (
 
             if ($idCajaMovimiento !== null) {
                 $stmt = $this->ejecutarSqlVenta(
-                    "INSERT INTO cash_flows
-                     (cash_register_id, user_id,
-                      amount, `type`, description,
-                      reference, created_at)
-                     VALUES (?, ?, ?, 'IN', ?, ?, ?)",
-                    "iissss",
-                    [
-                        $cajaId,
-                        $this->usuarioOperador,
-                        $monto,
-                        "Abono global a cliente",
-                        $folio,
-                        $fechaOperacion
-                    ]
-                );
+    "INSERT INTO cash_flows (
+        corp_id,
+        cash_register_id,
+        user_id,
+        amount,
+        `type`,
+        description,
+        reference,
+        created_at
+    ) VALUES (?, ?, ?, ?, 'IN', ?, ?, ?)",
+    "siissss",
+    [
+        $this->corpClientes(),
+        $cajaId,
+        $this->usuarioOperador,
+        $monto,
+        "Abono global a cliente",
+        $folio,
+        $fechaOperacion
+    ]
+);
+
 
                 $stmt->close();
 
                 $stmt = $this->ejecutarSqlVenta(
-                    "UPDATE cash_registers
-                     SET current_balance =
-                             current_balance + ?,
-                         updated_at = ?
-                     WHERE id = ?
-                       AND kind = 'CASH'
-                       AND is_active = 1",
-                    "ssi",
-                    [$monto, $ahora, $cajaId]
-                );
-
+    "UPDATE cash_registers
+     SET current_balance = current_balance + ?,
+         updated_at = ?
+     WHERE corp_id = ?
+       AND id = ?
+       AND kind = 'CASH'
+       AND is_active = 1",
+    "sssi",
+    [
+        $monto,
+        $ahora,
+        $this->corpClientes(),
+        $cajaId
+    ]
+);
                 if ($stmt->affected_rows !== 1) {
                     throw new RuntimeException(
                         "No fue posible actualizar la caja."
@@ -6845,7 +7826,7 @@ AND (
     ];
 
     if (defined("DEBUG_ABONOS") && DEBUG_ABONOS &&
-        (int)($_SESSION["csm_role_id"] ?? 0) === 1) {
+        $this->roleId === 1) {
 
         $json["debug"] = [
             "funcion" => "registrarAbonoGlobalCliente",
@@ -6919,9 +7900,10 @@ AND (
                         ) AS proximo_pago
                     FROM receivables r
                     LEFT JOIN clientes c
-                        ON c.corp_id = ?
-                        AND c.id = r.client_id
-                    WHERE r.status <> 'CANCELADO'
+                        ON c.corp_id = r.corp_id
+                       AND c.id = r.client_id
+                    WHERE r.corp_id = ?
+                      AND r.status <> 'CANCELADO'
                     GROUP BY
                         r.client_id,
                         CASE
@@ -6973,15 +7955,16 @@ AND (
                             END
                         ) AS proximo_pago
                     FROM `$tabla`
-                    WHERE status <> 'CANCELADO'
+                    WHERE corp_id = ?
+                      AND status <> 'CANCELADO'
                 ";
 
-                $tipos = "";
-                $params = [];
+                $tipos = "s";
+                $params = [$this->corpClientes()];
 
                 if ($buscar !== "") {
                     $sql .= " AND `$col` LIKE ?";
-                    $tipos = "s";
+                    $tipos .= "s";
                     $params[] = "%" . $buscar . "%";
                 }
 
@@ -7030,62 +8013,179 @@ AND (
         }
     }
 
-
-
-
 public function getAbonosCuentas($data = []) {
-    $json=[];
+    $json = [];
+
     if (!$this->conn) {
-        $json=["status"=>"error","answer"=>"No hay conexión con MySQL.","code"=>500];
-    } else {
-        try {
-            $tipo=$data["tipo"] ?? "";
-            $meta=$this->metaCuenta($tipo);
-            $tabla=$meta["tabla"]; $col=$meta["nombre"];
-            $buscar=$this->textoVenta($data,"buscar",100);
-            $inicio=$this->textoVenta($data,"fecha_inicio",10);
-            $fin=$this->textoVenta($data,"fecha_fin",10);
-            if ($inicio!=="" || $fin!=="") {
-                $a=DateTime::createFromFormat("!Y-m-d",$inicio);
-                $b=DateTime::createFromFormat("!Y-m-d",$fin);
-                if (!$a || !$b || $a->format("Y-m-d")!==$inicio || $b->format("Y-m-d")!==$fin || $inicio>$fin) throw new InvalidArgumentException("El rango de fechas no es válido.");
-            }
-            
-$sql="SELECT a.id,a.account_id,r.`$col` AS nombre,a.amount,a.method,a.reference,a.created_at,'REGISTRADO' AS origen FROM account_settlements a INNER JOIN `$tabla` r ON r.id=a.account_id WHERE a.account_type=?";
-$tipos="s"; $params=[$tipo];
-if ($buscar!=="") {$sql.=" AND (r.`$col` LIKE ? OR COALESCE(a.reference,'') LIKE ? OR CAST(a.account_id AS CHAR) LIKE ?)";$patron="%".$buscar."%";$tipos.="sss";array_push($params,$patron,$patron,$patron);}
-if ($inicio!=="") {$sql.=" AND a.created_at>=? AND a.created_at<DATE_ADD(?,INTERVAL 1 DAY)";$tipos.="ss";array_push($params,$inicio,$fin);}
-$sql.=" ORDER BY a.created_at DESC,a.id DESC LIMIT 200";
-$stmt=$this->ejecutarSqlVenta($sql,$tipos,$params);
-$movimientos=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();
-
-if ($tipo==="COBRAR") {
-    $sql="SELECT -s.id AS id,r.id AS account_id,r.client_name AS nombre,s.initial_paid AS amount,CASE WHEN s.cash_register_id IS NOT NULL THEN 'EFECTIVO' ELSE 'TRANSFERENCIA' END AS method,COALESCE(NULLIF(s.bank_reference,''),s.note_folio) AS reference,s.created_at,'INICIAL' AS origen FROM receivables r INNER JOIN sales s ON s.id=r.sale_id WHERE s.initial_paid>0";
-    $tipos="";$params=[];
-    if ($buscar!=="") {$sql.=" AND (r.client_name LIKE ? OR COALESCE(s.bank_reference,s.note_folio,'') LIKE ? OR CAST(r.id AS CHAR) LIKE ?)";$patron="%".$buscar."%";$tipos.="sss";$params=[$patron,$patron,$patron];}
-    if ($inicio!=="") {$sql.=" AND s.created_at>=? AND s.created_at<DATE_ADD(?,INTERVAL 1 DAY)";$tipos.="ss";array_push($params,$inicio,$fin);}
-    $sql.=" ORDER BY s.created_at DESC,s.id DESC LIMIT 200";
-    $stmt=$this->ejecutarSqlVenta($sql,$tipos,$params);
-    $iniciales=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);$stmt->close();
-    $movimientos=array_merge($movimientos,$iniciales);
-    usort($movimientos,function($a,$b){
-        $orden=strcmp($b["created_at"],$a["created_at"]);
-        return $orden!==0 ? $orden : ((int)$b["id"] <=> (int)$a["id"]);
-    });
-    $movimientos=array_slice($movimientos,0,200);
-}
-
-            $json=["status"=>"ok","answer"=>"Abonos y pagos consultados.","results"=>["movimientos"=>$movimientos],"code"=>200];
-        } catch (InvalidArgumentException $e) {
-            $json=["status"=>"warning","answer"=>$e->getMessage(),"code"=>400];
-        } catch (Throwable $e) {
-            
-            $json=["status"=>"error","answer"=>"No fue posible consultar los abonos o pagos.","code"=>500];
-        }
+        return [
+            "status" => "error",
+            "answer" => "No hay conexión con MySQL.",
+            "code" => 500
+        ];
     }
+
+    try {
+        $corp = $this->corpClientes();
+        $tipo = $data["tipo"] ?? "";
+        $meta = $this->metaCuenta($tipo);
+        $tabla = $meta["tabla"];
+        $col = $meta["nombre"];
+
+        $buscar = $this->textoVenta($data, "buscar", 100);
+        $inicio = $this->textoVenta($data, "fecha_inicio", 10);
+        $fin = $this->textoVenta($data, "fecha_fin", 10);
+
+        if ($inicio !== "" || $fin !== "") {
+            $a = DateTime::createFromFormat("!Y-m-d", $inicio);
+            $b = DateTime::createFromFormat("!Y-m-d", $fin);
+
+            if (!$a || !$b ||
+                $a->format("Y-m-d") !== $inicio ||
+                $b->format("Y-m-d") !== $fin ||
+                $inicio > $fin) {
+
+                throw new InvalidArgumentException(
+                    "El rango de fechas no es válido."
+                );
+            }
+        }
+
+        // ABONOS Y PAGOS REGISTRADOS
+
+        $sql = "SELECT a.id, a.account_id, r.`$col` AS nombre,
+                       a.amount, a.method, a.reference, a.created_at,
+                       'REGISTRADO' AS origen
+                FROM account_settlements a
+                INNER JOIN `$tabla` r
+                    ON r.corp_id = a.corp_id
+                   AND r.id = a.account_id
+                WHERE a.corp_id = ?
+                  AND a.account_type = ?";
+
+        $tipos = "ss";
+        $params = [$corp, $tipo];
+
+        if ($buscar !== "") {
+            $sql .= " AND (
+                r.`$col` LIKE ?
+                OR COALESCE(a.reference, '') LIKE ?
+                OR CAST(a.account_id AS CHAR) LIKE ?
+            )";
+
+            $patron = "%" . $buscar . "%";
+            $tipos .= "sss";
+
+            array_push($params, $patron, $patron, $patron);
+        }
+
+        if ($inicio !== "") {
+            $sql .= " AND a.created_at >= ?
+                      AND a.created_at < DATE_ADD(?, INTERVAL 1 DAY)";
+
+            $tipos .= "ss";
+            array_push($params, $inicio, $fin);
+        }
+
+        $sql .= " ORDER BY a.created_at DESC, a.id DESC LIMIT 200";
+
+        $stmt = $this->ejecutarSqlVenta($sql, $tipos, $params);
+        $movimientos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        // ANTICIPOS INICIALES DE LAS VENTAS
+
+        if ($tipo === "COBRAR") {
+            $sql = "SELECT -CAST(s.id AS SIGNED) AS id,
+                           r.id AS account_id,
+                           r.client_name AS nombre,
+                           s.initial_paid AS amount,
+                           CASE
+                               WHEN s.cash_register_id IS NOT NULL
+                               THEN 'EFECTIVO'
+                               ELSE 'TRANSFERENCIA'
+                           END AS method,
+                           COALESCE(
+                               NULLIF(s.bank_reference, ''),
+                               s.note_folio
+                           ) AS reference,
+                           s.created_at,
+                           'INICIAL' AS origen
+                    FROM receivables r
+                    INNER JOIN sales s
+                        ON s.corp_id = r.corp_id
+                       AND s.id = r.sale_id
+                    WHERE r.corp_id = ?
+                      AND s.initial_paid > 0";
+
+            $tipos = "s";
+            $params = [$corp];
+
+            if ($buscar !== "") {
+                $sql .= " AND (
+                    r.client_name LIKE ?
+                    OR COALESCE(s.bank_reference, s.note_folio, '') LIKE ?
+                    OR CAST(r.id AS CHAR) LIKE ?
+                )";
+
+                $patron = "%" . $buscar . "%";
+                $tipos .= "sss";
+
+                array_push($params, $patron, $patron, $patron);
+            }
+
+            if ($inicio !== "") {
+                $sql .= " AND s.created_at >= ?
+                          AND s.created_at < DATE_ADD(?, INTERVAL 1 DAY)";
+
+                $tipos .= "ss";
+                array_push($params, $inicio, $fin);
+            }
+
+            $sql .= " ORDER BY s.created_at DESC, s.id DESC LIMIT 200";
+
+            $stmt = $this->ejecutarSqlVenta($sql, $tipos, $params);
+            $iniciales = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $stmt->close();
+
+            $movimientos = array_merge($movimientos, $iniciales);
+
+            usort($movimientos, function($a, $b) {
+                $orden = strcmp($b["created_at"], $a["created_at"]);
+
+                return $orden !== 0
+                    ? $orden
+                    : ((int)$b["id"] <=> (int)$a["id"]);
+            });
+
+            $movimientos = array_slice($movimientos, 0, 200);
+        }
+
+        $json = [
+            "status" => "ok",
+            "answer" => "Abonos y pagos consultados.",
+            "results" => [
+                "movimientos" => $movimientos
+            ],
+            "code" => 200
+        ];
+
+    } catch (InvalidArgumentException $e) {
+        $json = [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (Throwable $e) {
+        $json = [
+            "status" => "error",
+            "answer" => "No fue posible consultar los abonos o pagos.",
+            "code" => 500
+        ];
+    }
+
     return $json;
 }
-
 
 public function generarDocumentosNotaVenta($data) {
     $json=[]; $transaccion=false; $firmaTmp=''; $creados=[];
@@ -7251,14 +8351,22 @@ public function generarConcentradoCxc($data) {
     if (!$this->conn) return ['status'=>'error','answer'=>'Sin conexión a MySQL.','code'=>500];
 
     try {
+        $corp = $this->corpClientes();
+
         $id = isset($data['id']) ? (int)$data['id'] : 0;
         $agrupar = isset($data['agrupar']) && (string)$data['agrupar']==='1';
         if ($id<=0) throw new InvalidArgumentException('Selecciona una cuenta válida.');
 
-        $stmt=$this->ejecutarSqlVenta(
-            'SELECT id,client_id,client_name FROM receivables WHERE id=? LIMIT 1',
-            'i',[$id]
+        $stmt = $this->ejecutarSqlVenta(
+            "SELECT id, client_id, client_name
+             FROM receivables
+             WHERE corp_id = ?
+               AND id = ?
+             LIMIT 1",
+            "si",
+            [$corp, $id]
         );
+
         $origen=$stmt->get_result()->fetch_assoc();
         $stmt->close();
         if (!$origen) throw new InvalidArgumentException('No se encontró la cuenta.');
@@ -7280,18 +8388,28 @@ public function generarConcentradoCxc($data) {
             $params = [$clienteId];
         }
 
-        $sql="SELECT r.id,r.sale_id,r.description,r.document_reference,
-                     r.total_amount,r.paid_amount,r.pending_amount,
-                     r.created_at AS fecha_cuenta,
-                     s.note_folio,s.created_at AS fecha_venta,s.sale_kind
-              FROM receivables r
-              LEFT JOIN sales s ON s.id=r.sale_id
-              WHERE ($where) AND r.status='PENDIENTE'
-                AND r.pending_amount>0
-              ORDER BY COALESCE(s.created_at,r.created_at),r.id
-              LIMIT 151";
+        $sql = "SELECT r.id, r.sale_id, r.description,
+                       r.document_reference, r.total_amount,
+                       r.paid_amount, r.pending_amount,
+                       r.created_at AS fecha_cuenta,
+                       s.note_folio, s.created_at AS fecha_venta,
+                       s.sale_kind
+                FROM receivables r
+                LEFT JOIN sales s
+                    ON s.corp_id = r.corp_id
+                   AND s.id = r.sale_id
+                WHERE r.corp_id = ?
+                  AND ($where)
+                  AND r.status = 'PENDIENTE'
+                  AND r.pending_amount > 0
+                ORDER BY COALESCE(s.created_at, r.created_at), r.id
+                LIMIT 151";
 
-        $stmt=$this->ejecutarSqlVenta($sql,$tipos,$params);
+        $stmt = $this->ejecutarSqlVenta(
+            $sql,
+            "s" . $tipos,
+            array_merge([$corp], $params)
+        );
         $cuentas=$stmt->get_result()->fetch_all(MYSQLI_ASSOC);
         $stmt->close();
 
@@ -7351,8 +8469,9 @@ public function generarConcentradoCxc($data) {
                         ) AS unidad
                  FROM sale_items si
                  INNER JOIN sales s
-                    ON s.id = si.sale_id
-                    AND s.corp_id = ?
+                    ON s.corp_id = si.corp_id
+                   AND s.id = si.sale_id
+                   AND s.corp_id = ?
                  LEFT JOIN products p_id
                     ON p_id.id = si.product_id
                     AND p_id.corp_id = s.corp_id
@@ -7467,8 +8586,14 @@ public function generarTicketVenta($data) {
                         s.client_name,s.client_address,s.client_phone,s.seller_name,
                         s.payment_method,s.bank_reference,s.total_amount,
                         s.initial_paid,s.pending_amount,s.created_at,
-                        (SELECT r.pending_amount FROM receivables r
-                         WHERE r.sale_id=s.id ORDER BY r.id DESC LIMIT 1) AS saldo_cuenta
+                        (
+    SELECT r.pending_amount
+    FROM receivables r
+    WHERE r.sale_id = s.id
+      AND r.corp_id = s.corp_id
+    ORDER BY r.id DESC
+    LIMIT 1
+) AS saldo_cuenta
                 FROM sales s
                 WHERE s.id=? AND s.corp_id=?
                 AND s.sale_kind IN ('NOTA','RAPIDA')
@@ -7501,8 +8626,10 @@ COALESCE(
 ) AS unidad
 
                  FROM sale_items si
-                 INNER JOIN sales s
-                 ON s.id=si.sale_id AND s.corp_id=?
+INNER JOIN sales s
+    ON s.id = si.sale_id
+    AND s.corp_id = si.corp_id
+    AND s.corp_id = ?
                  LEFT JOIN products p_id
                  ON p_id.id=si.product_id AND p_id.corp_id=s.corp_id
                  LEFT JOIN (
@@ -7598,16 +8725,6 @@ private function enteroCosteo($valor, int $decimales): int {
         (int)str_pad($partes[1] ?? '', $decimales, '0');
 }
 
-
-
-
-/* COSTEO · consultas de corporativo y operaciones comerciales */
-private function corpCosteo_old(): string {
-    if (!isset($_SESSION['csm_corp_id']) || trim((string)$_SESSION['csm_corp_id']) === '') {
-        throw new DomainException('La sesión no tiene corporativo asignado. Inicia sesión nuevamente.');
-    }
-    return $this->corpClientes();
-}
 
 private function corpCosteo(): string {
     return $this->corpClientes();
@@ -9601,11 +10718,14 @@ private function prepararArticulosVenta(array $venta, array $ctx): array {
 }
 
 private function insertarArticulosVenta(int $idVenta, array $items): void {
+    $corp = $this->corpClientes();
+
     $stmt = $this->conn->prepare(
         "INSERT INTO sale_items
-         (sale_id,product_id,quantity,price,total,item_origin,
-          manual_name,manual_code,unit_code,detalle_comercial,es_flete)
-         VALUES (?,?,?,?,?,'MANUAL',?,?,?,?,?)"
+         (corp_id, sale_id, product_id, quantity, price, total,
+          item_origin, manual_name, manual_code, unit_code,
+          detalle_comercial, es_flete)
+         VALUES (?,?,?,?,?,?,'MANUAL',?,?,?,?,?)"
     );
 
     if (!$stmt) {
@@ -9620,9 +10740,9 @@ private function insertarArticulosVenta(int $idVenta, array $items): void {
 
     try {
         if (!$stmt->bind_param(
-            "iisssssssi",
-            $idVenta, $productoId, $cantidad, $precio, $importe,
-            $nombre, $codigo, $unidad, $detalle, $esFlete
+            "siisssssssi",
+            $corp, $idVenta, $productoId, $cantidad, $precio,
+            $importe, $nombre, $codigo, $unidad, $detalle, $esFlete
         )) {
             throw new RuntimeException($stmt->error, (int)$stmt->errno);
         }
@@ -11258,33 +12378,27 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
     return $json;
 }
 
-    private function corpClientes_old(): string {
-        $corp = isset($_SESSION['csm_corp_id'])
-            ? trim((string)$_SESSION['csm_corp_id']) : '1';
-
-        if ($corp === '' || strlen($corp) > 150) {
-            throw new RuntimeException('Corporativo no válido.');
-        }
-
-        return $corp;
-    }
-
     private function corpClientes(): string {
-        $corp = trim((string)($_SESSION['csm_corp_id'] ?? ''));
-        
-        if ($corp === '' || strlen($corp) > 150) {
-            throw new RuntimeException('Corporativo no válido.');
+        if ($this->corpId === '' || strlen($this->corpId) > 80) {
+            throw new RuntimeException(
+                'No existe un corporativo operativo válido.'
+            );
         }
-        
-        return $corp;
+
+        return $this->corpId;
     }
 
     private function exigirAdminClientes(): void {
         $usuario = $this->filaCosteo(
             "SELECT role_id FROM users
-             WHERE corp_id=? AND id=? AND is_active=1
+             WHERE corp_id = ?
+               AND id = ?
+               AND is_active = 1
              LIMIT 1",
-            [$this->corpClientes(), $this->usuarioOperador]
+            [
+                $this->corpOrigenId,
+                $this->usuarioOperador
+            ]
         );
 
         if (!$usuario || (int)$usuario["role_id"] !== 1) {
@@ -16898,10 +18012,6 @@ public function eliminarTasaFinanciamiento(
 
 //productos:
 
-/* ============================================
-   ADMINISTRACIÓN DE PRODUCTOS Y SERVICIOS
-============================================ */
-
 private function operacionProducto(
     callable $operacion,
     string $mensaje,
@@ -16930,9 +18040,14 @@ private function operacionProducto(
         } else {
             $usuario = $this->filaCosteo(
                 "SELECT id FROM users
-                 WHERE corp_id=? AND id=? AND is_active=1
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND is_active = 1
                  LIMIT 1",
-                [$corp, $this->usuarioOperador]
+                [
+                    $this->corpOrigenId,
+                    $this->usuarioOperador
+                ]
             );
 
             if (!$usuario) {
@@ -22217,13 +23332,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
         }
 
         if ($estado === "ACEPTADA") {
-            if (!$cotizacion["cliente_id"] ||
-                $cotizacion["fecha_vencimiento"] < date("Y-m-d") ||
-                !$this->filaCosteo(
-                    "SELECT id FROM clientes
-                     WHERE corp_id=? AND id=? AND eliminado=0 LIMIT 1",
-                    [$corp, $cotizacion["cliente_id"]]
-                )) {
+            if (!$cotizacion["cliente_id"] || $cotizacion["fecha_vencimiento"] < date("Y-m-d") || !$this->filaCosteo("SELECT id FROM clientes WHERE corp_id=? AND id=? AND eliminado=0 LIMIT 1", [$corp, $cotizacion["cliente_id"]])) {
                 throw new UnexpectedValueException(
                     "La cotización requiere un cliente disponible y una vigencia válida."
                 );
@@ -22243,9 +23352,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
         } elseif ($estado === "RECHAZADA") {
             $campos["fecha_rechazo"] = $ahora;
         } elseif ($estado === "CANCELADA") {
-            $campos["motivo_cancelacion"] = $this->textoProducto(
-                $data, "motivo_cancelacion", 255, true
-            );
+            $campos["motivo_cancelacion"] = $this->textoProducto($data, "motivo_cancelacion", 255, true);
 
             $campos["fecha_cancelacion"] = $ahora;
             $campos["usuario_cancelacion_id"] = $this->usuarioOperador;
@@ -22270,9 +23377,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
         $stmt->close();
 
         if ($afectadas !== 1) {
-            throw new UnexpectedValueException(
-                "La cotización fue modificada por otro usuario."
-            );
+            throw new UnexpectedValueException("La cotización fue modificada por otro usuario.");
         }
 
         return $this->cargarCotizacion($corp, $id);
@@ -22309,18 +23414,12 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             );
 
             if (!$empresa) {
-                throw new OutOfBoundsException(
-                    "No se encontraron los datos de la empresa."
-                );
+                throw new OutOfBoundsException("No se encontraron los datos de la empresa.");
             }
 
             // GENERAR EL DOCUMENTO PDF
 
-            $contenido = cotizacionVenta::generarDocumento(
-                $empresa,
-                $cotizacion,
-                $formato
-            );
+            $contenido = cotizacionVenta::generarDocumento($empresa, $cotizacion, $formato);
 
             if (!str_starts_with($contenido, "%PDF-")) {
                 throw new RuntimeException(
@@ -22331,9 +23430,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             $nombre = $cotizacion["folio"];
 
             if ($formato !== "CARTA") {
-                $nombre .= $formato === "TICKET80"
-                    ? "_80mm"
-                    : "_58mm";
+                $nombre .= $formato === "TICKET80" ? "_80mm" : "_58mm";
             }
 
             return [
@@ -22349,8 +23446,5 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             requiereAdmin: false, modulo: "Cotizaciones"
         );
     }
-
-
-
 }
 ?>

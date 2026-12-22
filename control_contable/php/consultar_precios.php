@@ -10,33 +10,68 @@ ini_set('display_errors', 0);
 ini_set('log_errors', 1);
 error_reporting(E_ALL);
 
-$action = isset($_POST["action"]) && is_string($_POST["action"])
+$action = is_string($_POST["action"] ?? null)
     ? trim($_POST["action"]) : "";
 
 $response = [];
 
 try {
 
-    require_once __DIR__ . "/conexion.php";
-    require_once __DIR__ . "/consultas.php";
+    if (($_SERVER["REQUEST_METHOD"] ?? "") !== "POST") {
 
-    $consultas = new consultas();
+        header("Allow: POST");
 
-    switch ($action) {
+        $response = [
+            "status" => "warning",
+            "answer" => "Método no permitido.",
+            "code" => 405
+        ];
 
-        case "consultarPreciosPublicos":
-            $response = $consultas->consultarPreciosPublicos($_POST);
-            break;
+    } elseif (!in_array($action, [
+        "consultarPreciosPublicos",
+        "generarPdfCotizacionPublica"
+    ], true)) {
 
-        case "generarPdfCotizacionPublica":
-            $response = $consultas->generarPdfCotizacionPublica($_POST);
-            break;
+        $response = [
+            "status" => "warning",
+            "answer" => "La acción solicitada no es válida.",
+            "code" => 400
+        ];
 
-        default:
-            $response["status"] = "warning";
-            $response["answer"] = "La acción solicitada no es válida.";
-            $response["code"] = 400;
-            break;
+    } else {
+
+        require_once __DIR__ . "/conexion.php";
+        require_once __DIR__ . "/consultas.php";
+
+        $consultas = new consultas(null, true);
+
+        switch ($action) {
+
+            case "consultarPreciosPublicos":
+                $response = $consultas->consultarPreciosPublicos($_POST);
+                break;
+
+            case "generarPdfCotizacionPublica":
+                $response = $consultas->generarPdfCotizacionPublica($_POST);
+                break;
+
+        }
+
+        if (
+            $action === "generarPdfCotizacionPublica" &&
+            ($response["status"] ?? "") === "ok"
+        ) {
+            $archivo = $response["results"] ?? [];
+
+            if (
+                !is_string($archivo["nombre"] ?? null) ||
+                !preg_match('/\A[A-Za-z0-9_-]+\.pdf\z/', $archivo["nombre"]) ||
+                !is_string($archivo["contenido"] ?? null) ||
+                !str_starts_with($archivo["contenido"], "%PDF-")
+            ) {
+                throw new RuntimeException("Documento PDF no válido.");
+            }
+        }
 
     }
 
@@ -54,21 +89,21 @@ try {
 
 ob_end_clean();
 
-http_response_code(isset($response["code"]) ? (int)$response["code"] : 500);
+http_response_code((int)($response["code"] ?? 500));
 
 // DESCARGAR COTIZACIÓN PDF
 
-if ($action === "generarPdfCotizacionPublica" && ($response["status"] ?? "") === "ok") {
-
+if (
+    $action === "generarPdfCotizacionPublica" &&
+    ($response["status"] ?? "") === "ok"
+) {
     $archivo = $response["results"];
 
     header("Content-Type: application/pdf");
     header('Content-Disposition: attachment; filename="' . $archivo["nombre"] . '"');
 
     print $archivo["contenido"];
-
     exit;
-
 }
 
 // RESPUESTA JSON

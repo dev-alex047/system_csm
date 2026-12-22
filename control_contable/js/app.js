@@ -117,6 +117,21 @@ $(document).ready(function() {
         }
 
         window.CSM_CSRF = data.results.csrf;
+        window.CSM_TOKEN = data.results.tokenColaborador || "";
+        window.CSM_MODO_AUTH = data.results.modo_auth || "php";
+
+        window.CSM_CORP_ID = String(data.results.corp_id);
+        window.CSM_CORP_MATRIZ_ID = String(
+            data.results.corp_matriz_id || data.results.corp_id
+        );
+
+        if (
+            window.CSM_MODO_AUTH === "jwt" &&
+            !window.CSM_TOKEN
+        ) {
+            window.location.replace("login.html");
+            return;
+        }
 
 window.CSM_ES_ADMIN = Number(data.results.role_id) === 1;
 $("#btnModuloAlmacenes").toggleClass(
@@ -164,14 +179,79 @@ if (!window.CSM_ES_ADMIN) {
 }
 
 
-        // AÑADIR EL TOKEN A TODAS LAS PETICIONES DEL SISTEMA
+        // AÑADIR EL JWT A TODAS LAS PETICIONES DEL SISTEMA
         $.ajaxPrefilter(function(opciones, originales, xhr) {
-            const ruta = (opciones.url || "").split("?")[0];
 
-            if ((opciones.type || "").toUpperCase() === "POST" &&
-                /(^|\/)php\/index\.php$/.test(ruta)) {
-                xhr.setRequestHeader("X-CSRF-Token", window.CSM_CSRF);
+            const destino = new URL(
+                opciones.url || window.location.href,
+                document.baseURI
+            );
+
+            const api = new URL(
+                "php/index.php",
+                document.baseURI
+            );
+
+            const metodo = (
+                opciones.method ||
+                opciones.type ||
+                "GET"
+            ).toUpperCase();
+
+            if (
+                metodo !== "POST" ||
+                destino.origin !== api.origin ||
+                destino.origin !== window.location.origin ||
+                destino.pathname !== api.pathname
+            ) {
+                return;
             }
+
+            xhr.setRequestHeader(
+                "X-CSRF-Token",
+                window.CSM_CSRF || ""
+            );
+
+            // COMPATIBILIDAD CON LAS SESIONES PHP ANTERIORES
+
+            if (window.CSM_MODO_AUTH !== "jwt") {
+                return;
+            }
+
+            if (!window.CSM_TOKEN) {
+                xhr.abort();
+
+                window.location.replace("login.html");
+                return;
+            }
+
+            let formData;
+
+            if (opciones.data instanceof FormData) {
+                formData = opciones.data;
+
+            } else {
+                formData = new FormData();
+
+                const datos = typeof opciones.data === "string"
+                    ? opciones.data
+                    : $.param(opciones.data || {});
+
+                const parametros = new URLSearchParams(datos);
+
+                parametros.forEach(function(valor, campo) {
+                    formData.append(campo, valor);
+                });
+            }
+
+            formData.set(
+                "tokenColaborador",
+                window.CSM_TOKEN
+            );
+
+            opciones.data = formData;
+            opciones.processData = false;
+            opciones.contentType = false;
         });
 
         // DETECTAR SESIONES EXPIRADAS
@@ -9455,7 +9535,11 @@ function cerrarSesion() {
             headers: {"X-CSRF-Token": window.CSM_CSRF || ""}
         }).done(function(data) {
             if (data && data.status === "ok") {
+                window.CSM_TOKEN = "";
+                window.CSM_CSRF = "";
+
                 window.location.replace("login.html");
+                
                 return;
             }
 

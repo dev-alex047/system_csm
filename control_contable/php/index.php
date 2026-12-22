@@ -1,41 +1,54 @@
-
 <?php
 date_default_timezone_set('America/Mexico_City');
-//define("DEBUG_NOTA_PDF", true);
+
 define("DEBUG_NOTA_PDF", false);
 define("DEBUG_ABONOS", false);
 define("DEBUG_PRODUCTOS", false);
 
 header("Content-Type: application/json; charset=utf-8");
+header("Cache-Control: no-store, private");
+header("X-Content-Type-Options: nosniff");
 
 ini_set('display_errors', 0);
 ini_set('log_errors', 1);
 error_reporting(E_ALL);
 
 require_once __DIR__ . '/sesion.php';
-csmExigirSesion();
+require_once __DIR__ . '/conexion.php';
+require_once __DIR__ . '/consultas.php';
 
-if ((string)($_SESSION['csm_corp_id'] ?? '') !== '1') {
-    http_response_code(403);
+// RECIBIR EL JWT DEL COLABORADOR
 
-    print json_encode([
-        'status' => 'warning',
-        'answer' => 'El acceso a este corporativo todavía no está habilitado.',
-        'code' => 403
-    ], JSON_UNESCAPED_UNICODE);
+$tokenColaborador = array_key_exists('tokenColaborador', $_POST)
+    ? (is_string($_POST['tokenColaborador'])
+        ? $_POST['tokenColaborador'] : '')
+    : null;
 
-    exit;
+// VALIDAR EL ACCESO DESDE EL CONSTRUCTOR
+
+$consultas = new consultas($tokenColaborador);
+
+unset($tokenColaborador);
+
+// RESTRICCIÓN TEMPORAL DE OPERACIONES A LA MATRIZ
+
+if ((string)($_SESSION['csm_corp_id'] ?? '') !== CSM_CORP_ID) {
+    csmResponder(
+        403,
+        'El acceso a esta sucursal todavía no está habilitado.'
+    );
 }
 
-require_once __DIR__ . "/conexion.php";
-require_once __DIR__ . "/consultas.php";
+// CARGAR LOS MÓDULOS DEL SISTEMA
+
 require_once __DIR__ . "/utils.php";
 require_once __DIR__ . "/notaVenta.php";
 require_once __DIR__ . "/ticketVenta.php";
 require_once __DIR__ . "/cotizacionVenta.php";
 
-$action = isset($_POST["action"]) ? trim((string)$_POST["action"]) : "";
-$consultas = new consultas();
+$action = is_string($_POST["action"] ?? null)
+    ? trim($_POST["action"]) : "";
+
 $utils = new utils();
 $response = [];
 
