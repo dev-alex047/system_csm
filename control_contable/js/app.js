@@ -193,7 +193,7 @@ if (!window.CSM_ES_ADMIN) {
         bindColaboradores();
         bindValesMaterial();
         bindProductos();
-        bindAlmacenes();
+        bindAlmacenes(data.results);
         bindComisiones();
         mostrarInicio();
 

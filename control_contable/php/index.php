@@ -315,6 +315,10 @@ switch ($action) {
         $response = $consultas->guardarMovimientoAlmacen($_POST);
         break;
 
+    case "guardarAjustesAlmacen":
+        $response = $consultas->guardarAjustesAlmacen($_POST);
+        break;
+
     case "getDatosEmpresa":
         $response = $consultas->getDatosEmpresa();
         break;

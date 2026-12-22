@@ -1,6 +1,3 @@
-/* ==========================================
-   ADMINISTRACIÓN DE ALMACENES
-========================================== */
 
 const almacenState = {
     almacenId: "",
@@ -17,6 +14,8 @@ const almacenState = {
     nombreHistorial: "",
     productos: new Map(),
     pendiente: null,
+    conteo: null,
+    claveAjustes: "",
     guardando: false
 };
 
@@ -32,14 +31,16 @@ const almacenTipos = {
     9: "Merma"
 };
 
-function almacenAjax(action, datos = {}) {
+function almacenAjax(action, datos = {}, tiempo = 20000) {
+
     return $.ajax({
         url:"php/index.php",
         type:"POST",
         dataType:"json",
-        timeout:20000,
+        timeout:tiempo,
         data:{...datos,action}
     });
+
 }
 
 function almacenEscapar(valor) {
@@ -132,12 +133,49 @@ function almacenMensaje(texto,icono = "bi-box-seam") {
 }
 
 function almacenError(xhr) {
+
     return xhr?.responseJSON?.answer ||
         xhr?.answer ||
+        xhr?.message ||
         "No fue posible completar la operación.";
+
 }
 
-function bindAlmacenes() {
+function bindAlmacenes(sesion) {
+
+    if (sesion?.corp_id && sesion?.id && window.CSM_ES_ADMIN) {
+
+        almacenState.claveAjustes =
+            "csm:almacen:ajustes:"+sesion.corp_id+":"+sesion.id;
+
+        try {
+
+            const datos = JSON.parse(
+                sessionStorage.getItem(almacenState.claveAjustes) || "null"
+            );
+
+            almacenState.pendiente = datos?.pendiente ?? null;
+            almacenState.conteo = datos?.conteo ?? null;
+
+        } catch (error) {
+            console.warn("No se pudo recuperar el avance.",error);
+        }
+
+    }
+
+    window.addEventListener("beforeunload",function(e) {
+
+        if (!almacenState.pendiente &&
+            !Object.keys(almacenState.conteo?.valores || {}).length) return;
+
+        e.preventDefault();
+        e.returnValue = true;
+
+    });
+
+    $(document).on("click","#almAjusteContinuo",function() {
+        abrirConteoAlmacen();
+    });
 
     $(document).on("submit","#formBuscarAlmacen",function(e) {
         e.preventDefault();
@@ -238,8 +276,12 @@ function bindAlmacenes() {
         consultarAlmacen(1);
     });
 
-    $(document).on("click","#almReintentar",function() {
-        guardarAjusteAlmacen();
+    $(document).on("click","#almReintentar",async function() {
+
+        if (await guardarAjusteAlmacen()) {
+            await abrirConteoAlmacen();
+        }
+
     });
 
     // Sustituir imágenes que no estén disponibles.
@@ -371,6 +413,8 @@ function actualizarVistaAlmacen() {
 
     $(".js-alm-stock").toggleClass("d-none",!stock);
     $(".js-alm-historial").toggleClass("d-none",stock || merma);
+
+    actualizarBotonConteoAlmacen();
 
     $("#almTituloListado").text(
         stock
@@ -520,6 +564,7 @@ function consultarAlmacen(pagina = 1) {
     const stock = almacenState.vista === "stock";
 
     almacenState.productos.clear();
+    actualizarBotonConteoAlmacen();
 
     $("#almPaginacion").empty();
     $("#almResultado").text("Consultando...");
@@ -601,6 +646,7 @@ function consultarAlmacen(pagina = 1) {
             );
 
             renderProductosAlmacen(filas);
+            actualizarBotonConteoAlmacen();
 
         } else {
 
@@ -1045,17 +1091,18 @@ async function abrirAjusteAlmacen(producto) {
 
                 </div>
 
+                               <label for="almAjusteMotivo"
+                       class="form-label fw-semibold">
+                    ${merma ? "Motivo de la merma" : "Motivo del ajuste"}
+                </label>
+
+                <textarea id="almAjusteMotivo"
+                          class="form-control"
+                          rows="2"
+                          maxlength="255"
+                          placeholder="Describe el motivo del movimiento"></textarea>
+
                 ${merma ? `
-                    <label for="almAjusteMotivo"
-                           class="form-label fw-semibold">
-                        Motivo de la merma
-                    </label>
-
-                    <textarea id="almAjusteMotivo"
-                              class="form-control"
-                              rows="2"
-                              maxlength="255"></textarea>
-
                     <div id="almAjusteAviso"
                          class="alert alert-warning small mt-3 mb-0 d-none">
                         Este movimiento dejará existencias negativas.
@@ -1103,7 +1150,7 @@ async function abrirAjusteAlmacen(producto) {
 
         },
 
-        preConfirm:function() {
+                preConfirm:function() {
 
             try {
 
@@ -1117,6 +1164,7 @@ async function abrirAjusteAlmacen(producto) {
 
                 if (!almacenVigente(version) ||
                     almacenId !== almacenState.almacenId) {
+
                     throw new Error("El almacén seleccionado cambió.");
                 }
 
@@ -1125,35 +1173,27 @@ async function abrirAjusteAlmacen(producto) {
                     producto_id:producto.id,
                     unidad:String(producto.unit).trim(),
                     stock_esperado:almacenFormato(stock),
-                    solicitud_id:generarIdSolicitudVenta()
+                    solicitud_id:generarIdSolicitudVenta(),
+                    observaciones:motivoAjusteAlmacen("#almAjusteMotivo")
                 };
 
                 if (merma) {
 
-                    const motivo = $("#almAjusteMotivo").val().trim();
-
                     if (cantidad === 0n) {
                         throw new Error("Ingresa la cantidad de merma.");
-                    }
-
-                    if (!motivo) {
-                        throw new Error("Escribe el motivo de la merma.");
-                    }
-
-                    if (new TextEncoder().encode(motivo).length > 255) {
-                        throw new Error("El motivo excede la longitud permitida.");
                     }
 
                     almacenDecimal(almacenFormato(stock-cantidad));
 
                     datos.modo = "MERMA";
                     datos.cantidad = almacenFormato(-cantidad);
-                    datos.observaciones = motivo;
 
                 } else {
 
                     if (cantidad === stock) {
-                        throw new Error("No existen cambios en el inventario.");
+                        throw new Error(
+                            "No existen cambios en el inventario."
+                        );
                     }
 
                     almacenDecimal(almacenFormato(cantidad-stock));
@@ -1179,6 +1219,7 @@ async function abrirAjusteAlmacen(producto) {
     if (!respuesta.isConfirmed || !almacenVigente(version)) return;
 
     almacenState.pendiente = respuesta.value;
+    conservarEstadoAlmacen();
 
     await guardarAjusteAlmacen();
 
@@ -1186,15 +1227,21 @@ async function abrirAjusteAlmacen(producto) {
 
 async function guardarAjusteAlmacen() {
 
-    if (almacenState.guardando || !almacenState.pendiente) return;
+    if (almacenState.guardando || !almacenState.pendiente) return false;
 
     const datos = almacenState.pendiente;
+    const lote = datos.lote === true;
+
+    let continuar = false;
+
     almacenState.guardando = true;
 
     $("#almReintentar").prop("disabled",true);
 
+    actualizarBotonConteoAlmacen();
+
     Swal.fire({
-        title:"Registrando movimiento",
+        title:lote ? "Registrando ajustes" : "Registrando movimiento",
         text:"Actualizando las existencias del almacén.",
         allowOutsideClick:false,
         allowEscapeKey:false,
@@ -1204,37 +1251,100 @@ async function guardarAjusteAlmacen() {
 
     try {
 
-        const r = await almacenAjax(
-            "guardarMovimientoAlmacen",datos
-        );
+        if (lote) {
 
-        if (r.status !== "ok" || !r.results) {
-            throw {responseJSON:r};
+            const resultados = await enviarConteoAlmacen(datos);
+
+            const registrados = resultados.filter(r => r.ok).length;
+            const revisar = resultados.length-registrados;
+
+            continuar = cerrarGuardadoConteoAlmacen(datos);
+
+            await Swal.fire({
+
+                icon:revisar ? "warning" : "success",
+
+                title:revisar
+                    ? "Ajustes procesados con observaciones"
+                    : "Ajustes registrados",
+
+                width:900,
+
+                html:`
+                    <div class="text-start">
+
+                        <div class="d-flex flex-wrap gap-3 mb-3">
+
+                            <strong class="text-success">
+                                ${registrados} registrados
+                            </strong>
+
+                            <strong class="text-danger">
+                                ${revisar} por revisar
+                            </strong>
+
+                        </div>
+
+                        ${resumenConteoAlmacen(datos.items,resultados)}
+
+                        ${revisar ? `
+                            <p class="small text-secondary mt-3 mb-0">
+                                Vuelve a consultar los productos marcados
+                                para revisión antes de ajustarlos nuevamente.
+                            </p>
+                        ` : ""}
+
+                    </div>
+                `,
+
+                confirmButtonText:continuar ? "Continuar conteo" : "Aceptar",
+                confirmButtonColor:"#086b47",
+                allowOutsideClick:false,
+                allowEscapeKey:false
+
+            });
+
+        } else {
+
+            const r = await almacenAjax(
+                "guardarMovimientoAlmacen",datos
+            );
+
+            if (r.status !== "ok" || !r.results) {
+                throw {responseJSON:r};
+            }
+
+            almacenState.pendiente = null;
+
+            conservarEstadoAlmacen();
+
+            await Swal.fire({
+                icon:"success",
+                title:"Movimiento registrado",
+                text:"Existencia actual: "+
+                    almacenFormato(r.results.stock)+" "+datos.unidad,
+                confirmButtonColor:"#086b47"
+            });
+
         }
-
-        almacenState.pendiente = null;
-
-        await Swal.fire({
-            icon:"success",
-            title:"Movimiento registrado",
-            text:"Existencia actual: "+
-                almacenFormato(r.results.stock)+" "+datos.unidad,
-            confirmButtonColor:"#086b47"
-        });
 
     } catch (xhr) {
 
         const mensaje = almacenError(xhr);
 
-        const rechazado = [400,403,404].includes(xhr.status) ||
+        const rechazado = !lote && (
+            [400,403,404].includes(xhr.status) ||
             (
                 xhr.status === 409 &&
                 mensaje.startsWith("Las existencias cambiaron")
-            );
+            )
+        );
 
         if (rechazado) {
 
             almacenState.pendiente = null;
+
+            conservarEstadoAlmacen();
 
             await Swal.fire({
                 icon:"warning",
@@ -1245,15 +1355,16 @@ async function guardarAjusteAlmacen() {
 
         } else {
 
-            // CONSERVAR EXACTAMENTE LA MISMA SOLICITUD
+            const detalle = lote
+                ? datos.resultados.length+" de "+datos.items.length+
+                  " ajustes con resultado confirmado."
+                : "Solicitud: "+datos.solicitud_id+".";
 
             await Swal.fire({
                 icon:"warning",
-                title:"Movimiento pendiente de confirmar",
-                text:mensaje+
-                    " Utiliza Reintentar movimiento sin volver a capturar la operación. "+
-                    "No recargues la página hasta resolverlo. Solicitud: "+
-                    datos.solicitud_id,
+                title:"Guardado pendiente de confirmar",
+                text:mensaje+" "+detalle+
+                    " Utiliza Reintentar movimiento sin volver a capturar los ajustes.",
                 confirmButtonColor:"#086b47"
             });
 
@@ -1267,6 +1378,8 @@ async function guardarAjusteAlmacen() {
             .prop("disabled",false)
             .toggleClass("d-none",!almacenState.pendiente);
 
+        actualizarBotonConteoAlmacen();
+
         if (state.moduloActual === "almacenes" &&
             $("#almContenido").length) {
 
@@ -1274,5 +1387,875 @@ async function guardarAjusteAlmacen() {
         }
 
     }
+
+    return continuar;
+
+}
+
+function actualizarBotonConteoAlmacen() {
+
+    $("#almAjusteContinuo")
+        .toggleClass("d-none",
+            almacenState.vista !== "stock" ||
+            almacenState.seccion === "mermas"
+        )
+        .prop("disabled",
+            almacenState.guardando || !!almacenState.pendiente ||
+            (!almacenState.conteo && !almacenState.productos.size)
+        )
+        .find("span").text(
+            almacenState.conteo ? "Continuar ajuste" : "Ajuste continuo"
+        );
+
+}
+
+function conservarEstadoAlmacen() {
+
+    actualizarBotonConteoAlmacen();
+
+    if (!almacenState.claveAjustes) return;
+
+    try {
+
+        const {conteo,pendiente} = almacenState;
+
+        if (conteo || pendiente) {
+
+            sessionStorage.setItem(
+                almacenState.claveAjustes,
+                JSON.stringify({conteo,pendiente})
+            );
+
+        } else {
+
+            sessionStorage.removeItem(almacenState.claveAjustes);
+        }
+
+    } catch (error) {
+        console.warn("No se pudo conservar el avance en la sesión.",error);
+    }
+
+}
+
+function motivoAjusteAlmacen(selector) {
+
+    const motivo = String($(selector).val() ?? "").trim();
+
+    if (!motivo) {
+        throw new Error("Escribe el motivo del movimiento.");
+    }
+
+    if (motivo.includes("\0") ||
+        new TextEncoder().encode(motivo).length > 255) {
+
+        throw new Error("Revisa el contenido o longitud del motivo.");
+    }
+
+    return motivo;
+
+}
+
+function cambioConteoAlmacen(p,valor) {
+
+    if (!String(valor ?? "").trim()) return null;
+
+    const anterior = almacenDecimal(p.stock ?? "0");
+    const nuevo = almacenDecimal(valor);
+
+    if (nuevo < 0n) {
+        throw new Error("El inventario no puede ser negativo.");
+    }
+
+    if (nuevo === anterior) return null;
+
+    almacenDecimal(almacenFormato(nuevo-anterior));
+
+    return {
+        producto_id:Number(p.id),
+        nombre:p.name,
+        codigo:p.code,
+        unidad:String(p.unit ?? "").trim(),
+        stock_esperado:almacenFormato(anterior),
+        stock_nuevo:almacenFormato(nuevo)
+    };
+
+}
+
+function diferenciaConteoAlmacen(cambio) {
+
+    if (!cambio) {
+        return '<span class="text-secondary">—</span>';
+    }
+
+    const diferencia =
+        almacenDecimal(cambio.stock_nuevo) -
+        almacenDecimal(cambio.stock_esperado);
+
+    return `
+        <strong class="${diferencia > 0n ? "text-success" : "text-danger"}">
+            ${diferencia > 0n ? "+" : ""}${almacenFormato(diferencia)}
+        </strong>`;
+
+}
+
+function resumenConteoAlmacen(items,resultados = null) {
+
+    const mapa = new Map(
+        (resultados || []).map(r => [Number(r.producto_id),r])
+    );
+
+    return `
+        <div class="table-responsive border rounded-3"
+             style="max-height:43vh;overflow:auto">
+
+            <table class="table table-sm align-middle mb-0 text-start">
+
+                <thead class="sticky-top bg-body">
+                    <tr>
+                        <th>Producto</th>
+                        <th>Unidad</th>
+                        <th class="text-end">Anterior</th>
+                        <th class="text-end">Nuevo</th>
+                        <th class="text-end">Diferencia</th>
+                        ${resultados ? "<th>Resultado</th>" : ""}
+                    </tr>
+                </thead>
+
+                <tbody>
+                    ${items.map(c => {
+
+                        const r = mapa.get(c.producto_id);
+
+                        return `
+                            <tr>
+
+                                <td class="text-break">
+                                    <div class="fw-semibold">
+                                        ${almacenEscapar(c.nombre)}
+                                    </div>
+                                    <small class="text-secondary">
+                                        ${almacenEscapar(c.codigo || "—")}
+                                    </small>
+                                </td>
+
+                                <td>${almacenEscapar(c.unidad)}</td>
+
+                                <td class="text-end">
+                                    ${almacenEscapar(c.stock_esperado)}
+                                </td>
+
+                                <td class="text-end">
+                                    ${almacenEscapar(c.stock_nuevo)}
+                                </td>
+
+                                <td class="text-end">
+                                    ${diferenciaConteoAlmacen(c)}
+                                </td>
+
+                                ${resultados ? `
+                                    <td>
+                                        ${r?.ok
+                                            ? `<span class="text-success fw-semibold">
+                                                Registrado
+                                               </span>`
+                                            : `<span class="text-danger fw-semibold">
+                                                Revisar
+                                               </span>
+                                               <small class="d-block text-break">
+                                                   ${almacenEscapar(r?.mensaje || "Sin confirmar")}
+                                               </small>`}
+                                    </td>
+                                ` : ""}
+
+                            </tr>`;
+
+                    }).join("")}
+                </tbody>
+
+            </table>
+
+        </div>`;
+
+}
+
+async function abrirConteoAlmacen() {
+
+    if (almacenState.guardando || almacenState.pendiente ||
+        almacenState.vista !== "stock" ||
+        almacenState.seccion === "mermas") return;
+
+    // INICIAR O RECUPERAR EL CONTEO
+
+    if (!almacenState.conteo) {
+
+        const productos = Array.from(
+            almacenState.productos.values()
+        );
+
+        if (!productos.length || productos.length > 100) return;
+
+        almacenState.conteo = {
+            id:generarIdSolicitudVenta(),
+            almacen_id:almacenState.almacenId,
+            alcance:[
+                $("#almAlmacen option:selected").text(),
+                $("#almCategoria option:selected").text(),
+                almacenState.buscar ? "Búsqueda: "+almacenState.buscar : "",
+                "Página "+almacenState.pagina
+            ].filter(Boolean).join(" · "),
+            productos:productos.map(p => ({
+                id:Number(p.id),
+                name:p.name,
+                code:p.code,
+                unit:p.unit,
+                stock:String(p.stock ?? "0"),
+                image_path:p.image_path
+            })),
+            indice:0,
+            valores:{},
+            resultados:{},
+            motivo:""
+        };
+
+        conservarEstadoAlmacen();
+
+    }
+
+    const c = almacenState.conteo;
+    const version = state.versionVista;
+
+    function vigente() {
+
+        return almacenVigente(version) &&
+            almacenState.conteo === c &&
+            almacenState.vista === "stock" &&
+            almacenState.seccion !== "mermas";
+
+    }
+
+    // ACTUALIZAR LOS CONTADORES
+
+    function actualizar() {
+
+        const p = c.productos[c.indice];
+
+        let cambios = 0;
+        let errores = 0;
+
+        c.productos.forEach(function(item) {
+
+            if (c.resultados[item.id]) return;
+
+            try {
+
+                if (cambioConteoAlmacen(item,c.valores[item.id])) {
+                    cambios++;
+                }
+
+            } catch (error) {
+                errores++;
+            }
+
+        });
+
+        const registrados = Object.values(c.resultados)
+            .filter(r => r.ok).length;
+
+        const revisar = Object.keys(c.resultados).length-registrados;
+
+        $("#almConteoEstado").text(
+            registrados+" registrados · "+cambios+" pendientes"+
+            (errores ? " · "+errores+" cantidades inválidas" : "")+
+            (revisar ? " · "+revisar+" por revisar" : "")
+        );
+
+        try {
+
+            $("#almConteoDiferencia").removeClass("text-danger").html(
+                diferenciaConteoAlmacen(
+                    cambioConteoAlmacen(p,c.valores[p.id])
+                )
+            );
+
+        } catch (error) {
+
+            $("#almConteoDiferencia")
+                .text(error.message)
+                .addClass("text-danger");
+
+        }
+
+    }
+
+    // MOSTRAR EL PRODUCTO ACTUAL
+
+    function pintar() {
+
+        const p = c.productos[c.indice];
+        const resultado = c.resultados[p.id];
+
+        $("#almConteoProducto").html(`
+
+            <div class="d-flex align-items-center gap-3 mb-3">
+
+                ${almacenFoto(p.image_path)}
+
+                <div>
+                    <div class="fw-bold text-break">
+                        ${almacenEscapar(p.name)}
+                    </div>
+
+                    <small class="text-secondary">
+                        Código: ${almacenEscapar(p.code || "—")}
+                    </small>
+                </div>
+
+            </div>
+
+            <div class="border rounded-3 bg-body-tertiary
+                        text-center p-3 mb-3">
+
+                <small class="text-secondary">
+                    ${resultado?.ok
+                        ? "Última existencia confirmada"
+                        : "Existencia al consultar"}
+                </small>
+
+                <div class="h3 fw-bold text-success mb-0">
+                    ${almacenFormato(p.stock)}
+                    ${almacenEscapar(p.unit)}
+                </div>
+
+            </div>
+
+            ${resultado ? `
+
+                <div class="alert alert-${resultado.ok ? "success" : "warning"}
+                            small mb-0">
+
+                    ${resultado.ok
+                        ? "Este ajuste ya fue registrado."
+                        : mensajeRevisarConteo(resultado)}
+
+                </div>
+
+            ` : `
+
+                <label for="almConteoCantidad"
+                       class="form-label fw-semibold">
+                    Nuevo inventario
+                </label>
+
+                <div class="input-group">
+
+                    <input id="almConteoCantidad"
+                           type="text"
+                           inputmode="decimal"
+                           maxlength="21"
+                           autocomplete="off"
+                           class="form-control form-control-lg"
+                           placeholder="Sin cambio"
+                           value="${almacenEscapar(c.valores[p.id] ?? "")}">
+
+                    <span class="input-group-text">
+                        ${almacenEscapar(p.unit)}
+                    </span>
+
+                </div>
+
+                <div class="d-flex justify-content-between mt-2">
+
+                    <small class="text-secondary">
+                        Diferencia
+                    </small>
+
+                    <span id="almConteoDiferencia"></span>
+
+                </div>
+
+            `}
+
+        `);
+
+        $("#almConteoPosicion").text(
+            (c.indice+1)+" de "+c.productos.length
+        );
+
+        $("#almConteoProgreso").css(
+            "width",((c.indice+1)*100/c.productos.length)+"%"
+        );
+
+        $("#almConteoAnterior").prop(
+            "disabled",c.indice === 0
+        );
+
+        $("#almConteoSiguiente").prop(
+            "disabled",c.indice === c.productos.length-1
+        );
+
+        actualizar();
+
+        $("#almConteoCantidad").trigger("focus").select();
+
+    }
+
+    function mensajeRevisarConteo(r) {
+
+        return "Revisa este producto al actualizar el inventario. "+
+            almacenEscapar(r.mensaje || "No se confirmó el ajuste.");
+
+    }
+
+    // VENTANA DE CAPTURA CONTINUA
+
+    while (vigente()) {
+
+        const captura = await Swal.fire({
+
+            title:"Ajuste continuo",
+            width:540,
+
+            html:`
+                <div class="text-start">
+
+                    <small class="text-secondary d-block mb-3">
+                        ${almacenEscapar(c.alcance)}
+                    </small>
+
+                    <div id="almConteoProducto"></div>
+
+                    <div class="d-flex justify-content-between
+                                align-items-center gap-2 mt-3">
+
+                        <button type="button"
+                                id="almConteoAnterior"
+                                class="btn btn-sm btn-outline-secondary">
+                            <i class="bi bi-chevron-left"></i> Anterior
+                        </button>
+
+                        <strong id="almConteoPosicion"
+                                class="small"></strong>
+
+                        <button type="button"
+                                id="almConteoSiguiente"
+                                class="btn btn-sm btn-outline-success">
+                            Siguiente <i class="bi bi-chevron-right"></i>
+                        </button>
+
+                    </div>
+
+                    <div class="progress mt-3"
+                         style="height:5px"
+                         aria-hidden="true">
+
+                        <div class="progress-bar bg-success"
+                             id="almConteoProgreso"></div>
+
+                    </div>
+
+                    <small class="text-secondary d-block mt-3">
+                        Enter avanza. Deja vacío para omitir;
+                        escribe 0 para dejar sin stock.
+                    </small>
+
+                    <div id="almConteoEstado"
+                         class="small fw-semibold mt-2"
+                         aria-live="polite"></div>
+
+                </div>
+            `,
+
+            showCancelButton:true,
+            showDenyButton:true,
+            confirmButtonText:"Revisar y guardar",
+            cancelButtonText:"Pausar",
+            denyButtonText:"Finalizar",
+            denyButtonColor:"#6c757d",
+            confirmButtonColor:"#086b47",
+            focusConfirm:false,
+            allowOutsideClick:false,
+            allowEscapeKey:false,
+
+            didOpen:function() {
+
+                const $html = $(Swal.getHtmlContainer());
+
+                $html.on("input","#almConteoCantidad",function() {
+
+                    const id = c.productos[c.indice].id;
+
+                    if (this.value.trim()) {
+                        c.valores[id] = this.value;
+                    } else {
+                        delete c.valores[id];
+                    }
+
+                    actualizar();
+                    conservarEstadoAlmacen();
+
+                });
+
+                $html.on("click",
+                    "#almConteoAnterior,#almConteoSiguiente",
+                    function() {
+
+                        c.indice += this.id === "almConteoAnterior" ? -1 : 1;
+
+                        conservarEstadoAlmacen();
+                        pintar();
+
+                    }
+                );
+
+                $html.on("keydown","#almConteoCantidad",function(e) {
+
+                    if (e.key !== "Enter") return;
+
+                    e.preventDefault();
+                    e.stopPropagation();
+
+                    if (c.indice < c.productos.length-1) {
+
+                        c.indice++;
+
+                        conservarEstadoAlmacen();
+                        pintar();
+
+                    } else {
+
+                        Swal.clickConfirm();
+                    }
+
+                });
+
+                pintar();
+
+            },
+
+            preConfirm:function() {
+
+                const cambios = [];
+
+                for (let i = 0; i < c.productos.length; i++) {
+
+                    const p = c.productos[i];
+
+                    if (c.resultados[p.id]) continue;
+
+                    try {
+
+                        const cambio = cambioConteoAlmacen(
+                            p,c.valores[p.id]
+                        );
+
+                        if (cambio) cambios.push(cambio);
+
+                    } catch (error) {
+
+                        c.indice = i;
+
+                        conservarEstadoAlmacen();
+                        pintar();
+
+                        Swal.showValidationMessage(error.message);
+
+                        return false;
+
+                    }
+
+                }
+
+                if (!cambios.length) {
+
+                    Swal.showValidationMessage(
+                        "No hay ajustes pendientes para guardar."
+                    );
+
+                    return false;
+                }
+
+                return cambios;
+
+            }
+
+        });
+
+        if (!vigente()) return;
+
+        // FINALIZAR EL CONTEO
+
+        if (captura.isDenied) {
+
+            const salir = await Swal.fire({
+
+                icon:"warning",
+                title:"¿Finalizar el conteo?",
+                text:"Se cerrará la captura. Los ajustes registrados se conservan. Las cantidades pendientes se descartarán.",
+                showCancelButton:true,
+                confirmButtonText:"Finalizar conteo",
+                cancelButtonText:"Volver",
+                confirmButtonColor:"#086b47"
+
+            });
+
+            if (!salir.isConfirmed) continue;
+
+            almacenState.conteo = null;
+            conservarEstadoAlmacen();
+
+            return;
+
+        }
+
+        // PAUSAR SIN APLICAR LOS CAMBIOS PENDIENTES
+
+        if (!captura.isConfirmed) {
+
+            conservarEstadoAlmacen();
+
+            return;
+
+        }
+
+        // RESUMEN DEL GUARDADO ACTUAL
+
+        const cambios = captura.value;
+
+        const aumentos = cambios.filter(p =>
+            almacenDecimal(p.stock_nuevo) >
+            almacenDecimal(p.stock_esperado)
+        ).length;
+
+        const resumen = await Swal.fire({
+
+            title:"Guardar ajustes capturados",
+            width:900,
+
+            html:`
+                <div class="text-start">
+
+                    <small class="text-secondary d-block mb-3">
+                        ${almacenEscapar(c.alcance)}
+                    </small>
+
+                    <div class="d-flex flex-wrap gap-3 small mb-3">
+
+                        <strong>
+                            ${cambios.length} ajustes
+                        </strong>
+
+                        <span class="text-success">
+                            ${aumentos} aumentan
+                        </span>
+
+                        <span class="text-danger">
+                            ${cambios.length-aumentos} disminuyen
+                        </span>
+
+                    </div>
+
+                    ${resumenConteoAlmacen(cambios)}
+
+                    <label for="almConteoMotivo"
+                           class="form-label fw-semibold mt-3">
+                        Motivo del ajuste
+                    </label>
+
+                    <textarea id="almConteoMotivo"
+                              class="form-control"
+                              rows="2"
+                              maxlength="255"
+                              placeholder="Ej. Conteo físico">${almacenEscapar(c.motivo)}</textarea>
+
+                    <label for="almConteoDestino"
+                           class="form-label fw-semibold mt-3">
+                        Después de guardar
+                    </label>
+
+                    <select id="almConteoDestino"
+                            class="form-select">
+
+                        <option value="continuar">
+                            Guardar y continuar
+                        </option>
+
+                        <option value="pausar">
+                            Guardar y retomar después
+                        </option>
+
+                        <option value="finalizar">
+                            Guardar y finalizar el conteo
+                        </option>
+
+                    </select>
+
+                </div>
+            `,
+
+            showCancelButton:true,
+            confirmButtonText:"Aplicar "+cambios.length+" ajustes",
+            cancelButtonText:"Volver a la captura",
+            confirmButtonColor:"#086b47",
+            reverseButtons:true,
+            focusConfirm:false,
+            allowOutsideClick:false,
+            allowEscapeKey:false,
+
+            didOpen:function() {
+
+                if (c.indice === c.productos.length-1) {
+                    $("#almConteoDestino").val("finalizar");
+                }
+
+                $("#almConteoMotivo").on("input",function() {
+
+                    c.motivo = this.value;
+
+                    conservarEstadoAlmacen();
+
+                }).trigger("focus");
+
+            },
+
+            preConfirm:function() {
+
+                try {
+
+                    const destino = $("#almConteoDestino").val();
+                    const p = c.productos[c.indice];
+
+                    const avanzar =
+                        !!String(c.valores[p.id] ?? "").trim() ||
+                        !!c.resultados[p.id];
+
+                    return {
+                        lote:true,
+                        conteo_id:c.id,
+                        almacen_id:c.almacen_id,
+                        observaciones:motivoAjusteAlmacen("#almConteoMotivo"),
+                        destino:destino,
+                        siguiente:Math.min(
+                            c.indice+(avanzar ? 1 : 0),
+                            c.productos.length-1
+                        ),
+                        items:cambios.map(p => ({
+                            ...p,
+                            solicitud_id:generarIdSolicitudVenta()
+                        })),
+                        resultados:[]
+                    };
+
+                } catch (error) {
+
+                    Swal.showValidationMessage(error.message);
+                    return false;
+
+                }
+
+            }
+
+        });
+
+        if (!vigente()) return;
+
+        if (!resumen.isConfirmed) continue;
+
+        almacenState.pendiente = resumen.value;
+
+        conservarEstadoAlmacen();
+
+        if (!await guardarAjusteAlmacen()) return;
+
+    }
+
+}
+
+async function enviarConteoAlmacen(lote) {
+
+    while (lote.resultados.length < lote.items.length) {
+
+        const inicio = lote.resultados.length;
+        const bloque = lote.items.slice(inicio,inicio+25);
+
+        Swal.update({
+            text:inicio+" de "+lote.items.length+" ajustes procesados."
+        });
+
+        const r = await almacenAjax("guardarAjustesAlmacen",{
+            almacen_id:lote.almacen_id,
+            observaciones:lote.observaciones,
+            items:JSON.stringify(
+                bloque.map(({nombre,codigo,...datos}) => datos)
+            )
+        },60000);
+
+        const resultados = r?.results?.movimientos;
+
+        if (r?.status !== "ok" ||
+            !Array.isArray(resultados) ||
+            resultados.length !== bloque.length ||
+            !resultados.every((m,i) =>
+                Number(m.producto_id) === bloque[i].producto_id &&
+                m.solicitud_id === bloque[i].solicitud_id &&
+                typeof m.ok === "boolean"
+            )) {
+
+            throw new Error(
+                "No se pudo confirmar el resultado del bloque."
+            );
+        }
+
+        resultados.forEach(r => {
+            if (r.ok) almacenDecimal(r.stock);
+        });
+
+        lote.resultados.push(...resultados);
+
+        conservarEstadoAlmacen();
+
+    }
+
+    return lote.resultados;
+
+}
+
+function cerrarGuardadoConteoAlmacen(lote) {
+
+    const c = almacenState.conteo;
+
+    if (c && c.id === lote.conteo_id) {
+
+        lote.resultados.forEach(function(r) {
+
+            const id = Number(r.producto_id);
+            const p = c.productos.find(p => p.id === id);
+
+            if (!p) return;
+
+            if (r.ok) {
+                p.stock = almacenFormato(r.stock);
+            }
+
+            c.resultados[id] = r;
+
+            delete c.valores[id];
+
+        });
+
+        c.indice = lote.siguiente;
+        c.motivo = lote.observaciones;
+
+        if (lote.destino === "finalizar") {
+            almacenState.conteo = null;
+        }
+
+    }
+
+    almacenState.pendiente = null;
+
+    conservarEstadoAlmacen();
+
+    return lote.destino === "continuar" &&
+        almacenState.conteo === c && !!c;
 
 }

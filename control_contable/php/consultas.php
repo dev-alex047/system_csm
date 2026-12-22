@@ -21108,100 +21108,255 @@ public function getMovimientosAlmacen(array $data = []): array {
 
 public function guardarMovimientoAlmacen(array $data = []): array {
 
-    return $this->operacionProducto(function(string $corp) use ($data): array {
+    return $this->operacionProducto(
+        fn(string $corp): array => $this->aplicarMovimientoAlmacen($corp,$data),
+        "Movimiento de inventario registrado correctamente.",
+        true
+    );
 
-        $productoId = $this->idCosteo($data,"producto_id");
-        $almacenId = $this->idCosteo($data,"almacen_id");
+}
 
-        $modo = $this->textoVenta($data,"modo",20);
-        $unidad = $this->textoVenta($data,"unidad",40);
-        $solicitud = $this->textoVenta($data,"solicitud_id",32);
+private function aplicarMovimientoAlmacen(string $corp, array $data): array {
 
-        if (!preg_match('/^[a-f0-9]{32}$/D',$solicitud)) {
+    $productoId = $this->idCosteo($data,"producto_id");
+    $almacenId = $this->idCosteo($data,"almacen_id");
+    $modo = $this->textoVenta($data,"modo",20);
+    $unidad = $this->textoVenta($data,"unidad",40);
+    $solicitud = $this->textoVenta($data,"solicitud_id",32);
+
+    if (!preg_match('/^[a-f0-9]{32}$/D',$solicitud)) {
+        throw new InvalidArgumentException(
+            "Identificador de solicitud inválido."
+        );
+    }
+
+    $operacionTipo = 6;
+
+    switch ($modo) {
+
+        case "ENTRADA":
+            $tipo = 2;
+            break;
+
+        case "AJUSTE":
+            $tipo = 4;
+            break;
+
+        case "MERMA":
+            $tipo = 9;
+            $operacionTipo = 9;
+            break;
+
+        default:
             throw new InvalidArgumentException(
-                "Identificador de solicitud inválido."
+                "Operación de almacén no permitida."
+            );
+    }
+
+    $observaciones = $this->textoProducto($data,"observaciones",255);
+
+    if ($observaciones === null) {
+        throw new InvalidArgumentException(
+            "Indica el motivo del movimiento."
+        );
+    }
+
+    $stockEsperado = array_key_exists("stock_esperado",$data)
+        ? $this->decimalAlmacen($data["stock_esperado"])
+        : null;
+
+    if ($modo === "AJUSTE") {
+
+        if ($stockEsperado === null) {
+            throw new InvalidArgumentException(
+                "No se recibió la existencia original."
             );
         }
 
-        $operacionTipo = 6;
+        $stockNuevo = $this->decimalAlmacen($data["stock_nuevo"] ?? "");
 
-        switch ($modo) {
+        if (substr($stockNuevo,0,1) === "-") {
+            throw new InvalidArgumentException(
+                "El nuevo inventario no puede ser negativo."
+            );
+        }
 
-            case "ENTRADA":
-                $tipo = 2;
-                break;
+        $cantidad = $this->calcularDecimalAlmacen(
+            $stockNuevo,$stockEsperado,true
+        );
 
-            case "AJUSTE":
-                $tipo = 4;
-                break;
+        if ($cantidad === "0.00000000") {
+            throw new InvalidArgumentException(
+                "No existen cambios en el inventario."
+            );
+        }
 
-            case "MERMA":
-                $tipo = 9;
-                $operacionTipo = 9;
-                break;
+    } else {
 
-            default:
+        $cantidad = $this->decimalAlmacen($data["cantidad"] ?? "");
+    }
+
+    // VERIFICAR SOLICITUD PREVIA
+
+    $anterior = $this->filaCosteo(
+        "SELECT id,stock_anterior,stock_resultante
+         FROM almacen_movimientos
+         WHERE corp_id=? AND solicitud_id=?
+         LIMIT 1",
+        [$corp,$solicitud]
+    );
+
+    if ($anterior && $modo === "AJUSTE") {
+
+        if ($this->decimalAlmacen($anterior["stock_anterior"]) !== $stockEsperado ||
+            $this->decimalAlmacen($anterior["stock_resultante"]) !== $stockNuevo) {
+
+            throw new UnexpectedValueException(
+                "La solicitud corresponde a otro ajuste de inventario."
+            );
+        }
+    }
+
+    // VALIDAR EXISTENCIAS ACTUALES
+
+    if (!$anterior) {
+
+        $this->validarAlmacen($corp,$almacenId);
+
+        $producto = $this->productoAlmacen($corp,$productoId);
+
+        if ($unidad !== trim((string)$producto["unit"])) {
+            throw new UnexpectedValueException(
+                "La unidad del producto cambió. Actualiza su información."
+            );
+        }
+
+        if ($stockEsperado !== null &&
+            $stockEsperado !== $this->decimalAlmacen(
+                $this->stockAlmacen($corp,$productoId,$almacenId)
+            )) {
+
+            throw new UnexpectedValueException(
+                "Las existencias cambiaron. Consulta nuevamente el producto."
+            );
+        }
+    }
+
+    return $this->registrarMovimientoAlmacen(
+        $corp,$almacenId,$productoId,$tipo,
+        $operacionTipo,null,null,$cantidad,$unidad,
+        $solicitud,$this->usuarioOperador,$observaciones
+    );
+
+}
+
+public function guardarAjustesAlmacen(array $data = []): array {
+
+    return $this->operacionProducto(function(string $corp) use ($data): array {
+
+        $almacenId = $this->idCosteo($data,"almacen_id");
+        $motivo = $this->textoProducto($data,"observaciones",255);
+
+        if ($motivo === null) {
+            throw new InvalidArgumentException(
+                "Indica el motivo de los ajustes."
+            );
+        }
+
+        $json = $data["items"] ?? "";
+
+        if (!is_string($json) || strlen($json) > 65536) {
+            throw new InvalidArgumentException(
+                "Los ajustes recibidos no son válidos."
+            );
+        }
+
+        $items = json_decode($json,true,16,JSON_THROW_ON_ERROR);
+
+        if (!is_array($items) || !array_is_list($items) ||
+            count($items) < 1 || count($items) > 25) {
+
+            throw new InvalidArgumentException(
+                "Debes enviar entre 1 y 25 ajustes por solicitud."
+            );
+        }
+
+        $productos = [];
+        $solicitudes = [];
+        $movimientos = [];
+
+        // VALIDAR ESTRUCTURA DEL BLOQUE
+
+        foreach ($items as $item) {
+
+            if (!is_array($item)) {
+                throw new InvalidArgumentException("Ajuste inválido.");
+            }
+
+            $id = $this->idCosteo($item,"producto_id");
+            $solicitud = $this->textoVenta($item,"solicitud_id",32);
+
+            if (isset($productos[$id]) || isset($solicitudes[$solicitud]) ||
+                !preg_match('/^[a-f0-9]{32}$/D',$solicitud)) {
+
                 throw new InvalidArgumentException(
-                    "Operación de almacén no permitida."
-                );
-        }
-
-        if ($modo === "AJUSTE") {
-            $stockEsperado = $this->decimalAlmacen($data["stock_esperado"] ?? "");
-            $stockNuevo = $this->decimalAlmacen($data["stock_nuevo"] ?? "");
-
-            if (substr($stockNuevo,0,1) === "-") {
-                throw new InvalidArgumentException("El nuevo inventario no puede ser negativo.");
-            }
-
-            $cantidad = $this->calcularDecimalAlmacen($stockNuevo, $stockEsperado, true);
-
-            if ($cantidad === "0.00000000") {
-                throw new InvalidArgumentException("No existen cambios en el inventario.");
-            }
-
-            $observaciones = "Ajuste manual de inventario";
-        } else {
-            $cantidad = $this->decimalAlmacen($data["cantidad"] ?? "");
-            $observaciones = $this->textoVenta($data,"observaciones", 255);
-
-            if ($observaciones === "") {
-                throw new InvalidArgumentException("Indica el motivo del movimiento.");
-            }
-        }
-
-        $anterior = $this->filaCosteo("SELECT id, stock_anterior, stock_resultante FROM almacen_movimientos WHERE corp_id = ? AND solicitud_id = ? LIMIT 1", [$corp,$solicitud]);
-
-        if ($anterior && $modo === "AJUSTE") {
-
-            if ($this->decimalAlmacen($anterior["stock_anterior"]) !== $stockEsperado || $this->decimalAlmacen($anterior["stock_resultante"]) !== $stockNuevo) {
-                throw new UnexpectedValueException(
-                    "La solicitud corresponde a otro ajuste de inventario."
-                );
-            }
-        }
-
-        if (!$anterior) {
-            $this->validarAlmacen($corp,$almacenId);
-
-            $producto = $this->productoAlmacen($corp, $productoId);
-
-            if ($unidad !== trim((string)$producto["unit"])) {
-                throw new UnexpectedValueException(
-                    "La unidad del producto cambió. Actualiza su información."
+                    "Existen productos o solicitudes duplicadas o inválidas."
                 );
             }
 
-            if (array_key_exists("stock_esperado",$data) && $this->decimalAlmacen($data["stock_esperado"]) !== $this->decimalAlmacen($this->stockAlmacen($corp,$productoId,$almacenId))) {
-                throw new UnexpectedValueException(
-                    "Las existencias cambiaron. Consulta nuevamente el producto."
-                );
-            }
+            $productos[$id] = true;
+            $solicitudes[$solicitud] = true;
+
+            $movimientos[] = [
+                "almacen_id"=>$almacenId,
+                "producto_id"=>$id,
+                "modo"=>"AJUSTE",
+                "unidad"=>$item["unidad"] ?? "",
+                "stock_esperado"=>$item["stock_esperado"] ?? "",
+                "stock_nuevo"=>$item["stock_nuevo"] ?? "",
+                "solicitud_id"=>$solicitud,
+                "observaciones"=>$motivo
+            ];
+
         }
 
-        return $this->registrarMovimientoAlmacen($corp, $almacenId, $productoId, $tipo, $operacionTipo, null, null, $cantidad, $unidad, $solicitud, $this->usuarioOperador, $observaciones);
+        // APLICAR LOS AJUSTES
 
-    },"Movimiento de inventario registrado correctamente.",true);
+        $resultados = [];
+
+        foreach ($movimientos as $movimiento) {
+
+            $resultado = [
+                "producto_id"=>$movimiento["producto_id"],
+                "solicitud_id"=>$movimiento["solicitud_id"]
+            ];
+
+            try {
+
+                $r = $this->aplicarMovimientoAlmacen($corp,$movimiento);
+
+                $resultado["ok"] = true;
+                $resultado["id"] = $r["id"];
+                $resultado["stock"] = $r["stock"];
+                $resultado["duplicado"] = $r["duplicado"];
+
+            } catch (InvalidArgumentException |
+                     OutOfBoundsException |
+                     UnexpectedValueException $e) {
+
+                $resultado["ok"] = false;
+                $resultado["mensaje"] = $e->getMessage();
+
+            }
+
+            $resultados[] = $resultado;
+
+        }
+
+        return ["movimientos"=>$resultados];
+
+    },"Ajustes de inventario procesados correctamente.",true);
+
 }
 
 private function cargarCotizacion(string $corp, int $id): array {
