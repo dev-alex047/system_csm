@@ -58,10 +58,30 @@ function validarCredenciales(string $correo, string $clave): array {
             ];
         }
 
-        $id = (int)$usuario['id'];
+        /*$id = (int)$usuario['id'];
         $almacenada = (string)$usuario['password_hash'];
 
-        if (!password_verify($clave, $almacenada)) {
+        if (!password_verify($clave, $almacenada)) {*/
+                $id = (int)$usuario['id'];
+        $almacenada = (string)$usuario['password_hash'];
+
+        // IDENTIFICAR EL FORMATO DE LA CONTRASEÑA
+
+        $infoHash = password_get_info($almacenada);
+        $esHash = $infoHash['algoName'] !== 'unknown';
+
+        // VALIDAR CONTRASEÑAS ACTUALES Y ANTIGUAS
+
+        $valida = $almacenada !== '' && (
+            $esHash
+                ? password_verify($clave, $almacenada)
+                : (
+                    !str_starts_with($almacenada, '$') &&
+                    hash_equals($almacenada, $clave)
+                )
+        );
+
+        if (!$valida) {
             $intentos = !empty($usuario['locked_until'])
                 ? 1
                 : (int)$usuario['failed_attempts'] + 1;
@@ -86,7 +106,8 @@ function validarCredenciales(string $correo, string $clave): array {
             return $errorCredenciales;
         }
 
-        if (password_needs_rehash($almacenada, PASSWORD_DEFAULT)) {
+        //if (password_needs_rehash($almacenada, PASSWORD_DEFAULT)) {
+        if (!$esHash || password_needs_rehash($almacenada, PASSWORD_DEFAULT)) {
             $almacenada = password_hash(
                 $clave,
                 PASSWORD_DEFAULT
