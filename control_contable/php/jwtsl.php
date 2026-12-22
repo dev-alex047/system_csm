@@ -12,7 +12,7 @@ class jwtsl {
     private const ALGORITMO = 'HS256';
     private const EMISOR = 'smcorp';
     private const AUDIENCIA = 'smcorp-seleccion';
-    private const VIGENCIA = 600;
+    private const VIGENCIA = 3600;
 
     public function __construct() {
         $clave = csmEnv('JWT_SECRET');
