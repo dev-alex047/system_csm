@@ -904,6 +904,7 @@ final class recuperacion {
                          ticket_hash = NULL,
                          correo_estado = 2,
                          correo_intentos = 0,
+                         correo_error = NULL,
                          correo_proximo = UTC_TIMESTAMP()
                      WHERE id = ?",
                     [$id]
@@ -1384,7 +1385,8 @@ final class recuperacion {
 
                         csmEjecutar(
                             "UPDATE csm_password_resets
-                             SET correo_estado = ?
+                             SET correo_estado = ?,
+                                 correo_error = NULL
                              WHERE id = ?
                                AND correo_estado = ?",
                             [
@@ -1394,18 +1396,59 @@ final class recuperacion {
                             ]
                         );
 
-                    } catch (Throwable $e) {
+                        } catch (Throwable $e) {
 
-                        error_log(
-                            'SM Corp: error de envío SMTP. ' .
-                            get_class($e)
+                        $mensaje = $e->getMessage();
+
+                        // OCULTAR INFORMACIÓN SENSIBLE.
+
+                        $secretos = [
+                            $this->config['smtp']['password'] ?? '',
+                            $this->config['seguridad']['clave'] ?? ''
+                        ];
+
+                        foreach ($secretos as $secreto) {
+
+                            if ($secreto !== '') {
+
+                                $mensaje = str_replace(
+                                    [$secreto, base64_encode($secreto)],
+                                    '[OCULTO]',
+                                    $mensaje
+                                );
+                            }
+                        }
+
+                        $mensaje = preg_replace(
+                            '/\b[0-9]{6}\b/',
+                            '[OCULTO]',
+                            $mensaje
                         );
 
-                        // PROGRAMAR REINTENTO.
+                        $mensaje = preg_replace(
+                            '/\b[a-f0-9]{64}\b/i',
+                            '[OCULTO]',
+                            $mensaje
+                        );
+
+                        $mensaje = preg_replace(
+                            '/[^\x20-\x7E]/',
+                            ' ',
+                            $mensaje
+                        );
+
+                        $mensaje = substr(
+                            get_class($e) . ': ' . $mensaje,
+                            0,
+                            500
+                        );
+
+                        // REGISTRAR ERROR Y PROGRAMAR REINTENTO.
 
                         csmEjecutar(
                             "UPDATE csm_password_resets
                              SET correo_intentos = correo_intentos + 1,
+                                 correo_error = ?,
                                  correo_proximo = DATE_ADD(
                                      UTC_TIMESTAMP(),
                                      INTERVAL 1 MINUTE
@@ -1413,10 +1456,23 @@ final class recuperacion {
                              WHERE id = ?
                                AND correo_estado = ?",
                             [
+                                $mensaje,
                                 $pendiente['id'],
                                 $estado
                             ]
                         );
+
+                        // DEVOLVER DIAGNÓSTICO AL EJECUTAR DESDE TERMINAL.
+
+                        echo json_encode(
+                            [
+                                'status' => 'error',
+                                'answer' => 'No fue posible enviar el correo.',
+                                'error' => $mensaje
+                            ],
+                            JSON_UNESCAPED_UNICODE |
+                            JSON_INVALID_UTF8_SUBSTITUTE
+                        ) . PHP_EOL;
                     }
                 }
 
@@ -1511,11 +1567,20 @@ if ($csmRecDirecto) {
 
         $recuperacion->procesarAccion($action);
 
-    } catch (Throwable $e) {
+       } catch (Throwable $e) {
 
-        error_log(
-            'SM Corp recuperación: ' .
-            $e->getMessage()
+        fwrite(
+            STDERR,
+            json_encode(
+                [
+                    'status' => 'error',
+                    'answer' => 'No fue posible procesar los correos.',
+                    'error' => $e->getMessage(),
+                    'tipo' => get_class($e)
+                ],
+                JSON_UNESCAPED_UNICODE |
+                JSON_INVALID_UTF8_SUBSTITUTE
+            ) . PHP_EOL
         );
 
         exit(1);
