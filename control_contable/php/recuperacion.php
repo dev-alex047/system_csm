@@ -1318,6 +1318,16 @@ final class recuperacion {
                      LIMIT 20"
                 );
 
+                echo json_encode(
+    [
+        'status' => 'ok',
+        'answer' => 'Consultando correos pendientes.',
+        'pendientes' => count($pendientes),
+        'fecha_utc' => gmdate('Y-m-d H:i:s')
+    ],
+    JSON_UNESCAPED_UNICODE
+) . PHP_EOL;
+
                 foreach ($pendientes as $pendiente) {
 
                     $estado = (int)$pendiente['correo_estado'];
