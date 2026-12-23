@@ -117,7 +117,10 @@ function solicitarLogin(datos) {
         processData: false,
         contentType: false,
         cache: false,
-        timeout: 20000,
+        timeout: [
+    "solicitarRecuperacion",
+    "restablecerPassword"
+].includes(datos.action) ? 45000 : 20000,
         headers: {
             "X-CSRF-Token": csrfLogin
         }
@@ -358,12 +361,10 @@ function cambiarPasoLogin(paso) {
     mostrarErrorLogin("");
 
     if (paso !== 2) {
-        $("#clave").val("").attr("type", "password");
-        $("#btnVerClave")
-            .text("Mostrar")
-            .attr("aria-pressed", "false")
-            .attr("aria-label", "Mostrar contraseña");
-    }
+    $("#clave").val("").attr("type", "password");
+
+    actualizarIconoClaveLogin($("#btnVerClave"), false);
+}
 
     if (paso !== 6) {
         limpiarClavesRecuperacionLogin();
@@ -419,16 +420,39 @@ function actualizarCorreoLogin() {
     );
 }
 
-function alternarClaveLogin($campos, $boton, plural = false) {
-    const visible = $campos.first().attr("type") === "text";
-    const nombre = plural ? "contraseñas" : "contraseña";
+function actualizarIconoClaveLogin($boton, visible = false) {
+    const icono = visible
+        ? `<svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M3 3l18 18"/>
+                <path d="M10.6 10.7a2 2 0 0 0 2.7 2.7"/>
+                <path d="M9.9 5.2A11 11 0 0 1 12 5c6 0 10 7 10 7a18 18 0 0 1-3 3.7"/>
+                <path d="M6.4 6.4C3.5 8.3 2 12 2 12s4 7 10 7a10 10 0 0 0 4.6-1.1"/>
+           </svg>`
+        : `<svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M2 12C5 7 8.3 5 12 5s7 2 10 7c-3 5-6.3 7-10 7S5 17 2 12Z"/>
+                <circle cx="12" cy="12" r="3"/>
+           </svg>`;
 
-    $campos.attr("type", visible ? "password" : "text");
+    const etiqueta = visible
+        ? "Ocultar contraseña"
+        : "Mostrar contraseña";
 
     $boton
-        .text(visible ? "Mostrar" : "Ocultar")
-        .attr("aria-pressed", String(!visible))
-        .attr("aria-label", (visible ? "Mostrar " : "Ocultar ") + nombre);
+        .html(icono)
+        .attr("aria-pressed", String(visible))
+        .attr("aria-label", etiqueta)
+        .attr("title", etiqueta);
+}
+
+function alternarClaveLogin($campos, $boton) {
+    const visible = $campos.first().attr("type") === "text";
+
+    $campos.attr(
+        "type",
+        visible ? "password" : "text"
+    );
+
+    actualizarIconoClaveLogin($boton, !visible);
 }
 
 // MOSTRAR MENSAJES
@@ -478,13 +502,13 @@ function iniciarEventosRecuperacionLogin() {
         solicitarCodigoLogin(true);
     });
 
-    $("#btnVerNuevaClave").on("click", function() {
-        alternarClaveLogin(
-            $("#recClave, #recConfirmacion"),
-            $(this),
-            true
-        );
-    });
+   $("#btnVerNuevaClave").on("click", function() {
+    alternarClaveLogin($("#recClave"), $(this));
+});
+
+$("#btnVerConfirmacion").on("click", function() {
+    alternarClaveLogin($("#recConfirmacion"), $(this));
+});
 
     $("#recClave, #recConfirmacion").on("input", function() {
         mostrarErrorLogin("");
@@ -572,16 +596,21 @@ function limpiarCodigoLogin() {
 }
 
 function limpiarClavesRecuperacionLogin() {
-    $("#recClave, #recConfirmacion").val("").attr("type", "password");
-    $("#btnVerNuevaClave")
-        .text("Mostrar")
-        .attr("aria-pressed", "false")
-        .attr("aria-label", "Mostrar contraseñas");
+    $("#recClave, #recConfirmacion")
+        .val("")
+        .attr("type", "password");
 
-    $("#recCoincidencia").text("").removeClass("rec-correcto rec-incorrecto");
+    actualizarIconoClaveLogin($("#btnVerNuevaClave"), false);
+    actualizarIconoClaveLogin($("#btnVerConfirmacion"), false);
+
+    $("#recCoincidencia")
+        .text("")
+        .removeClass("rec-correcto rec-incorrecto");
+
     $("#recAyudaClave")
+        .text("")
         .removeClass("rec-correcto rec-incorrecto")
-        .text("Usa al menos 15 caracteres. Máximo 72 bytes.");
+        .prop("hidden", true);
 }
 
 function limpiarRecuperacionLogin() {
@@ -658,7 +687,7 @@ function detenerRelojRecuperacionLogin() {
 }
 
 function claveNuevaValidaLogin(clave) {
-    return [...clave].length >= 15 &&
+    return clave.length > 0 &&
         new TextEncoder().encode(clave).length <= 72 &&
         !clave.includes("\0");
 }
@@ -705,16 +734,15 @@ function actualizarControlesRecuperacionLogin() {
             : "La autorización ha expirado. Solicita otro código."
         );
 
-        $("#recAyudaClave")
-            .toggleClass("rec-correcto", Boolean(clave) && cumple)
-            .toggleClass("rec-incorrecto", Boolean(clave) && !cumple)
-            .text(!clave
-                ? "Usa al menos 15 caracteres. Máximo 72 bytes."
-                : (cumple
-                    ? "La contraseña cumple los requisitos."
-                    : (new TextEncoder().encode(clave).length > 72
-                        ? "La contraseña supera el límite de 72 bytes."
-                        : "Usa al menos 15 caracteres.")));
+       $("#recAyudaClave")
+    .removeClass("rec-correcto")
+    .toggleClass("rec-incorrecto", Boolean(clave) && !cumple)
+    .prop("hidden", !clave || cumple)
+    .text(
+        clave && !cumple
+            ? "La contraseña contiene caracteres no válidos o supera el límite permitido."
+            : ""
+    );
 
         $("#recCoincidencia")
             .removeClass("rec-correcto rec-incorrecto")
@@ -947,10 +975,10 @@ async function restablecerClaveLogin() {
     const confirmacion = $("#recConfirmacion").val();
 
     if (!claveNuevaValidaLogin(clave)) {
-        mostrarErrorLogin("Utiliza al menos 15 caracteres y un máximo de 72 bytes.");
-        $("#recClave").trigger("focus");
-        return;
-    }
+    mostrarErrorLogin("Introduce una contraseña válida.");
+    $("#recClave").trigger("focus");
+    return;
+}
 
     if (clave !== confirmacion) {
         mostrarErrorLogin("Las contraseñas no coinciden.");

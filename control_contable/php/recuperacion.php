@@ -850,14 +850,14 @@ final class recuperacion {
         // VALIDAR NUEVA CONTRASEÑA.
 
         if (
+            $clave === '' ||
             strlen($clave) > 72 ||
             str_contains($clave, "\0") ||
-            !preg_match('//u', $clave) ||
-            preg_match_all('/./us', $clave) < 15
+            !preg_match('//u', $clave)
         ) {
             csmResponder(
                 422,
-                'Utiliza una contraseña de al menos 15 caracteres y máximo 72 bytes.'
+                'Introduce una contraseña válida de máximo 72 bytes.'
             );
         }
 
@@ -994,86 +994,77 @@ final class recuperacion {
 
     // INCORPORAR LOGOTIPO INSTITUCIONAL
 
-    private function obtenerLogoCorreo(
-        PHPMailer $mail,
-        array $marca
-    ): string {
+    private function obtenerLogoCorreo(array $marca): string {
 
-        $base = realpath(__DIR__ . '/..');
+    $base = realpath(__DIR__ . '/..');
 
-        if ($base === false) {
-            return '';
-        }
-
-        $rutas = [
-            $marca['imagen'],
-            'recursos/logo.png'
-        ];
-
-        foreach ($rutas as $ruta) {
-
-            if (!preg_match('~\A(?:recursos|uploads)/~', $ruta)) {
-                continue;
-            }
-
-            $archivo = realpath($base . '/' . $ruta);
-
-            if (
-                $archivo === false ||
-                (
-                    !str_starts_with($archivo, $base . '/recursos/') &&
-                    !str_starts_with($archivo, $base . '/uploads/')
-                ) ||
-                !is_file($archivo) ||
-                !is_readable($archivo)
-            ) {
-                continue;
-            }
-
-            $tamano = filesize($archivo);
-
-            if ($tamano === false || $tamano > 2097152) {
-                continue;
-            }
-
-            $info = @getimagesize($archivo);
-
-            if (
-                !$info ||
-                !in_array(
-                    $info['mime'] ?? '',
-                    ['image/png', 'image/jpeg', 'image/gif'],
-                    true
-                )
-            ) {
-                continue;
-            }
-
-            try {
-
-                if ($mail->addEmbeddedImage(
-                    $archivo,
-                    'logo-empresa',
-                    basename($archivo),
-                    'base64',
-                    $info['mime']
-                )) {
-
-                    return '<img src="cid:logo-empresa"
-                        alt="Logotipo empresarial"
-                        width="80"
-                        style="display:block;max-width:80px;
-                        height:auto;margin:0 auto 16px;">';
-                }
-
-            } catch (Throwable $e) {
-
-                continue;
-            }
-        }
-
+    if ($base === false) {
         return '';
     }
+
+    $rutas = [
+        $marca['imagen'] ?? '',
+        'recursos/logo.png'
+    ];
+
+    foreach ($rutas as $ruta) {
+
+        if (!preg_match('~\A(?:recursos|uploads)/~', $ruta)) {
+            continue;
+        }
+
+        $archivo = realpath($base . '/' . $ruta);
+
+        if (
+            $archivo === false ||
+            (
+                !str_starts_with($archivo, $base . '/recursos/') &&
+                !str_starts_with($archivo, $base . '/uploads/')
+            ) ||
+            !is_file($archivo) ||
+            !is_readable($archivo)
+        ) {
+            continue;
+        }
+
+        $info = @getimagesize($archivo);
+
+        if (
+            !$info ||
+            !in_array(
+                $info['mime'] ?? '',
+                ['image/png', 'image/jpeg', 'image/gif'],
+                true
+            )
+        ) {
+            continue;
+        }
+
+        $rutaPublica = substr(
+            $archivo,
+            strlen($base) + 1
+        );
+
+        $rutaPublica = implode(
+            '/',
+            array_map('rawurlencode', explode('/', $rutaPublica))
+        );
+
+        $url = htmlspecialchars(
+            'https://www.sanmncorp.com/control_contable/' . $rutaPublica,
+            ENT_QUOTES | ENT_SUBSTITUTE,
+            'UTF-8'
+        );
+
+        return '<img src="' . $url . '"
+            alt="Logotipo empresarial"
+            width="58"
+            style="display:block;width:58px;
+            max-width:58px;height:auto;border:0;">';
+    }
+
+    return '';
+}
 
     // ENVIAR CORREOS CON PHPMAILER
 
@@ -1126,7 +1117,7 @@ final class recuperacion {
         $mail->addAddress($solicitud['correo']);
         $mail->isHTML(true);
 
-        $logo = $this->obtenerLogoCorreo($mail, $marca);
+        $logo = $this->obtenerLogoCorreo($marca);
 
         if ($aviso) {
 
@@ -1243,31 +1234,53 @@ final class recuperacion {
                                 border-top:5px solid ' . $color . ';
                                 border-radius:14px;">
 
+                               <tr>
+    <td style="padding:20px 24px;
+        border-bottom:1px solid #e5ebe7;">
+
+        <table role="presentation" width="100%"
+            cellspacing="0" cellpadding="0">
+
+            <tr>
+                <td align="left" valign="middle"
+                    style="padding-right:16px;">
+
+                    <div style="font-size:20px;
+                        font-weight:bold;
+                        line-height:1.3;
+                        color:' . $color . ';">
+                        ' . $nombre . '
+                    </div>
+
+                    <div style="font-size:13px;
+                        color:#68766d;
+                        margin-top:5px;">
+                        Seguridad de tu cuenta
+                    </div>
+
+                </td>
+
+                ' . ($logo !== '' ? '
+                    <td width="58" align="right"
+                        valign="middle">
+                        ' . $logo . '
+                    </td>
+                ' : '') . '
+
+            </tr>
+
+        </table>
+
+    </td>
+</tr>
+
                                 <tr>
-                                    <td align="center" style="padding:30px;
-                                        border-bottom:1px solid #e5ebe7;">
+                                    <td style="padding:24px;font-size:15px;
+    line-height:1.6;">
 
-                                        ' . $logo . '
-
-                                        <div style="font-size:24px;
-                                            font-weight:bold;">
-                                            ' . $nombre . '
-                                        </div>
-
-                                        <div style="font-size:13px;
-                                            color:#68766d;margin-top:8px;">
-                                            Seguridad de tu cuenta
-                                        </div>
-
-                                    </td>
-                                </tr>
-
-                                <tr>
-                                    <td style="padding:30px;font-size:15px;
-                                        line-height:1.7;">
-
-                                        <h1 style="font-size:24px;
-                                            margin:0 0 20px;">
+                                       <h1 style="font-size:22px;
+    line-height:1.3;
+    margin:0 0 16px;">
                                             ' . $titulo . '
                                         </h1>
 

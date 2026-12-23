@@ -417,3 +417,50 @@ label{display:block;font-size:12px;font-weight:750;margin-bottom:9px;color:#3d51
         transition: none;
     }
 }
+
+
+/* VISIBILIDAD DE CONTRASEÑAS */
+
+.campo .ver-clave {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 40px;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    margin: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #65786e;
+    cursor: pointer;
+    transition: background .18s ease, color .18s ease;
+}
+
+.campo .ver-clave svg {
+    flex: none;
+    width: 21px;
+    height: 21px;
+    margin: 0;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.campo .ver-clave:hover,
+.campo .ver-clave[aria-pressed="true"] {
+    background: #edf5f0;
+    color: #086b47;
+}
+
+.campo .ver-clave:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: 2px;
+}
+
+#recAyudaClave[hidden] {
+    display: none;
+}

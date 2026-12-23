@@ -69,9 +69,10 @@
                                 <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
                             </svg>
                             <input id="clave" name="clave" type="password"
-                                   autocomplete="current-password" minlength="8"
-                                   maxlength="72" placeholder="Introduce tu contraseña"
-                                   required>
+       autocomplete="current-password"
+       maxlength="72"
+       placeholder="Introduce tu contraseña"
+       required>
                             <button class="ver-clave" type="button" id="btnVerClave"
                                     aria-label="Mostrar contraseña" aria-pressed="false">
                                 Mostrar
@@ -200,18 +201,29 @@
                                 Mostrar
                             </button>
                         </div>
-                        <p class="rec-ayuda" id="recAyudaClave">
-                            Usa al menos 15 caracteres. Máximo 72 bytes.
-                        </p>
+                       <p class="rec-ayuda"
+   id="recAyudaClave"
+   aria-live="polite"
+   hidden></p>
                         <label for="recConfirmacion">Confirmar contraseña</label>
                         <div class="campo">
                             <svg aria-hidden="true" viewBox="0 0 24 24">
                                 <rect x="5" y="10" width="14" height="11" rx="2"/>
                                 <path d="M8 10V7a4 4 0 0 1 8 0v3"/>
                             </svg>
-                            <input id="recConfirmacion" name="confirmar_contrasena"
-                                   type="password" autocomplete="new-password"
-                                   maxlength="72" placeholder="Repite tu contraseña">
+                           <input id="recConfirmacion"
+       name="confirmar_contrasena"
+       type="password"
+       autocomplete="new-password"
+       maxlength="72"
+       placeholder="Repite tu contraseña">
+
+<button type="button"
+        class="ver-clave"
+        id="btnVerConfirmacion"
+        aria-pressed="false"
+        aria-label="Mostrar contraseña">
+</button>
                         </div>
                         <p id="recCoincidencia" class="rec-ayuda"></p>
                         <p class="rec-tiempo" id="recVigenciaClave"></p>
