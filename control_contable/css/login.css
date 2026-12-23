@@ -209,3 +209,211 @@ label{display:block;font-size:12px;font-weight:750;margin-bottom:9px;color:#3d51
 .cancelar-acceso {
     margin-top: 8px;
 }
+
+/*recuperacion*/
+
+/* RECUPERACIÓN DE CONTRASEÑA — AGREGAR AL FINAL DE css/login.css */
+
+.rec-vista[hidden] {
+    display: none !important;
+}
+
+.rec-enlace {
+    display: inline-block;
+    border: 0;
+    background: transparent;
+    color: #086b47;
+    font: inherit;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+    padding: 4px 0;
+}
+
+.rec-enlace:hover {
+    color: #064d34;
+}
+
+.rec-enlace:disabled {
+    color: #66736d;
+    text-decoration: none;
+    cursor: default;
+}
+
+.rec-enlace:focus-visible,
+.rec-codigo input:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: 3px;
+}
+
+.rec-destino {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid #dce7e0;
+    border-radius: 14px;
+    padding: 13px;
+    background: #f5f9f6;
+    margin: 0 0 22px;
+}
+
+.rec-destino > div {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+}
+
+.rec-destino small,
+.rec-destino strong {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+.rec-destino small {
+    font-size: 12px;
+    color: #66736d;
+    margin-bottom: 3px;
+}
+
+.rec-destino strong {
+    font-size: 14px;
+}
+
+.rec-codigo {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: clamp(5px, 1.6vw, 9px);
+    margin: 8px 0 12px;
+}
+
+.rec-codigo input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    height: clamp(44px, 12vw, 60px);
+    padding: 0;
+    border: 1px solid #d5ded8;
+    border-radius: 11px;
+    background: #fff;
+    color: #173d2f;
+    font-size: clamp(20px, 5vw, 28px);
+    font-weight: 700;
+    font-family: inherit;
+    text-align: center;
+    caret-color: #086b47;
+    font-variant-numeric: tabular-nums;
+    transition: border-color .15s, background .15s, box-shadow .15s;
+}
+
+.rec-codigo input:focus {
+    border-color: #086b47;
+    background: #f6fbf8;
+    box-shadow: 0 0 0 3px rgba(8, 107, 71, .10);
+}
+
+.rec-codigo input.rec-lleno {
+    border-color: #8abb9f;
+    background: #f2faf5;
+}
+
+.rec-codigo input:disabled {
+    opacity: .65;
+}
+
+.rec-ayuda,
+.rec-tiempo,
+.rec-reenvio p {
+    font-size: 13px;
+    line-height: 1.55;
+    color: #66736d;
+    margin: 8px 0 14px;
+}
+
+.rec-tiempo,
+.rec-reenvio,
+#recAyudaCodigo {
+    text-align: center;
+}
+
+.rec-tiempo {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+}
+
+.rec-reenvio {
+    margin: 18px 0 12px;
+}
+
+.rec-reenvio p {
+    margin-bottom: 4px;
+}
+
+.rec-verificado {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    background: #edf8f1;
+    color: #086b47;
+    border: 1px solid #cbe6d5;
+    border-radius: 12px;
+    padding: 11px 13px;
+    font-size: 13px;
+    font-weight: 650;
+    margin-bottom: 18px;
+}
+
+.rec-verificado span {
+    font-size: 18px;
+}
+
+.rec-exito {
+    text-align: center;
+}
+
+.rec-exito p {
+    margin: 18px 0 22px;
+    font-size: 14px;
+    line-height: 1.5;
+    color: #66736d;
+}
+
+.rec-exito-icono {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    margin: 8px auto 0;
+    background: #e6f5ec;
+    color: #086b47;
+    border-radius: 50%;
+}
+
+.rec-exito-icono svg {
+    width: 36px;
+    height: 36px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.rec-correcto {
+    color: #086b47;
+}
+
+.rec-incorrecto {
+    color: #ad2936;
+}
+
+.rec-vista .boton-primario:disabled {
+    opacity: .55;
+    cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .rec-codigo input {
+        transition: none;
+    }
+}

@@ -2,6 +2,15 @@ let pasoLogin = 1;
 let enviandoLogin = false;
 let csrfLogin = "";
 
+const recuperacionLogin = {
+    correo: "",
+    solicitud: "",
+    ticket: "",
+    expira: 0,
+    reenviarDesde: 0,
+    reloj: null
+};
+
 // INICIALIZACIÓN
 
 $(document).ready(function() {
@@ -29,26 +38,11 @@ $(document).ready(function() {
     });
 
     $("#btnVolver").on("click", function() {
-        if (enviandoLogin) return;
-
-        cambiarPasoLogin(1);
+        if (!enviandoLogin) cambiarPasoLogin(1);
     });
 
     $("#btnVerClave").on("click", function() {
-        const visible = $("#clave").attr("type") === "text";
-
-        $("#clave").attr(
-            "type",
-            visible ? "password" : "text"
-        );
-
-        $(this)
-            .text(visible ? "Mostrar" : "Ocultar")
-            .attr("aria-pressed", String(!visible))
-            .attr(
-                "aria-label",
-                visible ? "Mostrar contraseña" : "Ocultar contraseña"
-            );
+        alternarClaveLogin($("#clave"), $(this));
     });
 
     $("#clave").on("input", function() {
@@ -64,6 +58,10 @@ $(document).ready(function() {
             $("#btnSiguienteCorreo").trigger("click");
             return;
         }
+
+        if (pasoLogin === 4) return solicitarCodigoLogin();
+        if (pasoLogin === 5) return verificarCodigoLogin();
+        if (pasoLogin === 6) return restablecerClaveLogin();
 
         if (pasoLogin !== 2) return;
 
@@ -94,6 +92,8 @@ $(document).ready(function() {
             cambiarPasoLogin(1);
         }
     });
+
+    iniciarEventosRecuperacionLogin();
 
     cambiarPasoLogin(1);
     actualizarCorreoLogin();
@@ -296,17 +296,10 @@ function renderSucursalesLogin(sucursales) {
             "aria-hidden": "true"
         }).text("›");
 
-        $boton.append(
-            $icono,
-            $informacion,
-            $flecha
-        );
+        $boton.append($icono, $informacion, $flecha);
 
         $boton.on("click", async function() {
-            if (
-                enviandoLogin ||
-                sucursal.habilitada !== true
-            ) return;
+            if (enviandoLogin || sucursal.habilitada !== true) return;
 
             await ejecutarAccesoLogin({
                 action: "seleccionarSucursal",
@@ -323,68 +316,119 @@ function renderSucursalesLogin(sucursales) {
 function cambiarPasoLogin(paso) {
     pasoLogin = paso;
 
-    $("#vistaCorreo").prop("hidden", paso !== 1);
-    $("#vistaClave").prop("hidden", paso !== 2);
-    $("#vistaSucursal").prop("hidden", paso !== 3);
+    const vistas = {
+        1: "#vistaCorreo",
+        2: "#vistaClave",
+        3: "#vistaSucursal",
+        4: "#vistaRecuperar",
+        5: "#vistaCodigo",
+        6: "#vistaNuevaClave",
+        7: "#vistaClaveActualizada"
+    };
+
+    Object.entries(vistas).forEach(function([numero, selector]) {
+        $(selector).prop("hidden", Number(numero) !== paso);
+    });
 
     const titulos = {
         1: "Bienvenido de nuevo",
         2: "Introduce tu contraseña",
-        3: "Selecciona tu sucursal"
+        3: "Selecciona tu sucursal",
+        4: "Recuperar contraseña",
+        5: "Verifica tu correo",
+        6: "Crea una nueva contraseña",
+        7: "Contraseña actualizada"
     };
 
     const descripciones = {
         1: "Introduce tu correo para acceder al sistema.",
         2: "Ingresa tu contraseña para continuar.",
-        3: "Elige la sucursal donde vas a trabajar."
+        3: "Elige la sucursal donde vas a trabajar.",
+        4: "Te enviaremos un código de seguridad si el correo está registrado.",
+        5: "Si el correo está registrado, recibirás un código de seis dígitos.",
+        6: "Establece la contraseña que utilizarás para iniciar sesión.",
+        7: ""
     };
 
     $("#tituloLogin").text(titulos[paso]);
-    $("#mensajePaso").text(descripciones[paso]);
+    $("#mensajePaso")
+        .text(descripciones[paso])
+        .prop("hidden", !descripciones[paso]);
 
     mostrarErrorLogin("");
 
-    if (paso === 2) {
-        $("#correoElegido").text($("#correo").val());
-        $("#clave").trigger("focus");
-
-    } else {
-        $("#clave")
-            .val("")
-            .attr("type", "password");
-
+    if (paso !== 2) {
+        $("#clave").val("").attr("type", "password");
         $("#btnVerClave")
             .text("Mostrar")
             .attr("aria-pressed", "false")
             .attr("aria-label", "Mostrar contraseña");
+    }
 
-        if (paso === 1) {
-            $("#correo").trigger("focus");
-        } else {
-            const $sucursal = $("#listaSucursales button:not(:disabled)").first();
+    if (paso !== 6) {
+        limpiarClavesRecuperacionLogin();
+    }
 
-            if ($sucursal.length) {
-                $sucursal.trigger("focus");
-            } else {
-                $("#btnCancelarAcceso").trigger("focus");
-            }
-        }
+    detenerRelojRecuperacionLogin();
+    actualizarControlesRecuperacionLogin();
+
+    if (paso === 1) {
+        actualizarCorreoLogin();
+        $("#correo").trigger("focus");
+
+    } else if (paso === 2) {
+        $("#correoElegido").text($("#correo").val());
+        $("#clave").trigger("focus");
+
+    } else if (paso === 3) {
+        const $sucursal = $("#listaSucursales button:not(:disabled)").first();
+        ($sucursal.length ? $sucursal : $("#btnCancelarAcceso")).trigger("focus");
+
+    } else if (paso === 4) {
+        $("#recCorreo").trigger("focus");
+
+    } else if (paso === 5) {
+        iniciarRelojRecuperacionLogin();
+        $("#recCodigo input").first().trigger("focus");
+
+    } else if (paso === 6) {
+        iniciarRelojRecuperacionLogin();
+        $("#recClave").trigger("focus");
+
+    } else if (paso === 7) {
+        $("#btnVolverAlLogin").trigger("focus");
     }
 }
 
-// VALIDAR CORREO
+// VALIDAR CORREO Y MOSTRAR CONTRASEÑAS
+
+function correoValidoLogin(input) {
+    if (!input) return false;
+
+    const valor = input.value.trim();
+
+    return valor.length <= 190 &&
+        input.checkValidity() &&
+        /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(valor);
+}
 
 function actualizarCorreoLogin() {
-    const correo = $("#correo")[0];
-    const valor = correo.value.trim();
-
-    const valido = correo.checkValidity() &&
-        /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(valor);
-
     $("#btnSiguienteCorreo").prop(
         "disabled",
-        !valido || enviandoLogin
+        !correoValidoLogin($("#correo")[0]) || enviandoLogin
     );
+}
+
+function alternarClaveLogin($campos, $boton, plural = false) {
+    const visible = $campos.first().attr("type") === "text";
+    const nombre = plural ? "contraseñas" : "contraseña";
+
+    $campos.attr("type", visible ? "password" : "text");
+
+    $boton
+        .text(visible ? "Mostrar" : "Ocultar")
+        .attr("aria-pressed", String(!visible))
+        .attr("aria-label", (visible ? "Mostrar " : "Ocultar ") + nombre);
 }
 
 // MOSTRAR MENSAJES
@@ -393,4 +437,550 @@ function mostrarErrorLogin(mensaje) {
     $("#errorLogin")
         .text(mensaje || "")
         .prop("hidden", !mensaje);
+}
+
+// RECUPERACIÓN DE CONTRASEÑA
+
+function iniciarEventosRecuperacionLogin() {
+
+    $("#btnRecuperarClave").on("click", function() {
+        if (enviandoLogin) return;
+
+        abrirRecuperacionLogin($("#correo").val());
+    });
+
+    $(".js-rec-cancelar").on("click", function() {
+        if (enviandoLogin) return;
+
+        limpiarRecuperacionLogin();
+        cambiarPasoLogin(2);
+    });
+
+    $(".js-rec-otro-correo").on("click", function() {
+        if (enviandoLogin) return;
+
+        abrirRecuperacionLogin(recuperacionLogin.correo);
+    });
+
+    $("#btnVolverAlLogin").on("click", function() {
+        if (enviandoLogin) return;
+
+        limpiarRecuperacionLogin();
+        cambiarPasoLogin(2);
+    });
+
+    $("#recCorreo").on("input", function() {
+        mostrarErrorLogin("");
+        actualizarControlesRecuperacionLogin();
+    });
+
+    $("#btnReenviarCodigo").on("click", function() {
+        solicitarCodigoLogin(true);
+    });
+
+    $("#btnVerNuevaClave").on("click", function() {
+        alternarClaveLogin(
+            $("#recClave, #recConfirmacion"),
+            $(this),
+            true
+        );
+    });
+
+    $("#recClave, #recConfirmacion").on("input", function() {
+        mostrarErrorLogin("");
+        actualizarControlesRecuperacionLogin();
+    });
+
+    const $digitos = $("#recCodigo input");
+
+    $digitos.on("focus", function() {
+        this.select();
+    });
+
+    $digitos.on("input", function() {
+        if (enviandoLogin || pasoLogin !== 5) return;
+
+        const indice = $digitos.index(this);
+        const texto = this.value.replace(/[^0-9]/g, "");
+
+        mostrarErrorLogin("");
+
+        if (texto.length > 1) {
+            colocarCodigoLogin(texto, indice);
+            return;
+        }
+
+        this.value = texto;
+        $(this).toggleClass("rec-lleno", Boolean(texto));
+
+        if (texto && indice < 5) {
+            $digitos.eq(indice + 1).trigger("focus");
+        }
+
+        comprobarCodigoCompletoLogin();
+    });
+
+    $digitos.on("paste", function(e) {
+        if (enviandoLogin || pasoLogin !== 5) return;
+
+        e.preventDefault();
+
+        const texto = (e.originalEvent.clipboardData?.getData("text") || "")
+            .replace(/[^0-9]/g, "");
+
+        if (texto) {
+            mostrarErrorLogin("");
+            colocarCodigoLogin(texto, $digitos.index(this));
+        }
+    });
+
+    $digitos.on("keydown", function(e) {
+        if (enviandoLogin) return;
+
+        const indice = $digitos.index(this);
+
+        if (e.key === "Backspace" && !this.value && indice > 0) {
+            e.preventDefault();
+
+            $digitos.eq(indice - 1)
+                .val("")
+                .removeClass("rec-lleno")
+                .trigger("focus");
+
+            mostrarErrorLogin("");
+            actualizarControlesRecuperacionLogin();
+
+        } else if (e.key === "ArrowLeft" && indice > 0) {
+            e.preventDefault();
+            $digitos.eq(indice - 1).trigger("focus");
+
+        } else if (e.key === "ArrowRight" && indice < 5) {
+            e.preventDefault();
+            $digitos.eq(indice + 1).trigger("focus");
+        }
+    });
+}
+
+function abrirRecuperacionLogin(correo) {
+    limpiarRecuperacionLogin();
+    $("#recCorreo").val(correo || "");
+    cambiarPasoLogin(4);
+}
+
+function limpiarCodigoLogin() {
+    $("#recCodigo input").val("").removeClass("rec-lleno");
+}
+
+function limpiarClavesRecuperacionLogin() {
+    $("#recClave, #recConfirmacion").val("").attr("type", "password");
+    $("#btnVerNuevaClave")
+        .text("Mostrar")
+        .attr("aria-pressed", "false")
+        .attr("aria-label", "Mostrar contraseñas");
+
+    $("#recCoincidencia").text("").removeClass("rec-correcto rec-incorrecto");
+    $("#recAyudaClave")
+        .removeClass("rec-correcto rec-incorrecto")
+        .text("Usa al menos 15 caracteres. Máximo 72 bytes.");
+}
+
+function limpiarRecuperacionLogin() {
+    detenerRelojRecuperacionLogin();
+
+    Object.assign(recuperacionLogin, {
+        correo: "",
+        solicitud: "",
+        ticket: "",
+        expira: 0,
+        reenviarDesde: 0
+    });
+
+    limpiarCodigoLogin();
+    limpiarClavesRecuperacionLogin();
+    $("#recCorreo").val("");
+    $("#recCuentaCodigo").text("");
+}
+
+function obtenerCodigoLogin() {
+    return $("#recCodigo input").map(function() {
+        return this.value;
+    }).get().join("");
+}
+
+function colocarCodigoLogin(texto, indice) {
+    const digitos = texto.replace(/[^0-9]/g, "").slice(0, 6);
+    const inicio = digitos.length === 6 ? 0 : indice;
+    const $campos = $("#recCodigo input");
+
+    $campos.slice(inicio).val("").removeClass("rec-lleno");
+
+    for (let i = 0; i < digitos.length && inicio + i < 6; i++) {
+        $campos.eq(inicio + i).val(digitos[i]).addClass("rec-lleno");
+    }
+
+    $campos.eq(Math.min(inicio + digitos.length, 5)).trigger("focus");
+    comprobarCodigoCompletoLogin();
+}
+
+function comprobarCodigoCompletoLogin() {
+    actualizarControlesRecuperacionLogin();
+
+    if (/^[0-9]{6}$/.test(obtenerCodigoLogin())) {
+        verificarCodigoLogin();
+    }
+}
+
+// TEMPORIZADORES Y ESTADO DE LOS CONTROLES
+
+function segundosRestantesLogin(fecha) {
+    return Math.max(0, Math.ceil((fecha - Date.now()) / 1000));
+}
+
+function formatoTiempoLogin(segundos) {
+    return String(Math.floor(segundos / 60)).padStart(2, "0") +
+        ":" + String(segundos % 60).padStart(2, "0");
+}
+
+function iniciarRelojRecuperacionLogin() {
+    detenerRelojRecuperacionLogin();
+    actualizarControlesRecuperacionLogin();
+
+    recuperacionLogin.reloj = setInterval(
+        actualizarControlesRecuperacionLogin, 1000
+    );
+}
+
+function detenerRelojRecuperacionLogin() {
+    if (recuperacionLogin.reloj !== null) {
+        clearInterval(recuperacionLogin.reloj);
+        recuperacionLogin.reloj = null;
+    }
+}
+
+function claveNuevaValidaLogin(clave) {
+    return [...clave].length >= 15 &&
+        new TextEncoder().encode(clave).length <= 72 &&
+        !clave.includes("\0");
+}
+
+function actualizarControlesRecuperacionLogin() {
+    const vigente = segundosRestantesLogin(recuperacionLogin.expira);
+    const espera = segundosRestantesLogin(recuperacionLogin.reenviarDesde);
+
+    $("#btnEnviarCodigo").prop(
+        "disabled",
+        enviandoLogin || !correoValidoLogin($("#recCorreo")[0])
+    );
+
+    if (pasoLogin === 5) {
+
+        $("#recVigenciaCodigo").text(vigente
+            ? "Código válido durante " + formatoTiempoLogin(vigente)
+            : "El código ha expirado. Solicita uno nuevo."
+        );
+
+        $("#btnVerificarCodigo").prop(
+            "disabled",
+            enviandoLogin || !vigente ||
+            !/^[0-9]{6}$/.test(obtenerCodigoLogin())
+        );
+
+        $("#recCodigo input").prop("disabled", enviandoLogin || !vigente);
+
+        $("#btnReenviarCodigo")
+            .prop("disabled", enviandoLogin || espera > 0)
+            .text(enviandoLogin ? $("#btnReenviarCodigo").text() :
+                (espera ? "Reenviar en " + formatoTiempoLogin(espera) :
+                    "Reenviar código"));
+    }
+
+    if (pasoLogin === 6) {
+        const clave = $("#recClave").val();
+        const confirmacion = $("#recConfirmacion").val();
+        const cumple = claveNuevaValidaLogin(clave);
+        const coincide = clave === confirmacion;
+
+        $("#recVigenciaClave").text(vigente
+            ? "Tiempo para guardar: " + formatoTiempoLogin(vigente)
+            : "La autorización ha expirado. Solicita otro código."
+        );
+
+        $("#recAyudaClave")
+            .toggleClass("rec-correcto", Boolean(clave) && cumple)
+            .toggleClass("rec-incorrecto", Boolean(clave) && !cumple)
+            .text(!clave
+                ? "Usa al menos 15 caracteres. Máximo 72 bytes."
+                : (cumple
+                    ? "La contraseña cumple los requisitos."
+                    : (new TextEncoder().encode(clave).length > 72
+                        ? "La contraseña supera el límite de 72 bytes."
+                        : "Usa al menos 15 caracteres.")));
+
+        $("#recCoincidencia")
+            .removeClass("rec-correcto rec-incorrecto")
+            .text("");
+
+        if (confirmacion) {
+            $("#recCoincidencia")
+                .addClass(coincide ? "rec-correcto" : "rec-incorrecto")
+                .text(coincide ? "Las contraseñas coinciden." :
+                    "Las contraseñas aún no coinciden.");
+        }
+
+        $("#btnRestablecerClave").prop(
+            "disabled",
+            enviandoLogin || !vigente || !cumple || !coincide
+        );
+    }
+}
+
+// PETICIONES DE RECUPERACIÓN: REUTILIZAR EL CSRF Y LA API DE LOGIN
+
+async function peticionRecuperacionLogin(datos, selectorBoton, texto) {
+    if (enviandoLogin) return null;
+
+    enviandoLogin = true;
+    mostrarErrorLogin("");
+
+    const $boton = $(selectorBoton);
+    const html = $boton.html();
+
+    $(".rec-vista :input").prop("disabled", true);
+    $boton.text(texto);
+
+    try {
+
+        if (!csrfLogin) {
+            const estado = await solicitarLogin({ action: "estado" });
+
+            procesarEstadoLogin(estado);
+
+            if (
+                estado.results?.autenticado ||
+                estado.results?.requiere_sucursal
+            ) {
+                limpiarRecuperacionLogin();
+                return null;
+            }
+
+            if (!csrfLogin) {
+                throw new Error("No se pudo iniciar la recuperación. Intenta nuevamente.");
+            }
+        }
+
+        const respuesta = await solicitarLogin(datos);
+
+        if (!respuesta || respuesta.status !== "ok") {
+            throw new Error(
+                respuesta?.answer || "No fue posible completar la recuperación."
+            );
+        }
+
+        return respuesta;
+
+    } finally {
+
+        enviandoLogin = false;
+        $(".rec-vista :input").prop("disabled", false);
+        $boton.html(html);
+
+        actualizarCorreoLogin();
+        actualizarControlesRecuperacionLogin();
+    }
+}
+
+function errorRecuperacionLogin(error) {
+    if (error.status === 403 || error.status === 410) {
+
+        const correo = recuperacionLogin.correo || $("#recCorreo").val();
+
+        if (error.status === 403) csrfLogin = "";
+
+        abrirRecuperacionLogin(correo);
+    }
+
+    mostrarErrorLogin(
+        error.responseJSON?.answer ||
+        (error instanceof Error ? error.message : "") ||
+        (error.statusText === "timeout"
+            ? "El servidor tardó demasiado. Intenta nuevamente."
+            : "No fue posible conectar con el servidor.")
+    );
+}
+
+function idRecuperacionValidoLogin(valor) {
+    return typeof valor === "string" && /^[a-f0-9]{64}$/.test(valor);
+}
+
+// SOLICITAR O REENVIAR EL CÓDIGO
+
+async function solicitarCodigoLogin(reenviar = false) {
+
+    if (
+        enviandoLogin ||
+        pasoLogin !== (reenviar ? 5 : 4) ||
+        (reenviar && segundosRestantesLogin(recuperacionLogin.reenviarDesde))
+    ) return;
+
+    const correo = reenviar
+        ? recuperacionLogin.correo
+        : $("#recCorreo").val().trim().toLowerCase();
+
+    if (!reenviar) {
+        $("#recCorreo").val(correo);
+
+        if (!correoValidoLogin($("#recCorreo")[0])) {
+            mostrarErrorLogin("Introduce un correo electrónico válido.");
+            $("#recCorreo").trigger("focus");
+            return;
+        }
+    }
+
+    try {
+
+        const respuesta = await peticionRecuperacionLogin({
+            action: "solicitarRecuperacion",
+            correo: correo
+        }, reenviar ? "#btnReenviarCodigo" : "#btnEnviarCodigo",
+        "Solicitando código...");
+
+        if (!respuesta) return;
+
+        const datos = respuesta.results;
+        const vigencia = Number(datos?.vigencia);
+        const demora = Number(datos?.reenviar_en);
+
+        if (
+            !idRecuperacionValidoLogin(datos?.solicitud) ||
+            !Number.isFinite(vigencia) || vigencia <= 0 ||
+            !Number.isFinite(demora) || demora < 0
+        ) {
+            throw new Error("No se pudo iniciar la solicitud. Reintenta.");
+        }
+
+        Object.assign(recuperacionLogin, {
+            correo: correo,
+            solicitud: datos.solicitud,
+            ticket: "",
+            expira: Date.now() + vigencia * 1000,
+            reenviarDesde: Date.now() + demora * 1000
+        });
+
+        $("#recCuentaCodigo").text(correo);
+        limpiarCodigoLogin();
+        cambiarPasoLogin(5);
+
+    } catch (error) {
+        errorRecuperacionLogin(error);
+    }
+}
+
+// VERIFICAR AUTOMÁTICAMENTE CUANDO HAY SEIS DÍGITOS
+
+async function verificarCodigoLogin() {
+    if (enviandoLogin || pasoLogin !== 5) return;
+
+    if (!segundosRestantesLogin(recuperacionLogin.expira)) {
+        mostrarErrorLogin("El código ha expirado. Solicita uno nuevo.");
+        return;
+    }
+
+    const codigo = obtenerCodigoLogin();
+
+    if (!/^[0-9]{6}$/.test(codigo)) {
+        mostrarErrorLogin("Introduce los seis dígitos del código.");
+        return;
+    }
+
+    try {
+
+        const respuesta = await peticionRecuperacionLogin({
+            action: "verificarCodigoRecuperacion",
+            solicitud: recuperacionLogin.solicitud,
+            codigo: codigo
+        }, "#btnVerificarCodigo", "Verificando código...");
+
+        if (!respuesta) return;
+
+        const datos = respuesta.results;
+        const vigencia = Number(datos?.vigencia);
+
+        if (
+            !idRecuperacionValidoLogin(datos?.ticket) ||
+            !Number.isFinite(vigencia) || vigencia <= 0
+        ) {
+            throw new Error("La autorización no es válida. Solicita otro código.");
+        }
+
+        recuperacionLogin.ticket = datos.ticket;
+        recuperacionLogin.expira = Date.now() + vigencia * 1000;
+
+        limpiarCodigoLogin();
+        limpiarClavesRecuperacionLogin();
+        cambiarPasoLogin(6);
+
+    } catch (error) {
+
+        if (error.status === 422) {
+            limpiarCodigoLogin();
+            actualizarControlesRecuperacionLogin();
+            $("#recCodigo input").first().trigger("focus");
+        }
+
+        errorRecuperacionLogin(error);
+    }
+}
+
+// RESTABLECER CONTRASEÑA
+
+async function restablecerClaveLogin() {
+    if (enviandoLogin || pasoLogin !== 6) return;
+
+    if (!segundosRestantesLogin(recuperacionLogin.expira)) {
+        const correo = recuperacionLogin.correo;
+        abrirRecuperacionLogin(correo);
+        mostrarErrorLogin("La autorización ha expirado. Solicita otro código.");
+        return;
+    }
+
+    const clave = $("#recClave").val();
+    const confirmacion = $("#recConfirmacion").val();
+
+    if (!claveNuevaValidaLogin(clave)) {
+        mostrarErrorLogin("Utiliza al menos 15 caracteres y un máximo de 72 bytes.");
+        $("#recClave").trigger("focus");
+        return;
+    }
+
+    if (clave !== confirmacion) {
+        mostrarErrorLogin("Las contraseñas no coinciden.");
+        $("#recConfirmacion").trigger("focus");
+        return;
+    }
+
+    try {
+
+        const respuesta = await peticionRecuperacionLogin({
+            action: "restablecerPassword",
+            solicitud: recuperacionLogin.solicitud,
+            ticket: recuperacionLogin.ticket,
+            clave: clave,
+            confirmacion: confirmacion
+        }, "#btnRestablecerClave", "Guardando contraseña...");
+
+        if (!respuesta) return;
+
+        const correo = recuperacionLogin.correo;
+
+        limpiarRecuperacionLogin();
+        csrfLogin = "";
+
+        $("#correo").val(correo);
+
+        actualizarCorreoLogin();
+        cambiarPasoLogin(7);
+
+    } catch (error) {
+        errorRecuperacionLogin(error);
+    }
 }
