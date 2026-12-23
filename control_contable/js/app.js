@@ -1,3 +1,43 @@
+
+// COLORES DE IMPRESIÓN DE NOTAS
+
+const COLORES_NOTA = {
+    COLOR: {
+        nombre: "Verde corporativo",
+        hex: "#19845B",
+        grupo: "Corporativos"
+    },
+    AZUL: {
+        nombre: "Azul marino",
+        hex: "#1E40AF",
+        grupo: "Corporativos"
+    },
+    VINO: {
+        nombre: "Vino tinto",
+        hex: "#782F40",
+        grupo: "Corporativos"
+    },
+    BRONCE: {
+        nombre: "Bronce oscuro",
+        hex: "#805C32",
+        grupo: "Corporativos"
+    },
+    PIZARRA: {
+        nombre: "Azul pizarra",
+        hex: "#334155",
+        grupo: "Neutros"
+    },
+    GRAFITO: {
+        nombre: "Negro grafito",
+        hex: "#303030",
+        grupo: "Neutros"
+    },
+    GRIS: {
+        nombre: "Escala de grises",
+        hex: "#606060",
+        grupo: "Neutros"
+    }
+};
 // CONFIGURACIÓN DE MÓDULOS
 const modulos = {
    
@@ -500,6 +540,9 @@ function bindConfiguracion() {
     const $copiasNota = $("#configCopiasNota");
     const $colorNotaCliente = $("#configColorNotaCliente");
     const $colorNotaEmpresa = $("#configColorNotaEmpresa");
+
+    prepararSelectorColorNota($colorNotaCliente, "COLOR");
+    prepararSelectorColorNota($colorNotaEmpresa, "GRIS");
     const $btnVistaNota = $("#btnVistaNotaConfig");
     const $marcoVistaNota = $("#configVistaNota");
     const $estadoVistaNota = $("#configVistaNotaEstado");
@@ -508,6 +551,9 @@ function bindConfiguracion() {
     let urlVistaNota = "";
 
     function limpiarVistaNota() {
+        $colorNotaCliente.add($colorNotaEmpresa)
+            .trigger("change.colorNota");
+
         peticionVistaNota++;
 
         $marcoVistaNota.addClass("d-none").attr("src", "about:blank");
@@ -6119,6 +6165,9 @@ async function generarPdfNotaVenta(idVenta) {
             const $cliente = $modal.find("#impNotaCliente");
             const $empresa = $modal.find("#impNotaEmpresa");
 
+            prepararSelectorColorNota($cliente, "COLOR");
+            prepararSelectorColorNota($empresa, "GRIS");
+
             const $estado = $modal.find("#impNotaEstado");
             const $vista = $modal.find("#impNotaVista");
 
@@ -6237,6 +6286,9 @@ async function generarPdfNotaVenta(idVenta) {
             async function actualizarVista(forzar = false) {
 
                 if (cerrado || !preferenciasListas) return;
+
+                $cliente.add($empresa)
+                    .trigger("change.colorNota");
 
                 const peticion = ++solicitud;
 
@@ -12929,4 +12981,78 @@ const domicilio = Number(venta.destino_id) > 0
     `);
 
     ventana.document.close();
+}
+
+
+function prepararSelectorColorNota($selector, predeterminado) {
+
+    if (
+        !$selector.length ||
+        $selector.data("selectorColorNota")
+    ) return;
+
+    $selector.data("selectorColorNota", true);
+
+    // GENERAR OPCIONES AGRUPADAS
+
+    $selector.empty();
+
+    ["Corporativos", "Neutros"].forEach(function(grupo) {
+
+        const $grupo = $("<optgroup>", {
+            label: grupo
+        });
+
+        Object.entries(COLORES_NOTA).forEach(function([valor, color]) {
+
+            if (color.grupo !== grupo) return;
+
+            $grupo.append(
+                new Option(
+                    color.nombre,
+                    valor,
+                    valor === predeterminado,
+                    valor === predeterminado
+                )
+            );
+        });
+
+        $selector.append($grupo);
+    });
+
+    $selector.val(predeterminado);
+
+    // MUESTRA VISUAL DEL COLOR SELECCIONADO
+
+    const $muestra = $("<span>", {
+        class: "input-group-text",
+        "aria-hidden": "true"
+    });
+
+    const $cuadro = $("<span>").css({
+        width: "18px",
+        height: "18px",
+        borderRadius: "4px",
+        border: "1px solid rgba(0,0,0,.12)",
+        display: "inline-block"
+    });
+
+    $muestra.append($cuadro);
+
+    $selector.wrap('<div class="input-group"></div>');
+    $selector.before($muestra);
+
+    function actualizarColor() {
+
+        const color = COLORES_NOTA[$selector.val()];
+
+        $cuadro.css(
+            "background-color",
+            color ? color.hex : "transparent"
+        );
+    }
+
+    $selector.on("change.colorNota", actualizarColor);
+
+    actualizarColor();
 }

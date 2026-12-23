@@ -348,6 +348,8 @@ private function tonoGris($r, $g = null, $b = null) {
 
 private function tonoImpresion($r, $g = null, $b = null) {
 
+    // ESCALA DE GRISES
+
     if ($this->colorNota === 'GRIS') {
 
         return [
@@ -357,57 +359,118 @@ private function tonoImpresion($r, $g = null, $b = null) {
         ];
     }
 
+    // CONSERVAR EL COLOR CORPORATIVO ORIGINAL
+
     if (
-        $this->colorNota !== 'AZUL' ||
+        $this->colorNota === 'COLOR' ||
         $g === null ||
         $b === null
     ) {
         return [$r, $g, $b];
     }
 
-    // PALETA AZUL PARA LAS NOTAS DE VENTA
+    // CONSERVAR BLANCOS, NEGROS Y AVISOS ROJOS
 
-    $paleta = [
+    if ($g <= $r || $g <= $b) {
 
-        // COLORES PRINCIPALES
-        '25,132,91' => [30, 64, 175],
-        '27,135,96' => [30, 64, 175],
-        '26,116,83' => [30, 64, 175],
-        '24,101,72' => [30, 58, 138],
-        '34,112,77' => [30, 64, 175],
+        return [$r, $g, $b];
+    }
 
-        // BORDES Y LÍNEAS
-        '72,150,116' => [85, 120, 185],
-        '126,169,140' => [120, 150, 195],
-        '163,195,174' => [173, 190, 220],
+    // PALETA AZUL EXISTENTE
+
+    if ($this->colorNota === 'AZUL') {
+
+        $paleta = [
+            '25,132,91' => [30, 64, 175],
+            '27,135,96' => [30, 64, 175],
+            '26,116,83' => [30, 64, 175],
+            '24,101,72' => [30, 58, 138],
+            '34,112,77' => [30, 64, 175],
+            '72,150,116' => [85, 120, 185],
+            '126,169,140' => [120, 150, 195],
+            '163,195,174' => [173, 190, 220],
+            '225,243,231' => [224, 234, 252],
+            '235,247,239' => [235, 242, 255],
+            '239,248,242' => [239, 244, 255],
+            '240,248,242' => [240, 245, 255],
+            '231,241,234' => [232, 239, 251]
+        ];
+
+        return $paleta["$r,$g,$b"] ?? [$r, $b, $g];
+    }
+
+    // PALETAS CORPORATIVAS ADICIONALES
+
+    $temas = [
+        'VINO' => [120, 47, 64],
+        'BRONCE' => [128, 92, 50],
+        'PIZARRA' => [51, 65, 85],
+        'GRAFITO' => [48, 48, 48]
+    ];
+
+    if (!isset($temas[$this->colorNota])) {
+
+        return [$r, $g, $b];
+    }
+
+    $base = $temas[$this->colorNota];
+
+    // VARIACIONES DE COLOR PARA CADA ELEMENTO
+
+    $tonos = [
+
+        // ENCABEZADOS Y TOTALES
+        '25,132,91' => 0.0,
+        '27,135,96' => 0.0,
+        '26,116,83' => 0.0,
+        '34,112,77' => 0.0,
+
+        // TEXTOS DESTACADOS
+        '24,101,72' => -0.15,
+        '29,80,55' => -0.15,
+        '35,95,65' => -0.10,
+        '37,95,67' => -0.10,
+        '45,76,55' => -0.15,
+
+        // BORDES Y RENGLONES
+        '72,150,116' => 0.30,
+        '126,169,140' => 0.45,
+        '163,195,174' => 0.65,
 
         // FONDOS CLAROS
-        '225,243,231' => [224, 234, 252],
-        '235,247,239' => [235, 242, 255],
-        '239,248,242' => [239, 244, 255],
-        '240,248,242' => [240, 245, 255],
+        '225,243,231' => 0.87,
+        '235,247,239' => 0.92,
+        '239,248,242' => 0.94,
+        '240,248,242' => 0.94,
 
         // MARCA DE AGUA
-        '231,241,234' => [232, 239, 251]
+        '231,241,234' => 0.91
     ];
 
     $clave = "$r,$g,$b";
 
-    if (isset($paleta[$clave])) {
+    if (isset($tonos[$clave])) {
 
-        return $paleta[$clave];
+        $variacion = $tonos[$clave];
+        $destino = $variacion < 0 ? 0 : 255;
+        $peso = abs($variacion);
+
+        return array_map(
+            static function ($canal) use ($destino, $peso) {
+
+                return (int)round(
+                    $canal + ($destino - $canal) * $peso
+                );
+            },
+            $base
+        );
     }
 
-    // ADAPTAR LOS TONOS VERDES RESTANTES
+    // TEXTOS GENERALES EN TONOS NEUTROS
 
-    if ($g > $r && $g > $b) {
+    $gris = $this->tonoGris($r, $g, $b);
 
-        return [$r, $b, $g];
-    }
-
-    // CONSERVAR BLANCOS, NEGROS Y AVISOS ROJOS
-
-    return [$r, $g, $b];
+    return [$gris, $gris, $gris];
 }
 
 public function SetDrawColor($r, $g = null, $b = null) {

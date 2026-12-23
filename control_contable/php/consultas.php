@@ -4,6 +4,16 @@ class consultas {
 
     private const OPERACION_INVENTARIO_VENTA = 2;
 
+    private const COLORES_NOTA = [
+        "COLOR",
+        "AZUL",
+        "VINO",
+        "BRONCE",
+        "PIZARRA",
+        "GRAFITO",
+        "GRIS"
+    ];
+
     private $conn;
 
     private string $corpId = '';
@@ -4551,8 +4561,8 @@ if ($vistaPrevia) {
         }
 
         if (
-            !in_array($colorCliente, ["COLOR", "AZUL", "GRIS"], true) ||
-            !in_array($colorEmpresa, ["COLOR", "AZUL", "GRIS"], true)
+            !in_array($colorCliente, self::COLORES_NOTA, true) ||
+            !in_array($colorEmpresa, self::COLORES_NOTA, true)
         ) {
             throw new InvalidArgumentException(
                 "Configuración de color no válida."
@@ -14164,7 +14174,7 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
 
                 if (!in_array(
                     $data[$campo] ?? null,
-                    ["COLOR", "AZUL", "GRIS"],
+                    self::COLORES_NOTA,
                     true
                 )) {
                     throw new InvalidArgumentException(
