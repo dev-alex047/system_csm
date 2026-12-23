@@ -8,7 +8,7 @@ $csmRecDirecto = realpath(
     $_SERVER['SCRIPT_FILENAME'] ?? ''
 ) === __FILE__;
 
-if ($csmRecDirecto && PHP_SAPI !== 'cli') {
+if ($csmRecDirecto) {
 
     http_response_code(404);
     exit;
@@ -548,6 +548,8 @@ final class recuperacion {
 
     private function solicitarRecuperacion(): void {
 
+        $inicio = hrtime(true);
+
         $csrf = $this->validarCsrf();
 
         $correo = strtolower(
@@ -675,7 +677,38 @@ final class recuperacion {
             time() + 1800
         );
 
-        // RESPUESTA UNIFORME PARA TODOS LOS CORREOS.
+        // ENVIAR EL CÓDIGO EN ESTA MISMA PETICIÓN.
+
+        if ($usuario !== null) {
+            $this->enviarCorreoDirecto($id, 0);
+        }
+
+        // LIMPIAR ÚNICAMENTE SOLICITUDES ANTIGUAS.
+
+        try {
+            csmEjecutar(
+                "DELETE FROM csm_password_resets
+                 WHERE creado < DATE_SUB(
+                     UTC_TIMESTAMP(),
+                     INTERVAL 2 DAY
+                 )
+                 LIMIT 200"
+            );
+        } catch (Throwable $e) {
+            // La limpieza no debe impedir una recuperación válida.
+        }
+
+        // RESPUESTA PÚBLICA UNIFORME Y TIEMPO MÍNIMO.
+
+        $espera = 2500000000 - (hrtime(true) - $inicio);
+
+        if ($espera > 0) {
+            usleep((int)ceil($espera / 1000));
+        }
+
+        $transcurrido = (int)ceil(
+            (hrtime(true) - $inicio) / 1000000000
+        );
 
         csmResponder(
             200,
@@ -683,7 +716,7 @@ final class recuperacion {
             [
                 'solicitud' => $id,
                 'reenviar_en' => 60,
-                'vigencia' => 600
+                'vigencia' => max(1, 600 - $transcurrido)
             ]
         );
     }
@@ -896,7 +929,7 @@ final class recuperacion {
                 );
 
                 // CONSUMIR AUTORIZACIÓN.
-                // PROGRAMAR AVISO DE SEGURIDAD.
+                // PREPARAR EL AVISO DE SEGURIDAD.
 
                 csmEjecutar(
                     "UPDATE csm_password_resets
@@ -921,6 +954,10 @@ final class recuperacion {
                 'La autorización ha expirado. Solicita un nuevo código.'
             );
         }
+
+        // ENVIAR EL AVISO DESPUÉS DE CONFIRMAR EL CAMBIO.
+
+        $this->enviarCorreoDirecto($id, 2);
 
         csmResponder(
             200,
@@ -1267,237 +1304,141 @@ final class recuperacion {
             </html>
         ';
 
-        $mail->send();
-    }
-
-    // PROCESAR CORREOS PENDIENTES
-
-    private function procesarCorreosRecuperacion(): void {
-
-        if (PHP_SAPI !== 'cli') {
-
+        if (!$mail->send()) {
             throw new RuntimeException(
-                'Operación no autorizada.'
+                'No fue posible enviar el correo mediante SMTP.'
             );
         }
+    }
 
-        // COMPOSER COMPARTIDO DE SYSTEM_CSM.
+    // ENVIAR ÚNICAMENTE EL CORREO DE LA SOLICITUD ACTUAL
 
-        require_once '/var/www/system_csm/vendor/autoload.php';
-        //require_once __DIR__ . '/../../vendor/autoload.php';
+    private function enviarCorreoDirecto(
+        string $id,
+        int $estado
+    ): void {
 
-        $this->config();
+        if (!in_array($estado, [0, 2], true)) {
+            return;
+        }
 
-        $bloqueo = 'csmr:' . substr(
-            $this->firma('procesar-correos'),
-            0,
-            59
+        $estadoFinal = $estado === 0 ? 1 : 3;
+        $error = null;
+
+        try {
+
+            $solicitud = csmFilas(
+                "SELECT *
+                 FROM csm_password_resets
+                 WHERE id = ?
+                   AND correo_estado = ?
+                   AND (
+                       (correo_estado = 0
+                        AND utilizado IS NULL
+                        AND ticket_hash IS NULL
+                        AND expira > UTC_TIMESTAMP()
+                        AND intentos < 5)
+                       OR
+                       (correo_estado = 2
+                        AND utilizado IS NOT NULL)
+                   )
+                 LIMIT 1",
+                [$id, $estado]
+            )[0] ?? null;
+
+            if (!$solicitud) {
+                return;
+            }
+
+            if (!$this->usuarioVigente(
+                $solicitud,
+                false,
+                $estado === 0
+            )) {
+                throw new DomainException(
+                    'La cuenta o la solicitud ya no está disponible.'
+                );
+            }
+
+            require_once '/var/www/system_csm/vendor/autoload.php';
+
+            $this->enviarCorreoRecuperacion($solicitud);
+
+        } catch (Throwable $e) {
+
+            $error = $this->errorCorreoSeguro($e);
+        }
+
+        // FINALIZAR EL INTENTO. NO PROGRAMAR REINTENTOS.
+
+        try {
+            csmEjecutar(
+                "UPDATE csm_password_resets
+                 SET correo_estado = ?,
+                     correo_intentos = correo_intentos + ?,
+                     correo_error = ?
+                 WHERE id = ?
+                   AND correo_estado = ?",
+                [
+                    $estadoFinal,
+                    $error === null ? 0 : 1,
+                    $error,
+                    $id,
+                    $estado
+                ]
+            );
+        } catch (Throwable $e) {
+            // No informar que la contraseña falló si ya fue actualizada.
+            error_log(
+                'SM Corp: no se pudo registrar el resultado del envío.'
+            );
+        }
+    }
+
+    // DIAGNÓSTICO PRIVADO DEL ENVÍO
+
+    private function errorCorreoSeguro(Throwable $e): string {
+
+        $mensaje = $e->getMessage();
+
+        $secretos = [
+            $this->config['smtp']['password'] ?? '',
+            $this->config['seguridad']['clave'] ?? ''
+        ];
+
+        foreach ($secretos as $secreto) {
+
+            if ($secreto !== '') {
+                $mensaje = str_replace(
+                    [$secreto, base64_encode($secreto)],
+                    '[OCULTO]',
+                    $mensaje
+                );
+            }
+        }
+
+        $mensaje = preg_replace(
+            '/\b[0-9]{6}\b/',
+            '[OCULTO]',
+            $mensaje
         );
 
-        $this->conBloqueos(
-            [$bloqueo],
+        $mensaje = preg_replace(
+            '/\b[a-f0-9]{64}\b/i',
+            '[OCULTO]',
+            $mensaje
+        );
+
+        $mensaje = preg_replace(
+            '/[^\x20-\x7E]/',
+            ' ',
+            $mensaje
+        );
+
+        return substr(
+            get_class($e) . ': ' . $mensaje,
             0,
-            function() {
-
-                // RECUPERAR CORREOS PENDIENTES.
-
-                $pendientes = csmFilas(
-                    "SELECT id, correo_estado
-                     FROM csm_password_resets
-                     WHERE correo_intentos < 3
-                       AND correo_proximo <= UTC_TIMESTAMP()
-                       AND (
-                           correo_estado = 2
-                           OR (
-                               correo_estado = 0
-                               AND expira > UTC_TIMESTAMP()
-                               AND intentos < 5
-                           )
-                       )
-                     ORDER BY creado ASC
-                     LIMIT 20"
-                );
-
-                echo json_encode(
-    [
-        'status' => 'ok',
-        'answer' => 'Consultando correos pendientes.',
-        'pendientes' => count($pendientes),
-        'fecha_utc' => gmdate('Y-m-d H:i:s')
-    ],
-    JSON_UNESCAPED_UNICODE
-) . PHP_EOL;
-
-                foreach ($pendientes as $pendiente) {
-
-                    $estado = (int)$pendiente['correo_estado'];
-
-                    try {
-
-                        // COMPROBAR QUE EL ENVÍO
-                        // CONTINÚE PENDIENTE.
-
-                        $solicitud = csmFilas(
-                            "SELECT *
-                             FROM csm_password_resets
-                             WHERE id = ?
-                               AND correo_estado = ?
-                               AND correo_intentos < 3
-                               AND (
-                                   correo_estado = 2
-                                   OR (
-                                       correo_estado = 0
-                                       AND expira > UTC_TIMESTAMP()
-                                       AND intentos < 5
-                                   )
-                               )",
-                            [
-                                $pendiente['id'],
-                                $estado
-                            ]
-                        )[0] ?? null;
-
-                        if (!$solicitud) {
-
-                            continue;
-                        }
-
-                                                // OMITIR ENVÍOS QUE YA NO SEAN VÁLIDOS.
-
-                        if (!$this->usuarioVigente(
-                            $solicitud,
-                            false,
-                            $estado === 0
-                        )) {
-
-                            csmEjecutar(
-                                "UPDATE csm_password_resets
-                                 SET correo_estado = ?
-                                 WHERE id = ?
-                                   AND correo_estado = ?",
-                                [
-                                    $estado === 0 ? 1 : 3,
-                                    $solicitud['id'],
-                                    $estado
-                                ]
-                            );
-
-                            continue;
-                        }
-
-                        // ENVIAR CORREO.
-
-                        $this->enviarCorreoRecuperacion(
-                            $solicitud
-                        );
-
-                        // REGISTRAR ENVÍO CORRECTO.
-
-                        csmEjecutar(
-                            "UPDATE csm_password_resets
-                             SET correo_estado = ?,
-                                 correo_error = NULL
-                             WHERE id = ?
-                               AND correo_estado = ?",
-                            [
-                                $estado === 0 ? 1 : 3,
-                                $solicitud['id'],
-                                $estado
-                            ]
-                        );
-
-                        } catch (Throwable $e) {
-
-                        $mensaje = $e->getMessage();
-
-                        // OCULTAR INFORMACIÓN SENSIBLE.
-
-                        $secretos = [
-                            $this->config['smtp']['password'] ?? '',
-                            $this->config['seguridad']['clave'] ?? ''
-                        ];
-
-                        foreach ($secretos as $secreto) {
-
-                            if ($secreto !== '') {
-
-                                $mensaje = str_replace(
-                                    [$secreto, base64_encode($secreto)],
-                                    '[OCULTO]',
-                                    $mensaje
-                                );
-                            }
-                        }
-
-                        $mensaje = preg_replace(
-                            '/\b[0-9]{6}\b/',
-                            '[OCULTO]',
-                            $mensaje
-                        );
-
-                        $mensaje = preg_replace(
-                            '/\b[a-f0-9]{64}\b/i',
-                            '[OCULTO]',
-                            $mensaje
-                        );
-
-                        $mensaje = preg_replace(
-                            '/[^\x20-\x7E]/',
-                            ' ',
-                            $mensaje
-                        );
-
-                        $mensaje = substr(
-                            get_class($e) . ': ' . $mensaje,
-                            0,
-                            500
-                        );
-
-                        // REGISTRAR ERROR Y PROGRAMAR REINTENTO.
-
-                        csmEjecutar(
-                            "UPDATE csm_password_resets
-                             SET correo_intentos = correo_intentos + 1,
-                                 correo_error = ?,
-                                 correo_proximo = DATE_ADD(
-                                     UTC_TIMESTAMP(),
-                                     INTERVAL 1 MINUTE
-                                 )
-                             WHERE id = ?
-                               AND correo_estado = ?",
-                            [
-                                $mensaje,
-                                $pendiente['id'],
-                                $estado
-                            ]
-                        );
-
-                        // DEVOLVER DIAGNÓSTICO AL EJECUTAR DESDE TERMINAL.
-
-                        echo json_encode(
-                            [
-                                'status' => 'error',
-                                'answer' => 'No fue posible enviar el correo.',
-                                'error' => $mensaje
-                            ],
-                            JSON_UNESCAPED_UNICODE |
-                            JSON_INVALID_UTF8_SUBSTITUTE
-                        ) . PHP_EOL;
-                    }
-                }
-
-                // ELIMINAR REGISTROS ANTIGUOS.
-
-                csmEjecutar(
-                    "DELETE FROM csm_password_resets
-                     WHERE creado < DATE_SUB(
-                         UTC_TIMESTAMP(),
-                         INTERVAL 2 DAY
-                     )"
-                );
-
-                return true;
-            }
+            500
         );
     }
 
@@ -1525,20 +1466,6 @@ final class recuperacion {
 
                 break;
 
-            case 'enviarPendientes':
-
-                if (PHP_SAPI !== 'cli') {
-
-                    csmResponder(
-                        403,
-                        'Operación no autorizada.'
-                    );
-                }
-
-                $this->procesarCorreosRecuperacion();
-
-                break;
-
             default:
 
                 csmResponder(
@@ -1548,51 +1475,5 @@ final class recuperacion {
 
                 break;
         }
-    }
-}
-
-// EJECUCIÓN DIRECTA DESDE EL SERVIDOR
-
-if ($csmRecDirecto) {
-
-    date_default_timezone_set(
-        'America/Mexico_City'
-    );
-
-    $action = $argv[1] ?? '';
-
-    if ($action !== 'enviarPendientes') {
-
-        fwrite(
-            STDERR,
-            "Acción no válida.\n"
-        );
-
-        exit(1);
-    }
-
-    try {
-
-        $recuperacion = new Recuperacion();
-
-        $recuperacion->procesarAccion($action);
-
-       } catch (Throwable $e) {
-
-        fwrite(
-            STDERR,
-            json_encode(
-                [
-                    'status' => 'error',
-                    'answer' => 'No fue posible procesar los correos.',
-                    'error' => $e->getMessage(),
-                    'tipo' => get_class($e)
-                ],
-                JSON_UNESCAPED_UNICODE |
-                JSON_INVALID_UTF8_SUBSTITUTE
-            ) . PHP_EOL
-        );
-
-        exit(1);
     }
 }
