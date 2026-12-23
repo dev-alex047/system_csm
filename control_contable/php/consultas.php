@@ -4404,8 +4404,6 @@ private function preferenciasImpresionNota(): array {
     return $configuracion;
 }
 
-
-
 public function generarPdfNotaVenta($idVenta, array $opciones = []) {
     if (!$this->conn) {
         return [
@@ -4577,20 +4575,21 @@ $archivo = $pdf->generarLoteImpresion(
     $enMemoria
 );
 
-        if ($enMemoria) {
+                if ($enMemoria) {
 
-    return [
-        "status" => "ok",
-        "answer" => "Vista previa generada.",
-        "results" => [
-            "pdf" => $archivo,
-            "nombre" => count($ventas) > 1
-                ? "notas-de-venta.pdf"
-                : "nota-" . (int)$venta["id"] . ".pdf"
-        ],
-        "code" => 200
-    ];
-}
+            return [
+                "status" => "ok",
+                "answer" => "Vista previa generada.",
+                "results" => [
+                    "pdf" => $archivo,
+                    "copias" => (int)$copias,
+                    "nombre" => count($ventas) > 1
+                        ? "notas-de-venta.pdf"
+                        : "nota-" . (int)$venta["id"] . ".pdf"
+                ],
+                "code" => 200
+            ];
+        }
 
         return [
             "status" => "ok",
