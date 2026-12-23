@@ -758,15 +758,13 @@ public function generarLoteImpresion(
 
             $cliente = $documentos[$colorCliente][$i];
 
-            $cliente['etiqueta'] =
-                'COPIA CLIENTE' . $numeracion;
+            $cliente['etiqueta'] = 'ORIGINAL CLIENTE' . $numeracion;
 
             if ($copias === 2) {
 
                 $empresa = $documentos[$colorEmpresa][$i];
 
-                $empresa['etiqueta'] =
-                    'COPIA EMPRESA' . $numeracion;
+                $empresa['etiqueta'] = 'COPIA EMPRESA' . $numeracion;
 
                 $filas[] = [$empresa, $cliente];
 
