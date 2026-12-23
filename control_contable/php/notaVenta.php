@@ -9,6 +9,7 @@ class notaVenta extends FPDF
     //private $monocromo = false;
     private $colorNota = 'COLOR';
     private $altoMaximoNota = 280;
+    private array $imagenesNota = [];
 
     public function __construct()
     {
@@ -466,8 +467,6 @@ private function tonoImpresion($r, $g = null, $b = null) {
         );
     }
 
-    // TEXTOS GENERALES EN TONOS NEUTROS
-
     $gris = $this->tonoGris($r, $g, $b);
 
     return [$gris, $gris, $gris];
@@ -495,53 +494,146 @@ public function SetTextColor($r, $g = null, $b = null) {
 }
 
 public function Image($file, $x = null, $y = null, $w = 0, $h = 0, $type = '', $link = '') {
-    if ($this->colorNota !== 'GRIS') {
-        return parent::Image($file, $x, $y, $w, $h, $type, $link);
+
+    $gris = $this->colorNota === 'GRIS';
+
+    $clave = $file . '|' . ($gris ? 'GRIS' : 'COLOR');
+
+    // REUTILIZAR IMÁGENES YA PROCESADAS
+
+    if (isset($this->imagenesNota[$clave])) {
+        return parent::Image(
+            $this->imagenesNota[$clave],
+            $x, $y, $w, $h, 'PNG', $link
+        );
     }
 
-    if (!function_exists('imagefilter') || !function_exists('imagecreatefromstring')) {
-        throw new RuntimeException('La extensión GD es necesaria para las notas en blanco y negro.');
+    $info = @getimagesize($file);
+    $limite = 320;
+
+    // NO PROCESAR NUEVAMENTE IMÁGENES PEQUEÑAS A COLOR
+
+    if (
+        !$gris &&
+        (!$info || max($info[0], $info[1]) <= $limite)
+    ) {
+        return parent::Image(
+            $file, $x, $y, $w, $h, $type, $link
+        );
+    }
+
+    if (
+        !function_exists('imagecreatefromstring') ||
+        !function_exists('imagefilter')
+    ) {
+        if (!$gris) {
+            return parent::Image(
+                $file, $x, $y, $w, $h, $type, $link
+            );
+        }
+
+        throw new RuntimeException(
+            'La extensión GD es necesaria para procesar las imágenes.'
+        );
     }
 
     $contenido = @file_get_contents($file);
 
-    $imagen = $contenido !== false
+    $original = $contenido !== false
         ? @imagecreatefromstring($contenido)
         : false;
 
-    if (!$imagen) {
-        throw new RuntimeException('No fue posible procesar una imagen de la nota.');
+    if (!$original) {
+        throw new RuntimeException(
+            'No fue posible procesar una imagen de la nota.'
+        );
     }
 
+    $imagen = null;
     $temporal = '';
 
     try {
-        if (!imageistruecolor($imagen)) {
-            imagepalettetotruecolor($imagen);
+
+        $ancho = imagesx($original);
+        $alto = imagesy($original);
+
+        $factor = min(1, $limite / max($ancho, $alto));
+
+        $nuevoAncho = max(1, (int)round($ancho * $factor));
+        $nuevoAlto = max(1, (int)round($alto * $factor));
+
+        $imagen = imagecreatetruecolor($nuevoAncho, $nuevoAlto);
+
+        if (!$imagen) {
+            throw new RuntimeException(
+                'No fue posible preparar la imagen de impresión.'
+            );
         }
+
+        // CONSERVAR LA TRANSPARENCIA
 
         imagealphablending($imagen, false);
         imagesavealpha($imagen, true);
 
-        if (!imagefilter($imagen, IMG_FILTER_GRAYSCALE)) {
-            throw new RuntimeException('No fue posible convertir la imagen a escala de grises.');
+        $transparente = imagecolorallocatealpha(
+            $imagen, 255, 255, 255, 127
+        );
+
+        imagefill($imagen, 0, 0, $transparente);
+
+        imagecopyresampled(
+            $imagen, $original,
+            0, 0, 0, 0,
+            $nuevoAncho, $nuevoAlto,
+            $ancho, $alto
+        );
+
+        if ($gris && !imagefilter($imagen, IMG_FILTER_GRAYSCALE)) {
+            throw new RuntimeException(
+                'No fue posible convertir la imagen a escala de grises.'
+            );
         }
 
-        $temporal = tempnam(sys_get_temp_dir(), 'nota_gris_');
+        $temporal = tempnam(sys_get_temp_dir(), 'nota_img_');
 
-        if (!$temporal || !imagepng($imagen, $temporal)) {
-            throw new RuntimeException('No fue posible preparar la imagen temporal.');
+        if (!$temporal || !imagepng($imagen, $temporal, 6)) {
+            throw new RuntimeException(
+                'No fue posible preparar la imagen temporal.'
+            );
         }
 
-        parent::Image($temporal, $x, $y, $w, $h, 'PNG', $link);
+        $this->imagenesNota[$clave] = $temporal;
+
+        $temporal = '';
+
+        return parent::Image(
+            $this->imagenesNota[$clave],
+            $x, $y, $w, $h, 'PNG', $link
+        );
 
     } finally {
-        imagedestroy($imagen);
+
+        imagedestroy($original);
+
+        if ($imagen) {
+            imagedestroy($imagen);
+        }
 
         if ($temporal && is_file($temporal)) {
             @unlink($temporal);
         }
     }
+}
+
+public function __destruct() {
+
+    foreach ($this->imagenesNota as $ruta) {
+        if (is_file($ruta)) {
+            @unlink($ruta);
+        }
+    }
+
+    $this->imagenesNota = [];
 }
 
 public function generarImpresion(
@@ -676,7 +768,7 @@ public function generarLoteImpresion(
                 $empresa['etiqueta'] =
                     'COPIA EMPRESA' . $numeracion;
 
-                $filas[] = [$cliente, $empresa];
+                $filas[] = [$empresa, $cliente];
 
             } else {
 

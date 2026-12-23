@@ -160,8 +160,45 @@ switch ($action) {
         break;
 
     case "generarPdfNotaVenta":
+
+        // LIBERAR LA SESIÓN DESPUÉS DE VALIDAR EL ACCESO
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
         $idVenta = isset($_POST["id"]) ? (int)$_POST["id"] : 0;
+
+        $inicio = hrtime(true);
+
         $response = $consultas->generarPdfNotaVenta($idVenta, $_POST);
+
+        // ENTREGAR DIRECTAMENTE EL ARCHIVO PDF
+
+        if (
+            ($response["status"] ?? "") === "ok" &&
+            isset($response["results"]["pdf"])
+        ) {
+            header("Content-Type: application/pdf");
+
+            header(
+                'Content-Disposition: inline; filename="' .
+                $response["results"]["nombre"] . '"'
+            );
+
+            header(
+                "Server-Timing: nota;dur=" .
+                number_format(
+                    (hrtime(true) - $inicio) / 1000000,
+                    2, ".", ""
+                )
+            );
+
+            echo $response["results"]["pdf"];
+
+            exit;
+        }
+
         break;
         
     case "generarDocumentosNotaVenta":

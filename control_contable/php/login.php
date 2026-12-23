@@ -10,6 +10,7 @@ ini_set('log_errors', 1);
 error_reporting(E_ALL);
 
 require_once __DIR__ . '/sesion.php';
+require_once __DIR__ . '/recuperacion.php';
 
 function validarCredenciales(string $correo, string $clave): array {
     $db = csmDb();
@@ -163,6 +164,16 @@ $action = is_string($_POST['action'] ?? null)
 try {
 
     switch ($action) {
+
+        case 'solicitarRecuperacion':
+        case 'verificarCodigoRecuperacion':
+        case 'restablecerPassword':
+
+            $recuperacion = new recuperacion();
+
+            $recuperacion->procesarAccion($action);
+
+            break;
 
         case 'estado':
 

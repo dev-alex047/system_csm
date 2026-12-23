@@ -3887,10 +3887,9 @@
                                     Copias de nota
                                 </label>
 
-                                <select class="form-select"
-                                        id="configCopiasNota" name="copias_nota">
-                                    <option value="1">1 copia · Nota compacta</option>
-                                    <option value="2">2 copias · Hoja carta</option>
+                                <select class="form-select" id="configCopiasNota" name="copias_nota">
+                                    <option value="1">1 copia · Cliente</option>
+                                    <option value="2">2 copias · Empresa y cliente</option>
                                 </select>
                             </div>
 
@@ -3917,8 +3916,19 @@
                             </div>
 
                         </div>
+                        <div class="row g-3 mt-1">
 
-                                                <div class="row g-3 mt-1">
+                        <div class="col-md-6" id="configColorNotaEmpresaBox">
+                                <label for="configColorNotaEmpresa" class="form-label">
+                                    Color de nota de la empresa
+                                </label>
+
+                                <select class="form-select"
+                                        id="configColorNotaEmpresa"
+                                        name="color_nota_empresa">
+                                    <option value="GRIS">Escala de grises</option>
+                                </select>
+                            </div>
 
                             <div class="col-md-6">
                                 <label for="configColorNotaCliente" class="form-label">
@@ -3928,23 +3938,7 @@
                                 <select class="form-select"
                                         id="configColorNotaCliente"
                                         name="color_nota_cliente">
-                                   <option value="COLOR">Verde corporativo</option>
-                                   <option value="AZUL">Azul marino</option>
-                                   <option value="GRIS">Escala de grises</option>
-                                </select>
-                            </div>
-
-                            <div class="col-md-6" id="configColorNotaEmpresaBox">
-                                <label for="configColorNotaEmpresa" class="form-label">
-                                    Color de nota de la empresa
-                                </label>
-
-                                <select class="form-select"
-                                        id="configColorNotaEmpresa"
-                                        name="color_nota_empresa">
-                                   <option value="COLOR">Verde corporativo</option>
-                                   <option value="AZUL">Azul marino</option>
-                                   <option value="GRIS">Escala de grises</option>
+                                    <option value="COLOR">Verde corporativo</option>
                                 </select>
                             </div>
 

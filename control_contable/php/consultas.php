@@ -4342,7 +4342,8 @@ $stmtItems = $this->conn->prepare(
             code,
             MAX(NULLIF(TRIM(unit), '')) AS unit
          FROM products
-         WHERE code IS NOT NULL
+         WHERE corp_id = ?
+           AND code IS NOT NULL
            AND code <> ''
          GROUP BY corp_id, code
          HAVING COUNT(*) = 1
@@ -4360,7 +4361,7 @@ $stmtItems = $this->conn->prepare(
         return null;
     }
 
-    $stmtItems->bind_param("si", $corp, $idVenta);
+    $stmtItems->bind_param("ssi", $corp, $corp, $idVenta);
 
     if (!$stmtItems->execute()) {
         $stmtItems->close();
@@ -4536,15 +4537,10 @@ if (($opciones["solo_configuracion"] ?? "") === "1") {
 
     // PREFERENCIAS EXCLUSIVAS DE ESTA IMPRESIÓN
 
-    foreach ([
-        "copias_nota",
-        "color_nota_cliente",
-        "color_nota_empresa"
-    ] as $campo) {
+        // PERMITIR ÚNICAMENTE CAMBIAR LA CANTIDAD DE COPIAS
 
-        if (array_key_exists($campo, $opciones)) {
-            $configuracion[$campo] = $opciones[$campo];
-        }
+    if (array_key_exists("copias_nota", $opciones)) {
+        $configuracion["copias_nota"] = $opciones["copias_nota"];
     }
 }
 
@@ -4587,7 +4583,7 @@ $archivo = $pdf->generarLoteImpresion(
         "status" => "ok",
         "answer" => "Vista previa generada.",
         "results" => [
-            "pdf" => base64_encode($archivo),
+            "pdf" => $archivo,
             "nombre" => count($ventas) > 1
                 ? "notas-de-venta.pdf"
                 : "nota-" . (int)$venta["id"] . ".pdf"
