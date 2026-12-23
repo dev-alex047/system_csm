@@ -33,14 +33,15 @@ final class recuperacion {
             'seguridad' => [
                 'clave' => csmEnv('CSM_RECUPERACION_CLAVE')
             ],
+
             'smtp' => [
-                'host' => 'TU_SERVIDOR_SMTP',
-                'port' => 587,
+                'host' => 'smtp-relay.brevo.com',
+                'port' => 2525,
                 'seguridad' => 'tls',
-                'usuario' => 'jav.gpt456@gmail.com',
+                'usuario' => 'ca6cf2001@smtp-brevo.com',
                 'password' => csmEnv('CSM_SMTP_PASSWORD'),
-                'remitente' => 'TU_CORREO_REMITENTE',
-                'nombre' => 'SM Corp | Corporativo San Martín'
+                'remitente' => 'jav.gpt456@gmail.com',
+                'nombre' => 'SM Corp'
             ]
         ];
         // VALIDAR CLAVE DE SEGURIDAD.
@@ -358,46 +359,61 @@ final class recuperacion {
 
     // COMPROBAR USUARIO Y CREDENCIALES
 
-    private function usuarioVigente(
+        private function usuarioVigente(
         array $solicitud,
-        bool $bloquear = false
+        bool $bloquear = false,
+        bool $verificarHuella = true
     ): bool {
 
-        if (empty($solicitud['usuario_id'])) {
-
+        if (
+            empty($solicitud['usuario_id']) ||
+            empty($solicitud['corp_id'])
+        ) {
             return false;
         }
 
         $sql = "SELECT
-                    id,
-                    email,
-                    password_hash,
-                    is_active
-                FROM users
-                WHERE id = ?";
+                    u.id,
+                    u.corp_id,
+                    u.email,
+                    u.password_hash
+                FROM users u
+                WHERE u.id = ?
+                  AND u.corp_id = ?
+                  AND u.is_active = 1
+                  AND EXISTS (
+                      SELECT 1
+                      FROM corporativos c
+                      WHERE c.corp_id = u.corp_id
+                        AND c.id = 1
+                        AND c.activo = 1
+                        AND c.eliminado = 0
+                  )";
 
         if ($bloquear) {
-
             $sql .= " FOR UPDATE";
         }
 
         $usuario = csmFilas(
             $sql,
-            [(int)$solicitud['usuario_id']]
+            [
+                (int)$solicitud['usuario_id'],
+                (string)$solicitud['corp_id']
+            ]
         )[0] ?? null;
 
         if (
             !$usuario ||
-            (int)$usuario['is_active'] !== 1
+            !hash_equals(
+                (string)$solicitud['correo'],
+                (string)$usuario['email']
+            )
         ) {
             return false;
         }
 
-        return hash_equals(
-            (string)$solicitud['correo'],
-            (string)$usuario['email']
-        ) && hash_equals(
-            $solicitud['huella_clave'],
+        return !$verificarHuella || hash_equals(
+            (string)$solicitud['huella_clave'],
             $this->huella(
                 (int)$usuario['id'],
                 (string)$usuario['password_hash']
@@ -469,6 +485,10 @@ final class recuperacion {
             ? (int)$usuario['id']
             : null;
 
+        $corpId = $usuario
+            ? (string)$usuario['corp_id']
+            : null;
+
         $correoDestino = $usuario
             ? (string)$usuario['email']
             : null;
@@ -480,12 +500,12 @@ final class recuperacion {
             )
             : bin2hex(random_bytes(32));
 
-        // REGISTRAR SOLICITUD.
-        // LOS CORREOS NO REGISTRADOS NO GENERAN ENVÍOS.
+        // REGISTRAR SOLICITUD DE RECUPERACIÓN.
 
         csmEjecutar(
             "INSERT INTO csm_password_resets (
                 id,
+                corp_id,
                 usuario_id,
                 correo,
                 correo_clave,
@@ -498,7 +518,7 @@ final class recuperacion {
                 correo_proximo,
                 creado
              ) VALUES (
-                ?, ?, ?, ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?, ?, ?, ?,
                 DATE_ADD(
                     UTC_TIMESTAMP(),
                     INTERVAL 10 MINUTE
@@ -509,6 +529,7 @@ final class recuperacion {
              )",
             [
                 $id,
+                $corpId,
                 $usuarioId,
                 $correoDestino,
                 $correoClave,
@@ -543,16 +564,22 @@ final class recuperacion {
             );
         }
 
-        // LOCALIZAR USUARIO.
+        // LOCALIZAR USUARIO Y CORPORATIVO DE ORIGEN.
 
         $usuario = csmFilas(
             "SELECT
-                id,
-                email,
-                password_hash,
-                is_active
-             FROM users
-             WHERE email = ?
+                u.id,
+                u.corp_id,
+                u.email,
+                u.password_hash,
+                u.is_active
+             FROM users u
+             INNER JOIN corporativos c
+                 ON c.corp_id = u.corp_id
+                AND c.id = 1
+             WHERE u.email = ?
+               AND c.activo = 1
+               AND c.eliminado = 0
              LIMIT 1",
             [$correo]
         )[0] ?? null;
@@ -859,10 +886,12 @@ final class recuperacion {
                      SET password_hash = ?,
                          failed_attempts = 0,
                          locked_until = NULL
-                     WHERE id = ?",
+                     WHERE id = ?
+                       AND corp_id = ?",
                     [
                         $passwordHash,
-                        (int)$solicitud['usuario_id']
+                        (int)$solicitud['usuario_id'],
+                        (string)$solicitud['corp_id']
                     ]
                 );
 
@@ -900,18 +929,144 @@ final class recuperacion {
 
     // ENVIAR CORREOS CON PHPMAILER
 
+        // OBTENER IDENTIDAD DEL CORPORATIVO
+
+    private function obtenerMarcaRecuperacion(
+        array $solicitud
+    ): array {
+
+        $corp = csmFilas(
+            "SELECT nombre, img_empresa, color_institucional
+             FROM corporativos
+             WHERE corp_id = ?
+               AND id = 1
+               AND activo = 1
+               AND eliminado = 0
+             LIMIT 1",
+            [(string)$solicitud['corp_id']]
+        )[0] ?? [];
+
+        $nombre = trim((string)($corp['nombre'] ?? ''));
+        $color = (string)($corp['color_institucional'] ?? '');
+
+        return [
+            'nombre' => $nombre !== '' ? $nombre : 'SM Corp',
+            'imagen' => (string)($corp['img_empresa'] ?? ''),
+            'color' => preg_match('/\A#[a-fA-F0-9]{6}\z/', $color)
+                ? $color : '#086B47'
+        ];
+    }
+
+    // INCORPORAR LOGOTIPO INSTITUCIONAL
+
+    private function obtenerLogoCorreo(
+        PHPMailer $mail,
+        array $marca
+    ): string {
+
+        $base = realpath(__DIR__ . '/..');
+
+        if ($base === false) {
+            return '';
+        }
+
+        $rutas = [
+            $marca['imagen'],
+            'recursos/logo.png'
+        ];
+
+        foreach ($rutas as $ruta) {
+
+            if (!preg_match('~\A(?:recursos|uploads)/~', $ruta)) {
+                continue;
+            }
+
+            $archivo = realpath($base . '/' . $ruta);
+
+            if (
+                $archivo === false ||
+                (
+                    !str_starts_with($archivo, $base . '/recursos/') &&
+                    !str_starts_with($archivo, $base . '/uploads/')
+                ) ||
+                !is_file($archivo) ||
+                !is_readable($archivo)
+            ) {
+                continue;
+            }
+
+            $tamano = filesize($archivo);
+
+            if ($tamano === false || $tamano > 2097152) {
+                continue;
+            }
+
+            $info = @getimagesize($archivo);
+
+            if (
+                !$info ||
+                !in_array(
+                    $info['mime'] ?? '',
+                    ['image/png', 'image/jpeg', 'image/gif'],
+                    true
+                )
+            ) {
+                continue;
+            }
+
+            try {
+
+                if ($mail->addEmbeddedImage(
+                    $archivo,
+                    'logo-empresa',
+                    basename($archivo),
+                    'base64',
+                    $info['mime']
+                )) {
+
+                    return '<img src="cid:logo-empresa"
+                        alt="Logotipo empresarial"
+                        width="80"
+                        style="display:block;max-width:80px;
+                        height:auto;margin:0 auto 16px;">';
+                }
+
+            } catch (Throwable $e) {
+
+                continue;
+            }
+        }
+
+        return '';
+    }
+
+    // ENVIAR CORREOS CON PHPMAILER
+
     private function enviarCorreoRecuperacion(
         array $solicitud
     ): void {
 
         $smtp = $this->config()['smtp'];
+        $marca = $this->obtenerMarcaRecuperacion($solicitud);
 
+        $empresa = preg_replace(
+            '/[\x00-\x1f\x7f]/',
+            ' ',
+            $marca['nombre']
+        );
+
+        $nombre = htmlspecialchars(
+            $empresa,
+            ENT_QUOTES | ENT_SUBSTITUTE,
+            'UTF-8'
+        );
+
+        $color = $marca['color'];
         $aviso = (int)$solicitud['correo_estado'] === 2;
 
         $mail = new PHPMailer(true);
 
         $mail->isSMTP();
-
         $mail->Host = $smtp['host'];
         $mail->SMTPAuth = true;
         $mail->Username = $smtp['usuario'];
@@ -922,64 +1077,43 @@ final class recuperacion {
             ? PHPMailer::ENCRYPTION_SMTPS
             : PHPMailer::ENCRYPTION_STARTTLS;
 
-        $mail->Timeout = 10;
+        $mail->Timeout = 15;
         $mail->SMTPDebug = 0;
         $mail->CharSet = 'UTF-8';
 
         $mail->setFrom(
             $smtp['remitente'],
-            $smtp['nombre']
+            $empresa === 'SM Corp'
+                ? $empresa
+                : 'SM Corp | ' . $empresa
         );
 
         $mail->addAddress($solicitud['correo']);
-
         $mail->isHTML(true);
 
-        // LOGOTIPO INSTITUCIONAL.
-
-        $logo = __DIR__ . '/../recursos/logo.png';
-
-        $imagenLogo = '';
-
-        if (is_readable($logo)) {
-
-            $mail->addEmbeddedImage(
-                $logo,
-                'logo-smcorp',
-                'logo.png'
-            );
-
-            $imagenLogo = '
-                <img src="cid:logo-smcorp"
-                     width="56"
-                     height="56"
-                     alt="SM Corp"
-                     style="display:block;margin-bottom:14px;">
-            ';
-        }
+        $logo = $this->obtenerLogoCorreo($mail, $marca);
 
         if ($aviso) {
 
-            // AVISO DE CAMBIO DE CONTRASEÑA.
+            // AVISO DE CAMBIO DE CONTRASEÑA
 
             $titulo = 'Tu contraseña fue actualizada';
 
-            $contenido = '
-                <div style="
-                    background:#edf6ef;
-                    border:1px solid #d3e7da;
-                    border-radius:12px;
-                    color:#096b49;
-                    padding:16px;
-                    text-align:center;
-                    font-weight:bold;
-                    margin:20px 0;
-                ">
-                    Contraseña actualizada correctamente
-                </div>
+            $mail->Subject =
+                'Aviso de seguridad | ' . $empresa;
 
+            $contenido = '
                 <p>Te informamos que la contraseña de tu cuenta
-                en SM Corp fue actualizada correctamente.</p>
+                en <strong>' . $nombre . '</strong> fue
+                actualizada correctamente.</p>
+
+                <div style="background:#f2f6f3;
+                    border-left:4px solid ' . $color . ';
+                    border-radius:8px;padding:20px;
+                    margin:24px 0;text-align:center;">
+
+                    <strong>Contraseña actualizada correctamente.</strong>
+                </div>
 
                 <p>Si realizaste este cambio, no necesitas
                 realizar ninguna acción adicional.</p>
@@ -988,58 +1122,46 @@ final class recuperacion {
                 inmediatamente con el administrador de tu empresa.</p>
             ';
 
-            $mail->Subject =
-                'Aviso de seguridad | SM Corp';
-
             $mail->AltBody =
-                'Tu contraseña de SM Corp fue actualizada correctamente. ' .
-                'Si no reconoces este cambio, contacta al administrador.';
+                "Tu contraseña en {$empresa} fue actualizada.\n\n" .
+                "Si no reconoces esta operación, contacta al administrador.";
 
         } else {
 
-            // CÓDIGO DE RECUPERACIÓN.
+            // CÓDIGO DE RECUPERACIÓN
 
-            $codigo = $this->codigo(
-                $solicitud['id']
-            );
+            $codigo = $this->codigo($solicitud['id']);
 
             $titulo = 'Restablece tu contraseña';
 
+            $mail->Subject =
+                'Código de seguridad | ' . $empresa;
+
             $contenido = '
                 <p>Hemos recibido una solicitud para restablecer
-                la contraseña de tu cuenta en SM Corp.</p>
+                la contraseña de tu cuenta en
+                <strong>' . $nombre . '</strong>.</p>
 
                 <p>Introduce el siguiente código de seguridad
                 para continuar:</p>
 
-                <div style="
-                    background:#edf6ef;
-                    border:1px solid #d3e7da;
-                    border-radius:14px;
-                    text-align:center;
-                    padding:26px 12px;
-                    margin:24px 0;
-                ">
-                    <div style="
-                        color:#096b49;
-                        font-size:13px;
-                        font-weight:bold;
-                    ">
-                        Código de verificación
+                <div style="background:#f2f6f3;
+                    border:1px solid #dce5df;
+                    border-top:4px solid ' . $color . ';
+                    border-radius:12px;padding:26px 12px;
+                    margin:24px 0;text-align:center;">
+
+                    <div style="font-size:13px;font-weight:bold;">
+                        CÓDIGO DE VERIFICACIÓN
                     </div>
 
-                    <div style="
-                        color:#096b49;
-                        font-size:34px;
-                        font-weight:bold;
-                        letter-spacing:7px;
-                        margin:14px 0;
-                    ">' . $codigo . '</div>
+                    <div style="font-size:36px;font-weight:bold;
+                        letter-spacing:8px;color:#26382e;
+                        margin:14px 0;">
+                        ' . $codigo . '
+                    </div>
 
-                    <div style="
-                        color:#687d70;
-                        font-size:13px;
-                    ">
+                    <div style="font-size:13px;color:#68766d;">
                         Vigencia: 10 minutos desde su solicitud
                     </div>
                 </div>
@@ -1051,91 +1173,68 @@ final class recuperacion {
                 este código con nadie.</strong></p>
             ';
 
-            $mail->Subject =
-                'Código de seguridad | SM Corp';
-
             $mail->AltBody =
-                "Tu código de seguridad es: {$codigo}\n\n" .
+                "Tu código de seguridad en {$empresa} es: {$codigo}\n\n" .
                 "Vigencia: 10 minutos desde su solicitud.\n" .
                 "No compartas este código con nadie.\n\n" .
                 "Si no solicitaste el cambio, ignora este mensaje.";
         }
 
-        // PLANTILLA INSTITUCIONAL.
+        // PLANTILLA INSTITUCIONAL
 
         $mail->Body = '
             <!doctype html>
             <html lang="es">
+
             <head>
                 <meta charset="UTF-8">
+                <meta name="viewport"
+                    content="width=device-width, initial-scale=1">
             </head>
 
-            <body style="
-                margin:0;
-                padding:28px 12px;
-                background:#f2f6f3;
-                font-family:Arial,sans-serif;
-                color:#34483c;
-            ">
+            <body style="margin:0;background:#f2f5f3;
+                font-family:Arial,sans-serif;color:#34443b;">
 
-                <table role="presentation"
-                       width="100%"
-                       cellspacing="0"
-                       cellpadding="0">
+                <table role="presentation" width="100%"
+                    cellspacing="0" cellpadding="0">
 
                     <tr>
-                        <td align="center">
+                        <td align="center" style="padding:24px 12px;">
 
-                            <table role="presentation"
-                                   width="100%"
-                                   cellspacing="0"
-                                   cellpadding="0"
-                                   style="
-                                       max-width:570px;
-                                       background:#ffffff;
-                                       border:1px solid #dce6df;
-                                       border-radius:18px;
-                                   ">
+                            <table role="presentation" width="100%"
+                                cellspacing="0" cellpadding="0"
+                                style="max-width:570px;background:#fff;
+                                border:1px solid #dce5df;
+                                border-top:5px solid ' . $color . ';
+                                border-radius:14px;">
 
                                 <tr>
-                                    <td style="
-                                        padding:30px;
-                                        border-bottom:1px solid #e3ebe6;
-                                    ">
+                                    <td align="center" style="padding:30px;
+                                        border-bottom:1px solid #e5ebe7;">
 
-                                        ' . $imagenLogo . '
+                                        ' . $logo . '
 
-                                        <strong style="
-                                            color:#096b49;
-                                            font-size:28px;
-                                        ">
-                                            SM Corp
-                                        </strong>
+                                        <div style="font-size:24px;
+                                            font-weight:bold;">
+                                            ' . $nombre . '
+                                        </div>
 
-                                        <div style="
-                                            color:#687d70;
-                                            font-size:15px;
-                                            margin-top:5px;
-                                        ">
-                                            Corporativo San Martín
+                                        <div style="font-size:13px;
+                                            color:#68766d;margin-top:8px;">
+                                            Seguridad de tu cuenta
                                         </div>
 
                                     </td>
                                 </tr>
 
                                 <tr>
-                                    <td style="
-                                        padding:30px;
-                                        font-size:15px;
-                                        line-height:1.7;
-                                    ">
+                                    <td style="padding:30px;font-size:15px;
+                                        line-height:1.7;">
 
-                                        <h1 style="
-                                            color:#24382c;
-                                            font-size:24px;
-                                            line-height:1.4;
-                                            margin:0 0 20px;
-                                        ">' . $titulo . '</h1>
+                                        <h1 style="font-size:24px;
+                                            margin:0 0 20px;">
+                                            ' . $titulo . '
+                                        </h1>
 
                                         ' . $contenido . '
 
@@ -1143,18 +1242,16 @@ final class recuperacion {
                                 </tr>
 
                                 <tr>
-                                    <td style="
-                                        text-align:center;
-                                        padding:24px;
-                                        border-top:1px solid #e3ebe6;
-                                        color:#728479;
-                                        font-size:12px;
-                                        line-height:1.8;
-                                    ">
-                                        © SM Corp · Corporativo San Martín
-                                        <br>
-                                        Este mensaje se ha generado
+                                    <td align="center" style="padding:22px;
+                                        border-top:1px solid #e5ebe7;
+                                        color:#68766d;font-size:12px;
+                                        line-height:1.8;">
+
+                                        © ' . date('Y') . ' ' . $nombre . '
+                                        <br>Plataforma SM Corp
+                                        <br>Este mensaje se ha generado
                                         automáticamente.
+
                                     </td>
                                 </tr>
 
@@ -1185,7 +1282,8 @@ final class recuperacion {
 
         // COMPOSER COMPARTIDO DE SYSTEM_CSM.
 
-        require_once __DIR__ . '/../../vendor/autoload.php';
+        require_once '/var/www/system_csm/vendor/autoload.php';
+        //require_once __DIR__ . '/../../vendor/autoload.php';
 
         $this->config();
 
@@ -1253,19 +1351,24 @@ final class recuperacion {
                             continue;
                         }
 
-                        // OMITIR CÓDIGOS QUE YA NO SEAN VÁLIDOS.
+                                                // OMITIR ENVÍOS QUE YA NO SEAN VÁLIDOS.
 
-                        if (
-                            $estado === 0 &&
-                            !$this->usuarioVigente($solicitud)
-                        ) {
+                        if (!$this->usuarioVigente(
+                            $solicitud,
+                            false,
+                            $estado === 0
+                        )) {
 
                             csmEjecutar(
                                 "UPDATE csm_password_resets
-                                 SET correo_estado = 1
+                                 SET correo_estado = ?
                                  WHERE id = ?
-                                   AND correo_estado = 0",
-                                [$solicitud['id']]
+                                   AND correo_estado = ?",
+                                [
+                                    $estado === 0 ? 1 : 3,
+                                    $solicitud['id'],
+                                    $estado
+                                ]
                             );
 
                             continue;

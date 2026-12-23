@@ -108,10 +108,15 @@ function validarCredenciales(string $correo, string $clave): array {
         }
 
         //if (password_needs_rehash($almacenada, PASSWORD_DEFAULT)) {
-        if (!$esHash || password_needs_rehash($almacenada, PASSWORD_DEFAULT)) {
+        if (!$esHash || password_needs_rehash(
+            $almacenada,
+            PASSWORD_BCRYPT,
+            ['cost' => 12]
+        )) {
             $almacenada = password_hash(
                 $clave,
-                PASSWORD_DEFAULT
+                PASSWORD_BCRYPT,
+                ['cost' => 12]
             );
 
             csmEjecutar(

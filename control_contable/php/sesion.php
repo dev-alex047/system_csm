@@ -7,7 +7,7 @@ define('CSM_CORP_ID', '1');
 define('CSM_COOKIE_TOKEN', 'tokenColaborador');
 define('CSM_COOKIE_PATH', '/control_contable/php/login.php');
 define('CSM_COOKIE_PATH_LEGACY', '/control_contable/');
-define('CSM_SESIONES_ANTERIORES', true);
+define('CSM_SESIONES_ANTERIORES', false);
 
 // CONEXIÓN Y JWT
 
