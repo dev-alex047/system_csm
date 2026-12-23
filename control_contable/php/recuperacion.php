@@ -472,10 +472,7 @@ final class recuperacion {
             [$correoClave]
         )[0];
 
-        if (
-            (int)$limiteCorreo['cantidad'] >= 3 ||
-            (int)$limiteCorreo['reciente'] === 1
-        ) {
+        if ((int)$limiteCorreo['cantidad'] >= 10 || (int)$limiteCorreo['reciente'] === 1) {
             return false;
         }
 
