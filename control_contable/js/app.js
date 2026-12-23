@@ -5998,9 +5998,54 @@ async function solicitarPdfNota(datos) {
 
     let xhrNativo = null;
 
+    const decodificador = new TextDecoder();
+
+    function obtenerMensaje(cuerpo, mensaje) {
+
+        if (!(cuerpo instanceof ArrayBuffer)) {
+            return mensaje;
+        }
+
+        const inicio = decodificador.decode(
+            cuerpo.slice(0, 64)
+        ).trimStart();
+
+        if (inicio.startsWith("JVBER")) {
+            return "El servidor todavía está devolviendo el PDF en Base64.";
+        }
+
+        if (inicio.startsWith("{")) {
+
+            if (cuerpo.byteLength <= 65536) {
+
+                try {
+
+                    const r = JSON.parse(
+                        decodificador.decode(cuerpo)
+                    );
+
+                    if (r.status !== "ok" && r.answer) {
+                        return r.answer;
+                    }
+
+                } catch (error) {
+                    // CONSERVAR EL MENSAJE ORIGINAL
+                }
+            }
+
+            return "El servidor devolvió JSON en lugar del PDF.";
+        }
+
+        if (inicio.startsWith("<")) {
+            return "El servidor devolvió HTML en lugar del PDF.";
+        }
+
+        return mensaje;
+    }
+
     try {
 
-        const pdf = await new Promise(function(resolve, reject) {
+        const respuesta = await new Promise(function(resolve, reject) {
 
             $.ajax({
                 url: "php/index.php",
@@ -6012,51 +6057,73 @@ async function solicitarPdfNota(datos) {
                     action: "generarPdfNotaVenta"
                 },
                 xhrFields: {
-                    responseType: "blob"
+                    responseType: "arraybuffer"
                 },
                 xhr: function() {
                     xhrNativo = $.ajaxSettings.xhr();
                     return xhrNativo;
                 }
 
-            }).done(resolve).fail(async function(xhr, estado) {
+            }).done(function(cuerpo, estado, xhr) {
 
-                let mensaje = estado === "timeout"
+                resolve({
+                    cuerpo: xhrNativo?.response ?? cuerpo,
+                    tipo: xhr.getResponseHeader("Content-Type"),
+                    copias: xhr.getResponseHeader("X-CSM-Copias-Nota")
+                });
+
+            }).fail(function(xhr, estado) {
+
+                const mensaje = estado === "timeout"
                     ? "El servidor tardó demasiado en generar el documento."
                     : "No fue posible generar el documento.";
 
-                // RECUPERAR LOS ERRORES JSON DEL SERVIDOR
-
-                try {
-
-                    if (xhrNativo?.response instanceof Blob) {
-
-                        const respuesta = JSON.parse(
-                            await xhrNativo.response.text()
-                        );
-
-                        mensaje = respuesta.answer || mensaje;
-                    }
-
-                } catch (error) {
-                    // CONSERVAR EL MENSAJE ORIGINAL
-                }
-
-                reject(new Error(mensaje));
+                reject(new Error(
+                    obtenerMensaje(xhrNativo?.response, mensaje)
+                ));
             });
         });
 
+        const cuerpo = respuesta.cuerpo;
+
+        // VALIDAR LOS BYTES REALES DEL DOCUMENTO
+
         if (
-            !(pdf instanceof Blob) ||
-            pdf.type !== "application/pdf" ||
-            await pdf.slice(0, 5).text() !== "%PDF-"
+            !(cuerpo instanceof ArrayBuffer) ||
+            decodificador.decode(cuerpo.slice(0, 5)) !== "%PDF-"
         ) {
+
+            console.warn("Respuesta PDF inválida:", {
+                tipo: respuesta.tipo,
+                bytes: cuerpo?.byteLength ?? 0
+            });
+
             throw new Error(
-                "El servidor no devolvió un documento PDF válido."
+                obtenerMensaje(
+                    cuerpo,
+                    "El servidor no devolvió un PDF válido."
+                )
             );
         }
 
-        return pdf;
+        // COMPROBAR QUE EL DOCUMENTO ESTÉ COMPLETO
+
+        if (
+            !decodificador.decode(cuerpo.slice(-1024))
+                .trimEnd().endsWith("%%EOF")
+        ) {
+            throw new Error(
+                "El documento PDF se recibió incompleto."
+            );
+        }
+
+        return {
+            blob: new Blob(
+                [cuerpo],
+                {type: "application/pdf"}
+            ),
+            copias: respuesta.copias
+        };
 
     } finally {
 
@@ -6087,6 +6154,8 @@ async function generarPdfNotaVenta(idVenta) {
     let urlPdf = "";
     let cerrado = false;
 
+    const documentos = new Map();
+
     const nombrePdf = ids.length === 1
         ? "nota-" + ids[0] + ".pdf"
         : "notas-de-venta.pdf";
@@ -6104,7 +6173,9 @@ async function generarPdfNotaVenta(idVenta) {
     function cerrarModal() {
 
         cerrado = true;
+
         liberarPdf();
+        documentos.clear();
     }
 
     return Swal.fire({
@@ -6145,15 +6216,15 @@ async function generarPdfNotaVenta(idVenta) {
 
                         </div>
 
-                        <div class="col-md-6">
+                        <div class="col-md-6 d-none"
+                             id="impNotaReintentarBox">
 
-                            <button id="btnActualizarVistaNota"
+                            <button id="btnReintentarNota"
                                     type="button"
-                                    class="btn btn-outline-success w-100"
-                                    disabled>
+                                    class="btn btn-outline-success w-100">
 
-                                <i class="bi bi-eye me-2"></i>
-                                Generar vista previa
+                                <i class="bi bi-arrow-clockwise me-2"></i>
+                                Reintentar
 
                             </button>
 
@@ -6176,8 +6247,7 @@ async function generarPdfNotaVenta(idVenta) {
                      class="small text-secondary text-center py-3"
                      aria-live="polite">
 
-                    Consultando preferencias de impresión...
-
+                    Preparando documento...
                 </div>
 
                 <iframe id="impNotaVista"
@@ -6221,7 +6291,7 @@ async function generarPdfNotaVenta(idVenta) {
         showCloseButton: true,
         allowOutsideClick: false,
 
-        didOpen: async function() {
+                didOpen: function() {
 
             const $modal = $(Swal.getPopup());
 
@@ -6229,7 +6299,9 @@ async function generarPdfNotaVenta(idVenta) {
             const $estado = $modal.find("#impNotaEstado");
             const $vista = $modal.find("#impNotaVista");
 
-            const $generar = $modal.find("#btnActualizarVistaNota");
+            const $reintentar = $modal.find("#btnReintentarNota");
+            const $reintentarBox = $modal.find("#impNotaReintentarBox");
+
             const $imprimir = $modal.find("#btnImprimirNota");
             const $descargar = $modal.find("#btnDescargarNota");
 
@@ -6243,10 +6315,7 @@ async function generarPdfNotaVenta(idVenta) {
                     !preferenciasListas || generando
                 );
 
-                $generar.prop(
-                    "disabled",
-                    !preferenciasListas || generando || !!documento
-                );
+                $reintentar.prop("disabled", generando);
 
                 $imprimir.add($descargar).prop(
                     "disabled",
@@ -6254,9 +6323,32 @@ async function generarPdfNotaVenta(idVenta) {
                 );
             }
 
-            // CAMBIAR COPIAS SIN REALIZAR PETICIONES AL SERVIDOR
+            // MOSTRAR EL PDF GENERADO
 
-            $copias.on("change", function() {
+            function mostrarDocumento(pdf, copias) {
+
+                urlPdf = URL.createObjectURL(pdf);
+
+                documento = pdf;
+
+                $copias.val(copias);
+
+                preferenciasListas = true;
+
+                $vista
+                    .attr("src", urlPdf)
+                    .removeClass("d-none");
+
+                $estado
+                    .removeClass("text-danger")
+                    .text("Documento listo para imprimir.");
+            }
+
+            // GENERAR O REUTILIZAR LA VISTA PREVIA
+
+            async function generarVista(copias = null) {
+
+                if (cerrado || generando) return;
 
                 $vista
                     .attr("src", "about:blank")
@@ -6264,54 +6356,66 @@ async function generarPdfNotaVenta(idVenta) {
 
                 liberarPdf();
 
-                $estado
-                    .removeClass("text-danger")
-                    .text("Confirma la cantidad de copias para generar la nota.");
+                $reintentarBox.addClass("d-none");
 
-                actualizarControles();
-            });
+                // REUTILIZAR EL DOCUMENTO SI YA EXISTE
 
-            // GENERAR EL PDF ÚNICAMENTE BAJO CONFIRMACIÓN
+                if (copias !== null && documentos.has(copias)) {
 
-            $generar.on("click", async function() {
+                    mostrarDocumento(
+                        documentos.get(copias),
+                        copias
+                    );
 
-                if (
-                    cerrado ||
-                    generando ||
-                    documento ||
-                    !preferenciasListas
-                ) return;
+                    actualizarControles();
+
+                    return;
+                }
 
                 generando = true;
 
                 actualizarControles();
 
                 $estado.removeClass("text-danger").html(
-                    '<span class="spinner-border spinner-border-sm text-success me-2"></span>' +
+                    '<span class="spinner-border spinner-border-sm text-success me-2" aria-hidden="true"></span>' +
                     'Preparando documento...'
                 );
 
                 try {
 
-                    const pdf = await solicitarPdfNota({
+                    const datos = {
                         id: ids[0],
                         ids: JSON.stringify(ids),
-                        previsualizar_venta: "1",
-                        copias_nota: $copias.val()
-                    });
+                        previsualizar_venta: "1"
+                    };
+
+                    // UTILIZAR LAS PREFERENCIAS DE LA EMPRESA
+                    // SI TODAVÍA NO SE HA ELEGIDO OTRA CANTIDAD
+
+                    if (copias !== null) {
+                        datos.copias_nota = copias;
+                    }
+
+                    const respuesta = await solicitarPdfNota(datos);
 
                     if (cerrado) return;
 
-                    documento = pdf;
+                    const cantidad = String(respuesta.copias ?? "");
 
-                    urlPdf = URL.createObjectURL(documento);
+                    if (
+                        !["1", "2"].includes(cantidad) ||
+                        (copias !== null && cantidad !== copias)
+                    ) {
+                        throw new Error(
+                            "No se pudo validar la cantidad de copias del documento."
+                        );
+                    }
 
-                    $vista
-                        .attr("src", urlPdf)
-                        .removeClass("d-none");
+                    documentos.set(cantidad, respuesta.blob);
 
-                    $estado.text(
-                        "Documento listo para imprimir."
+                    mostrarDocumento(
+                        respuesta.blob,
+                        cantidad
                     );
 
                 } catch (error) {
@@ -6322,6 +6426,8 @@ async function generarPdfNotaVenta(idVenta) {
                         .addClass("text-danger")
                         .text(error.message);
 
+                    $reintentarBox.removeClass("d-none");
+
                 } finally {
 
                     generando = false;
@@ -6330,9 +6436,25 @@ async function generarPdfNotaVenta(idVenta) {
                         actualizarControles();
                     }
                 }
+            }
+
+            // ACTUALIZAR AL CAMBIAR LA CANTIDAD DE COPIAS
+
+            $copias.on("change", function() {
+
+                generarVista(this.value);
             });
 
-            // DESCARGAR EL DOCUMENTO YA GENERADO
+            // REINTENTAR ÚNICAMENTE EN CASO DE ERROR
+
+            $reintentar.on("click", function() {
+
+                generarVista(
+                    preferenciasListas ? $copias.val() : null
+                );
+            });
+
+            // DESCARGAR EL DOCUMENTO GENERADO
 
             $descargar.on("click", function() {
 
@@ -6355,7 +6477,7 @@ async function generarPdfNotaVenta(idVenta) {
                 }, 60000);
             });
 
-            // ABRIR EL MISMO DOCUMENTO PARA IMPRIMIR
+            // ABRIR EL DOCUMENTO PARA IMPRIMIR
 
             $imprimir.on("click", function() {
 
@@ -6379,64 +6501,18 @@ async function generarPdfNotaVenta(idVenta) {
                 pestana.opener = null;
                 pestana.location.replace(urlImpresion);
 
+                $estado
+                    .removeClass("text-danger")
+                    .text("Documento listo para imprimir.");
+
                 setTimeout(function() {
                     URL.revokeObjectURL(urlImpresion);
                 }, 600000);
             });
 
-            // CONSULTAR LAS PREFERENCIAS PREDETERMINADAS
+            // GENERAR AUTOMÁTICAMENTE AL ABRIR LA VENTANA
 
-            try {
-
-                const r = await $.ajax({
-                    url: "php/index.php",
-                    type: "POST",
-                    dataType: "json",
-                    timeout: 15000,
-                    data: {
-                        action: "generarPdfNotaVenta",
-                        solo_configuracion: "1"
-                    }
-                });
-
-                if (cerrado) return;
-
-                const copias = String(r?.results?.copias_nota);
-
-                if (
-                    r?.status !== "ok" ||
-                    !["1", "2"].includes(copias)
-                ) {
-                    throw new Error(
-                        r?.answer ||
-                        "No se encontró la configuración de impresión."
-                    );
-                }
-
-                $copias.val(copias);
-
-                preferenciasListas = true;
-
-                $estado.text(
-                    "Confirma la cantidad de copias para generar la nota."
-                );
-
-            } catch (error) {
-
-                if (cerrado) return;
-
-                $estado.addClass("text-danger").text(
-                    error.responseJSON?.answer ||
-                    error.message ||
-                    "No se pudieron consultar las preferencias."
-                );
-
-            } finally {
-
-                if (!cerrado) {
-                    actualizarControles();
-                }
-            }
+            generarVista();
         },
 
         willClose: cerrarModal,

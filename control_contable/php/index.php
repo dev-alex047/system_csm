@@ -1,4 +1,12 @@
 <?php
+$nivelSalidaNota = ob_get_level();
+
+if (
+    is_string($_POST["action"] ?? null) &&
+    trim($_POST["action"]) === "generarPdfNotaVenta"
+) {
+    ob_start();
+}
 date_default_timezone_set('America/Mexico_City');
 
 define("DEBUG_NOTA_PDF", false);
@@ -161,7 +169,7 @@ switch ($action) {
 
     case "generarPdfNotaVenta":
 
-        // LIBERAR LA SESIÓN DESPUÉS DE VALIDAR EL ACCESO
+        // LIBERAR EL BLOQUEO DE SESIÓN
 
         if (session_status() === PHP_SESSION_ACTIVE) {
             session_write_close();
@@ -173,17 +181,57 @@ switch ($action) {
 
         $response = $consultas->generarPdfNotaVenta($idVenta, $_POST);
 
-        // ENTREGAR DIRECTAMENTE EL ARCHIVO PDF
+        // EVITAR SALIDAS ADICIONALES EN EL DOCUMENTO
+
+        if (ob_get_level() > $nivelSalidaNota) {
+
+            $salida = ob_get_clean();
+
+            if ($salida !== false && $salida !== "") {
+                error_log(
+                    "Nota de venta: salida adicional de " .
+                    strlen($salida) . " bytes."
+                );
+            }
+        }
+
+        // ENTREGAR EL PDF BINARIO
 
         if (
             ($response["status"] ?? "") === "ok" &&
             isset($response["results"]["pdf"])
         ) {
-            header("Content-Type: application/pdf");
+
+            $archivo = $response["results"]["pdf"];
+
+            if (
+                !is_string($archivo) ||
+                !str_starts_with($archivo, "%PDF-")
+            ) {
+
+                error_log("Nota de venta: contenido PDF inválido.");
+
+                $response = [
+                    "status" => "error",
+                    "answer" => "PHP no generó un PDF binario válido.",
+                    "code" => 500
+                ];
+
+                break;
+            }
+
+            http_response_code(200);
+
+            header("Content-Type: application/pdf", true);
 
             header(
                 'Content-Disposition: inline; filename="' .
                 $response["results"]["nombre"] . '"'
+            );
+
+            header(
+                "X-CSM-Copias-Nota: " .
+                (int)$response["results"]["copias"]
             );
 
             header(
@@ -194,7 +242,7 @@ switch ($action) {
                 )
             );
 
-            echo $response["results"]["pdf"];
+            echo $archivo;
 
             exit;
         }
