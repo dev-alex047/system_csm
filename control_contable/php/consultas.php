@@ -4464,7 +4464,7 @@ if (($opciones["solo_configuracion"] ?? "") === "1") {
             $venta = [
                 "id" => 0,
                 "note_folio" => "EJEMPLO",
-                "qr_url" => self::URL_CONSULTA_QR . "#demo=1",
+                "qr_url" => self::URL_CONSULTA_QR . "?demo=1",
                 "client_name" => "Cliente de ejemplo",
                 "client_address" => "Recoger en patio",
                 "client_phone" => "",
@@ -23867,9 +23867,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             );
         }
 
-        return self::URL_CONSULTA_QR
-            . '#v='
-            . rawurlencode($token);
+        return self::URL_CONSULTA_QR . '?v=' . rawurlencode($token);
     }
 }
 ?>

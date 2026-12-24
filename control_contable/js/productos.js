@@ -1392,7 +1392,7 @@ function abrirPanelProducto(producto, vista = "ficha") {
                         .val(datos.qr_url);
 
                     const mensaje =
-                        "Hola, te comparto este producto de Corporativo San Martín:\n\n" +
+                        "Hola, te comparto este producto:\n\n" +
                         datos.name + "\n" +
                         datos.qr_url;
 
