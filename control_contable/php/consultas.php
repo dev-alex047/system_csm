@@ -20167,7 +20167,7 @@ $presentaciones = array_values(array_filter(
                                 // CONSTRUIR ENLACE DE CONSULTA
 
                 $url = self::URL_CONSULTA_QR
-                    . '?p='
+                    . '?item='
                     . rawurlencode($token);
 
                 // PREPARAR INFORMACIÓN DEL PRODUCTO
@@ -23867,7 +23867,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             );
         }
 
-        return self::URL_CONSULTA_QR . '?v=' . rawurlencode($token);
+        return self::URL_CONSULTA_QR . '?ticket=' . rawurlencode($token);
     }
 }
 ?>
