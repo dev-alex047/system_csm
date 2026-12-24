@@ -23684,10 +23684,542 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             requiereAdmin: false, modulo: "Cotizaciones"
         );
     }
+
+        // CONSULTAR VENTA PÚBLICA MEDIANTE CÓDIGO QR
+
+    public function consultarVentaQR(array $data = []): array {
+
+        $json = [];
+
+        $transaccion = false;
+        $etapa = "validar_token";
+
+        $token = is_string($data["token"] ?? null)
+            ? $data["token"]
+            : "";
+
+        try {
+
+            // VALIDAR TOKEN DE CONSULTA
+
+            if (!preg_match('/\A[A-Za-z0-9_-]{22}\z/', $token)) {
+
+                throw new InvalidArgumentException(
+                    "El código de consulta no es válido."
+                );
+            }
+
+            if (!$this->conn) {
+
+                throw new RuntimeException(
+                    "No existe conexión con MySQL."
+                );
+            }
+
+            // INICIAR LECTURA CONSISTENTE
+
+            $etapa = "iniciar_consulta";
+
+            if (!$this->conn->query(
+                "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"
+            )) {
+
+                throw new RuntimeException(
+                    "No fue posible configurar la consulta."
+                );
+            }
+
+            if (!$this->conn->begin_transaction(
+                MYSQLI_TRANS_START_READ_ONLY |
+                MYSQLI_TRANS_START_WITH_CONSISTENT_SNAPSHOT
+            )) {
+
+                throw new RuntimeException(
+                    "No fue posible iniciar la consulta."
+                );
+            }
+
+            $transaccion = true;
+
+            // LOCALIZAR VENTA MEDIANTE TOKEN QR
+
+            $etapa = "consultar_venta";
+
+            $ventas = $this->filasCosteo(
+                "SELECT
+                    s.id,
+                    s.corp_id,
+                    s.sale_kind,
+                    s.note_folio,
+                    s.ticket_barcode,
+                    s.created_at,
+                    s.payment_method,
+                    s.cash_register_id,
+                    s.total_amount,
+                    s.initial_paid,
+                    s.pending_amount,
+                    s.cancelado,
+                    c.moneda_principal
+
+                 FROM sales s
+
+                 INNER JOIN corporativos c
+                    ON c.corp_id = s.corp_id
+                   AND c.id = 1
+                   AND c.activo = 1
+                   AND c.eliminado = 0
+
+                 WHERE s.qr_token = ?
+                   AND BINARY s.qr_token = BINARY ?
+                   AND s.eliminado = 0
+                   AND s.sale_kind IN ('NOTA', 'RAPIDA')
+
+                 LIMIT 2",
+                [
+                    $token,
+                    $token
+                ]
+            );
+
+            if (count($ventas) !== 1) {
+
+                throw new DomainException(
+                    "No encontramos una venta disponible para este código QR."
+                );
+            }
+
+            $venta = $ventas[0];
+
+            $corp = (string)$venta["corp_id"];
+            $idVenta = (int)$venta["id"];
+
+            $moneda = strtoupper(
+                trim((string)$venta["moneda_principal"])
+            );
+
+            if (!preg_match('/\A[A-Z]{3}\z/', $moneda)) {
+
+                throw new UnexpectedValueException(
+                    "Moneda de venta no válida."
+                );
+            }
+
+            // PREPARAR INFORMACIÓN GENERAL
+
+            $datos = [
+
+                "tipo" => $venta["sale_kind"] === "NOTA"
+                    ? "Nota de venta"
+                    : "Ticket de venta",
+
+                "folio" => trim((string)$venta["note_folio"])
+                    ?: (string)$venta["ticket_barcode"],
+
+                "fecha" => $venta["created_at"],
+
+                "moneda" => $moneda
+            ];
+
+            // VALIDAR ESTADO DE CANCELACIÓN
+
+            if ((int)$venta["cancelado"] === 1) {
+
+                $datos["estado"] = "CANCELADA";
+
+            } else {
+
+                // VALIDAR IMPORTES DE LA VENTA
+
+                $etapa = "validar_importes";
+
+                $total = $this->centavosVenta(
+                    $venta["total_amount"]
+                );
+
+                $inicial = $this->centavosVenta(
+                    $venta["initial_paid"]
+                );
+
+                $saldo = $this->centavosVenta(
+                    $venta["pending_amount"]
+                );
+
+                if (
+                    $total === null ||
+                    $inicial === null ||
+                    $saldo === null ||
+                    $total <= 0 ||
+                    $saldo > $total ||
+                    $inicial > ($total - $saldo)
+                ) {
+
+                    throw new UnexpectedValueException(
+                        "Los importes de la venta son inconsistentes."
+                    );
+                }
+
+                $pagado = $total - $saldo;
+
+                $forma = strtoupper(
+                    trim((string)$venta["payment_method"])
+                );
+
+                $credito = in_array(
+                    $forma,
+                    ["CREDITO", "PARCIALIDADES"],
+                    true
+                );
+
+                // CONSULTAR CUENTA POR COBRAR
+
+                $etapa = "consultar_cuenta";
+
+                $cuentas = $this->filasCosteo(
+                    "SELECT
+                        id,
+                        total_amount,
+                        paid_amount,
+                        pending_amount,
+                        status
+
+                     FROM receivables
+
+                     WHERE corp_id = ?
+                       AND sale_id = ?
+
+                     LIMIT 2",
+                    [
+                        $corp,
+                        $idVenta
+                    ]
+                );
+
+                $pagos = [];
+                $sumaAbonos = 0;
+
+                if ($credito) {
+
+                    if (count($cuentas) !== 1) {
+
+                        throw new UnexpectedValueException(
+                            "No existe una cuenta por cobrar válida."
+                        );
+                    }
+
+                    $cuenta = $cuentas[0];
+
+                    if (
+                        $this->centavosVenta(
+                            $cuenta["total_amount"]
+                        ) !== $total ||
+
+                        $this->centavosVenta(
+                            $cuenta["paid_amount"]
+                        ) !== $pagado ||
+
+                        $this->centavosVenta(
+                            $cuenta["pending_amount"]
+                        ) !== $saldo ||
+
+                        $cuenta["status"] !== (
+                            $saldo === 0 ? "PAGADO" : "PENDIENTE"
+                        )
+                    ) {
+
+                        throw new UnexpectedValueException(
+                            "Los saldos de la cuenta no coinciden."
+                        );
+                    }
+
+                    // CONSULTAR ABONOS REGISTRADOS
+
+                    $etapa = "consultar_abonos";
+
+                    $abonos = $this->filasCosteo(
+                        "SELECT
+                            amount AS importe,
+                            method AS metodo,
+                            created_at AS fecha
+
+                         FROM account_settlements
+
+                         WHERE corp_id = ?
+                           AND account_type = 'COBRAR'
+                           AND account_id = ?
+
+                         ORDER BY created_at DESC, id DESC",
+                        [
+                            $corp,
+                            $cuenta["id"]
+                        ]
+                    );
+
+                    foreach ($abonos as $abono) {
+
+                        $importe = $this->centavosVenta(
+                            $abono["importe"]
+                        );
+
+                        if (
+                            $importe === null ||
+                            $importe <= 0
+                        ) {
+
+                            throw new UnexpectedValueException(
+                                "Existe un abono no válido."
+                            );
+                        }
+
+                        $sumaAbonos += $importe;
+
+                        $pagos[] = [
+
+                            "tipo" => "ABONO",
+                            "importe" => $abono["importe"],
+                            "metodo" => $abono["metodo"],
+                            "fecha" => $abono["fecha"]
+                        ];
+                    }
+
+                } elseif (
+                    $cuentas ||
+                    $saldo !== 0 ||
+                    $inicial !== $total ||
+                    !in_array(
+                        $forma,
+                        ["EFECTIVO", "TRANSFERENCIA"],
+                        true
+                    )
+                ) {
+
+                    throw new UnexpectedValueException(
+                        "La información del cobro no coincide."
+                    );
+                }
+
+                // VALIDAR HISTORIAL DE PAGOS
+
+                $etapa = "validar_pagos";
+
+                if ($inicial + $sumaAbonos !== $pagado) {
+
+                    throw new UnexpectedValueException(
+                        "El historial de pagos no coincide."
+                    );
+                }
+
+                // INCORPORAR PAGO INICIAL
+
+                if ($inicial > 0) {
+
+                    $pagos[] = [
+
+                        "tipo" => $credito
+                            ? "INICIAL"
+                            : "PAGO",
+
+                        "importe" => $venta["initial_paid"],
+
+                        "metodo" => (int)$venta["cash_register_id"] > 0
+                            ? "EFECTIVO"
+                            : "TRANSFERENCIA",
+
+                        "fecha" => $venta["created_at"]
+                    ];
+                }
+
+                // CONSULTAR PRODUCTOS Y SERVICIOS
+
+                $etapa = "consultar_articulos";
+
+                $articulos = $this->filasCosteo(
+                    "SELECT
+
+                        COALESCE(
+                            NULLIF(TRIM(si.manual_name), ''),
+                            NULLIF(TRIM(p.name), ''),
+                            'Artículo'
+                        ) AS nombre,
+
+                        si.quantity AS cantidad,
+                        si.price AS precio,
+                        si.total AS importe,
+
+                        COALESCE(
+                            NULLIF(TRIM(si.unit_code), ''),
+                            NULLIF(TRIM(p.unit), ''),
+                            ''
+                        ) AS unidad
+
+                     FROM sale_items si
+
+                     LEFT JOIN products p
+                        ON p.id = si.product_id
+                       AND p.corp_id = si.corp_id
+
+                     WHERE si.corp_id = ?
+                       AND si.sale_id = ?
+
+                     ORDER BY si.id ASC",
+                    [
+                        $corp,
+                        $idVenta
+                    ]
+                );
+
+                if (!$articulos) {
+
+                    throw new UnexpectedValueException(
+                        "La venta no contiene artículos."
+                    );
+                }
+
+                // DETERMINAR ESTADO ACTUAL
+
+                $estado = "PENDIENTE";
+
+                if ($saldo === 0) {
+
+                    $estado = "PAGADA";
+
+                } elseif ($pagado > 0) {
+
+                    $estado = "PARCIAL";
+                }
+
+                // PREPARAR RESULTADOS
+
+                $datos["estado"] = $estado;
+                $datos["modalidad"] = $forma;
+
+                $datos["total"] = number_format(
+                    $total / 100,
+                    2,
+                    ".",
+                    ""
+                );
+
+                $datos["pagado"] = number_format(
+                    $pagado / 100,
+                    2,
+                    ".",
+                    ""
+                );
+
+                $datos["saldo"] = number_format(
+                    $saldo / 100,
+                    2,
+                    ".",
+                    ""
+                );
+
+                $datos["articulos"] = $articulos;
+                $datos["pagos"] = $pagos;
+            }
+
+            // FINALIZAR CONSULTA
+
+            $etapa = "finalizar_consulta";
+
+            if (!$this->conn->commit()) {
+
+                throw new RuntimeException(
+                    "No fue posible finalizar la consulta."
+                );
+            }
+
+            $transaccion = false;
+
+            $json = [
+
+                "status" => "ok",
+                "answer" => "Venta consultada correctamente.",
+                "results" => $datos,
+                "code" => 200
+            ];
+
+        } catch (InvalidArgumentException $e) {
+
+            $json = [
+
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 400
+            ];
+
+        } catch (DomainException $e) {
+
+            $json = [
+
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 404
+            ];
+
+        } catch (UnexpectedValueException $e) {
+
+            error_log(
+                "[SM CORP QR] " .
+                "Etapa: " . $etapa .
+                " | Error: " . $e->getMessage()
+            );
+
+            $json = [
+
+                "status" => "warning",
+                "answer" => "No fue posible verificar la información de esta venta.",
+                "code" => 409
+            ];
+
+        } catch (Throwable $e) {
+
+            $mensaje = str_replace(
+                $token,
+                "[TOKEN]",
+                $e->getMessage()
+            );
+
+            $mensaje = str_replace(
+                ["\r", "\n"],
+                " ",
+                $mensaje
+            );
+
+            error_log(
+                "[SM CORP QR] " .
+                "Etapa: " . $etapa .
+                " | Error: " . $mensaje .
+                " | Línea: " . $e->getLine()
+            );
+
+            $json = [
+
+                "status" => "error",
+                "answer" => "No fue posible consultar la venta.",
+                "code" => 500
+            ];
+
+        } finally {
+
+            if ($transaccion && $this->conn) {
+
+                try {
+
+                    $this->conn->rollback();
+
+                } catch (Throwable $e) {
+
+                    error_log(
+                        "[SM CORP QR] No fue posible finalizar la lectura."
+                    );
+                }
+            }
+        }
+
+        return $json;
+    }
     
     // GENERAR TOKEN QR DE LA VENTA
-
-    // GENERAR TOKEN QR
 
     private function generarTokenQR(
         string $tipo,
