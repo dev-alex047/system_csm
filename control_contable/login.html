@@ -52,6 +52,12 @@
                                 </svg>
                             </button>
                         </div>
+                                                <p class="recuperacion">
+                            <button type="button" id="btnAbrirRegistro"
+                                    class="rec-enlace">
+                                ¿No tienes cuenta? Registra tu empresa
+                            </button>
+                        </p>
                     </div>
 
                     <div id="vistaClave" hidden>
@@ -246,6 +252,223 @@
                         <p>Ya puedes acceder a SM Corp con tu nueva contraseña.</p>
                         <button type="button" id="btnVolverAlLogin" class="boton-primario">
                             Iniciar sesión <span aria-hidden="true">→</span>
+                        </button>
+                    </div>
+
+                                        <!-- REGISTRO: DATOS DE LA EMPRESA -->
+                    <div id="vistaRegistro" hidden>
+                        <button type="button" class="volver js-reg-volver">
+                            <span aria-hidden="true">←</span> Volver al acceso
+                        </button>
+
+                        <label for="regPais">País de operación</label>
+                        <div class="campo">
+                            <select id="regPais" class="reg-select">
+                                <option value="MX">México</option>
+                            </select>
+                        </div>
+
+                        <label for="regEmpresa">Nombre comercial</label>
+                        <div class="campo">
+                            <input id="regEmpresa" type="text"
+                                   autocomplete="organization"
+                                   maxlength="120"
+                                   placeholder="Nombre de tu empresa">
+                        </div>
+
+                        <label for="regNombre">Nombre</label>
+                        <div class="campo">
+                            <input id="regNombre" type="text"
+                                   autocomplete="given-name"
+                                   maxlength="100"
+                                   placeholder="Tu nombre">
+                        </div>
+
+                        <label for="regApellidos">Apellidos</label>
+                        <div class="campo">
+                            <input id="regApellidos" type="text"
+                                   autocomplete="family-name"
+                                   maxlength="150"
+                                   placeholder="Tus apellidos">
+                        </div>
+
+                        <label for="regCorreo">Correo del administrador</label>
+                        <div class="campo">
+                            <input id="regCorreo" type="email"
+                                   autocomplete="email"
+                                   inputmode="email"
+                                   maxlength="150"
+                                   placeholder="nombre@empresa.com">
+                        </div>
+
+                        <div class="reg-telefono">
+                            <div>
+                                <label for="regLada">Lada</label>
+                                <div class="campo">
+                                    <select id="regLada" class="reg-select">
+                                        <optgroup label="Norteamérica">
+                                            <option value="+52">México (+52)</option>
+                                            <option value="+1">EE. UU. y Canadá (+1)</option>
+                                        </optgroup>
+                                        <optgroup label="Latinoamérica">
+                                            <option value="+54">Argentina (+54)</option>
+                                            <option value="+591">Bolivia (+591)</option>
+                                            <option value="+55">Brasil (+55)</option>
+                                            <option value="+56">Chile (+56)</option>
+                                            <option value="+57">Colombia (+57)</option>
+                                            <option value="+506">Costa Rica (+506)</option>
+                                            <option value="+51">Perú (+51)</option>
+                                            <option value="+593">Ecuador (+593)</option>
+                                        </optgroup>
+                                        <optgroup label="Europa">
+                                            <option value="+34">España (+34)</option>
+                                        </optgroup>
+                                    </select>
+                                </div>
+                            </div>
+                            <div>
+                                <label for="regWhatsApp">Número de WhatsApp</label>
+                                <div class="campo">
+                                    <input id="regWhatsApp" type="tel"
+                                           autocomplete="tel-national"
+                                           inputmode="tel"
+                                           maxlength="20"
+                                           placeholder="Número de teléfono">
+                                </div>
+                            </div>
+                        </div>
+
+                        <fieldset id="regModelos" class="reg-modelos">
+                            <legend>¿Qué actividades realiza tu empresa?</legend>
+                            <p>Selecciona uno o más modelos de negocio.</p>
+
+                            <label>
+                                <input type="checkbox" value="MOSTRADOR">
+                                Venta en mostrador
+                            </label>
+                            <label>
+                                <input type="checkbox" value="SERVICIOS">
+                                Servicios profesionales
+                            </label>
+                            <label>
+                                <input type="checkbox" value="DISTRIBUCION">
+                                Distribución y comercialización
+                            </label>
+                            <label>
+                                <input type="checkbox" value="PRODUCCION">
+                                Producción de bienes
+                            </label>
+                            <label>
+                                <input type="checkbox" value="ECOMMERCE">
+                                Comercio electrónico
+                            </label>
+                            <label>
+                                <input type="checkbox" value="ARRENDAMIENTO">
+                                Arrendamiento
+                            </label>
+                            <label>
+                                <input type="checkbox" value="SUSCRIPCION">
+                                Suscripciones
+                            </label>
+                            <label>
+                                <input type="checkbox" value="AGENCIA">
+                                Agencia
+                            </label>
+                            <label>
+                                <input type="checkbox" value="PRESTAMOS">
+                                Préstamos
+                            </label>
+                            <label>
+                                <input type="checkbox" value="EXTRACCION">
+                                Extracción de materias primas
+                            </label>
+                            <label>
+                                <input type="checkbox" value="OTRO">
+                                Otro modelo de negocio
+                            </label>
+                        </fieldset>
+
+                        <label class="reg-autorizacion">
+                            <input id="regAutorizacion" type="checkbox">
+                            <span>
+                                Confirmo que tengo autorización para crear
+                                y administrar esta cuenta empresarial.
+                            </span>
+                        </label>
+
+                        <button type="submit" id="btnSolicitarRegistro"
+                                class="boton-primario">
+                            Continuar con el registro <span aria-hidden="true">→</span>
+                        </button>
+                    </div>
+
+                    <!-- REGISTRO: VERIFICACIÓN -->
+                    <div id="vistaRegistroCodigo" hidden>
+                        <button type="button" class="volver js-reg-volver">
+                            <span aria-hidden="true">←</span> Volver al acceso
+                        </button>
+
+                        <div class="correo-seleccionado">
+                            <span class="correo-icono">@</span>
+                            <strong id="regCorreoDestino"></strong>
+                        </div>
+
+                        <label for="regCodigo">Código de seguridad</label>
+                        <div class="campo">
+                            <input id="regCodigo" type="text"
+                                   inputmode="numeric"
+                                   autocomplete="one-time-code"
+                                   maxlength="6" placeholder="000000">
+                        </div>
+
+                        <button type="submit" id="btnVerificarRegistro"
+                                class="boton-primario">
+                            Verificar correo
+                            <span aria-hidden="true">→</span>
+                        </button>
+
+                        <button type="button" class="volver"
+                                id="btnRegistroOtroCodigo">
+                            Corregir datos o solicitar otro código
+                        </button>
+                    </div>
+
+                    <!-- REGISTRO: CONTRASEÑA -->
+                    <div id="vistaRegistroClave" hidden>
+
+                        <button type="button" class="volver js-reg-volver">
+                            <span aria-hidden="true">←</span> Volver al acceso
+                        </button>
+
+                        <label for="regClave">Nueva contraseña</label>
+                        <div class="campo">
+                            <input id="regClave" type="password"
+                                   autocomplete="new-password"
+                                   maxlength="72"
+                                   placeholder="Escribe tu contraseña">
+                        </div>
+
+                        <label for="regConfirmacion">Confirmar contraseña</label>
+                        <div class="campo">
+                            <input id="regConfirmacion" type="password"
+                                   autocomplete="new-password"
+                                   maxlength="72"
+                                   placeholder="Repite tu contraseña">
+                        </div>
+
+                        <label class="reg-autorizacion">
+                            <input type="checkbox" id="regVerClave">
+                            <span>Mostrar contraseña</span>
+                        </label>
+
+                        <button type="submit" id="btnConfirmarRegistro"
+                                class="boton-primario">
+                            Crear mi empresa <span aria-hidden="true">→</span>
+                        </button>
+
+                        <button type="button" class="volver"
+                                id="btnRegistroOtroCodigo">
+                            Corregir datos o solicitar otro código
                         </button>
                     </div>
 

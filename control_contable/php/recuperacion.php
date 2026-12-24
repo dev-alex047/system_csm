@@ -849,12 +849,7 @@ final class recuperacion {
 
         // VALIDAR NUEVA CONTRASEÑA.
 
-        if (
-            $clave === '' ||
-            strlen($clave) > 72 ||
-            str_contains($clave, "\0") ||
-            !preg_match('//u', $clave)
-        ) {
+        if ($clave === '' || strlen($clave) > 72 || str_contains($clave, "\0") || !preg_match('//u', $clave)) {
             csmResponder(
                 422,
                 'Introduce una contraseña válida de máximo 72 bytes.'
@@ -870,12 +865,7 @@ final class recuperacion {
         }
 
         $actualizada = $this->transaccion(
-            function() use (
-                $id,
-                $ticket,
-                $clave,
-                $csrf
-            ) {
+            function() use ($id, $ticket, $clave, $csrf) {
 
                 $solicitud = $this->solicitud(
                     $id,
@@ -1068,9 +1058,7 @@ final class recuperacion {
 
     // ENVIAR CORREOS CON PHPMAILER
 
-    private function enviarCorreoRecuperacion(
-        array $solicitud
-    ): void {
+    private function enviarCorreoRecuperacion(array $solicitud): void {
 
         $smtp = $this->config()['smtp'];
         $marca = $this->obtenerMarcaRecuperacion($solicitud);

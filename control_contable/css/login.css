@@ -464,3 +464,94 @@ label{display:block;font-size:12px;font-weight:750;margin-bottom:9px;color:#3d51
 #recAyudaClave[hidden] {
     display: none;
 }
+
+/* SEPARACIÓN ENTRE CONTRASEÑAS */
+
+#vistaNuevaClave label[for="recConfirmacion"] {
+    display: block;
+    margin-top: 20px;
+}
+
+.reg-telefono {
+    display: grid;
+    grid-template-columns: minmax(0, 140px) minmax(0, 1fr);
+    gap: 12px;
+}
+
+.reg-select {
+    width: 100%;
+    min-width: 0;
+    padding: 12px;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+}
+
+.reg-modelos {
+    margin: 20px 0;
+    padding: 0;
+    border: 0;
+    min-width: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.reg-modelos legend {
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.reg-modelos p {
+    grid-column: 1 / -1;
+    font-size: 13px;
+    margin: 0 0 4px;
+    opacity: .75;
+}
+
+.reg-modelos label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    margin: 0;
+    border: 1px solid #929a9638;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+}
+
+.reg-modelos label:has(input:checked) {
+    border-color: #086B47;
+    background: #086b470d;
+}
+
+.reg-modelos input,
+.reg-autorizacion input {
+    flex-shrink: 0;
+    width: 17px;
+    height: 17px;
+    accent-color: #086B47;
+}
+
+.reg-autorizacion {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 18px 0;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+@media (max-width: 420px) {
+    .reg-modelos {
+        grid-template-columns: 1fr;
+    }
+
+    .reg-telefono {
+        grid-template-columns: minmax(0, 115px) minmax(0, 1fr);
+    }
+}

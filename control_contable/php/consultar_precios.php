@@ -93,10 +93,7 @@ http_response_code((int)($response["code"] ?? 500));
 
 // DESCARGAR COTIZACIÓN PDF
 
-if (
-    $action === "generarPdfCotizacionPublica" &&
-    ($response["status"] ?? "") === "ok"
-) {
+if ($action === "generarPdfCotizacionPublica" && ($response["status"] ?? "") === "ok" ) {
     $archivo = $response["results"];
 
     header("Content-Type: application/pdf");

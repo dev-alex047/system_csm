@@ -11,6 +11,14 @@ const recuperacionLogin = {
     reloj: null
 };
 
+let csrfRegistro = "";
+
+const registroLogin = {
+    correo: "",
+    solicitud: "",
+    ticket: ""
+};
+
 // INICIALIZACIÓN
 
 $(document).ready(function() {
@@ -49,6 +57,36 @@ $(document).ready(function() {
         mostrarErrorLogin("");
     });
 
+    $("#btnAbrirRegistro").on("click", function() {
+        if (enviandoLogin) return;
+
+        $("#regCorreo").val($("#correo").val());
+        cambiarPasoLogin(8);
+    });
+
+    $("#regVerClave").on("change", function() {
+        $("#regClave, #regConfirmacion").attr(
+            "type",
+            this.checked ? "text" : "password"
+        );
+    });
+
+    $(".js-reg-volver").on("click", function() {
+        if (enviandoLogin) return;
+
+        registroLogin.correo = "";
+        registroLogin.solicitud = "";
+        registroLogin.ticket = "";
+
+        $("#regCodigo, #regClave, #regConfirmacion").val("");
+
+        cambiarPasoLogin(1);
+    });
+
+    $("#regCodigo").on("input", function() {
+        this.value = this.value.replace(/\D/g, "").slice(0, 6);
+    });
+
     $("#formAcceso").on("submit", async function(e) {
         e.preventDefault();
 
@@ -62,6 +100,9 @@ $(document).ready(function() {
         if (pasoLogin === 4) return solicitarCodigoLogin();
         if (pasoLogin === 5) return verificarCodigoLogin();
         if (pasoLogin === 6) return restablecerClaveLogin();
+        if ([8, 9, 10].includes(pasoLogin)) {
+            return ejecutarRegistroLogin();
+        }
 
         if (pasoLogin !== 2) return;
 
@@ -91,6 +132,17 @@ $(document).ready(function() {
             $("#correo").val("");
             cambiarPasoLogin(1);
         }
+    });
+
+    $("#btnRegistroOtroCodigo").on("click", function() {
+        if (enviandoLogin) return;
+
+        registroLogin.solicitud = "";
+        registroLogin.ticket = "";
+
+        $("#regCodigo, #regClave, #regConfirmacion").val("");
+
+        cambiarPasoLogin(8);
     });
 
     iniciarEventosRecuperacionLogin();
@@ -123,6 +175,28 @@ function solicitarLogin(datos) {
 ].includes(datos.action) ? 45000 : 20000,
         headers: {
             "X-CSRF-Token": csrfLogin
+        }
+    });
+}
+
+function solicitarRegistro(datos) {
+    const formData = new FormData();
+
+    Object.entries(datos).forEach(function([campo, valor]) {
+        formData.append(campo, valor);
+    });
+
+    return $.ajax({
+        type: "POST",
+        url: "php/register.php",
+        dataType: "json",
+        data: formData,
+        processData: false,
+        contentType: false,
+        cache: false,
+        timeout: 30000,
+        headers: {
+            "X-CSRF-Token": csrfRegistro
         }
     });
 }
@@ -238,6 +312,7 @@ function procesarEstadoLogin(respuesta) {
 
     if (datos.autenticado === true) {
         $("#clave").val("");
+        
 
         window.location.replace("index.html");
         return;
@@ -326,7 +401,10 @@ function cambiarPasoLogin(paso) {
         4: "#vistaRecuperar",
         5: "#vistaCodigo",
         6: "#vistaNuevaClave",
-        7: "#vistaClaveActualizada"
+        7: "#vistaClaveActualizada",
+        8: "#vistaRegistro",
+        9: "#vistaRegistroCodigo",
+        10: "#vistaRegistroClave"
     };
 
     Object.entries(vistas).forEach(function([numero, selector]) {
@@ -340,7 +418,10 @@ function cambiarPasoLogin(paso) {
         4: "Recuperar contraseña",
         5: "Verifica tu correo",
         6: "Crea una nueva contraseña",
-        7: "Contraseña actualizada"
+        7: "Contraseña actualizada",
+        8: "Crea tu cuenta empresarial",
+        9: "Verifica tu correo",
+        10: "Establece tu contraseña"
     };
 
     const descripciones = {
@@ -350,7 +431,10 @@ function cambiarPasoLogin(paso) {
         4: "Te enviaremos un código de seguridad si el correo está registrado.",
         5: "Si el correo está registrado, recibirás un código de seis dígitos.",
         6: "Establece la contraseña que utilizarás para iniciar sesión.",
-        7: ""
+        7: "",
+        8: "Registra tu empresa y comienza a gestionar tus operaciones.",
+        9: "Introduce el código enviado a tu correo y establece tu contraseña.",
+        10: "Crea la contraseña con la que accederás a tu cuenta empresarial."
     };
 
     $("#tituloLogin").text(titulos[paso]);
@@ -398,6 +482,21 @@ function cambiarPasoLogin(paso) {
 
     } else if (paso === 7) {
         $("#btnVolverAlLogin").trigger("focus");
+    } else if (paso === 8) {
+        $("#regEmpresa").trigger("focus");
+
+    } else if (paso === 9) {
+        $("#regCodigo").trigger("focus");
+    }else if (paso === 10) {
+        $("#regClave").trigger("focus");
+    }
+
+    if (paso !== 10) {
+        $("#regClave, #regConfirmacion")
+            .val("")
+            .attr("type", "password");
+
+        $("#regVerClave").prop("checked", false);
     }
 }
 
@@ -1012,3 +1111,260 @@ async function restablecerClaveLogin() {
         errorRecuperacionLogin(error);
     }
 }
+
+async function ejecutarRegistroLogin() {
+
+    if (enviandoLogin || ![8, 9, 10].includes(pasoLogin)) return;
+
+    const paso = pasoLogin;
+    let datos;
+
+    if (paso === 8) {
+
+        const empresa = $("#regEmpresa").val().trim();
+        const nombre = $("#regNombre").val().trim();
+        const apellidos = $("#regApellidos").val().trim();
+        const correo = $("#regCorreo").val().trim().toLowerCase();
+        const pais = $("#regPais").val();
+        const lada = $("#regLada").val();
+
+        const whatsapp = $("#regWhatsApp").val()
+            .replace(/[\s()-]/g, "");
+
+        const modelos = $("#regModelos input:checked").map(function() {
+            return this.value;
+        }).get();
+
+        $("#regCorreo").val(correo);
+
+        if (!empresa || !nombre || !apellidos) {
+            return mostrarErrorLogin("Completa los datos de tu empresa.");
+        }
+
+        if (Array.from(nombre + " " + apellidos).length > 170) {
+            return mostrarErrorLogin("El nombre completo es demasiado largo.");
+        }
+
+        if (!correoValidoLogin($("#regCorreo")[0]) || correo.length > 150) {
+            $("#regCorreo").trigger("focus");
+            return mostrarErrorLogin("Introduce un correo electrónico válido.");
+        }
+
+        if (
+            !/^[0-9]{7,12}$/.test(whatsapp) ||
+            ((lada === "+52" || lada === "+1") && whatsapp.length !== 10) ||
+            (lada + whatsapp).length > 16
+        ) {
+            $("#regWhatsApp").trigger("focus");
+            return mostrarErrorLogin("Introduce un número de WhatsApp válido.");
+        }
+
+        if (!modelos.length) {
+            return mostrarErrorLogin("Selecciona al menos un modelo de negocio.");
+        }
+
+        if (!$("#regAutorizacion").prop("checked")) {
+            return mostrarErrorLogin("Confirma que tienes autorización para administrar la empresa.");
+        }
+
+        datos = {
+            action: "solicitarRegistroEmpresa",
+            empresa,
+            nombre,
+            apellidos,
+            correo,
+            pais,
+            lada,
+            whatsapp,
+            modelos: JSON.stringify(modelos),
+            autorizacion: "1"
+        };
+
+    } else if (paso === 9) {
+
+        const codigo = $("#regCodigo").val();
+
+        if (!/^[0-9]{6}$/.test(codigo)) {
+            return mostrarErrorLogin("Introduce el código de seis dígitos.");
+        }
+
+        if (!idRecuperacionValidoLogin(registroLogin.solicitud)) {
+            return mostrarErrorLogin("La solicitud ha expirado. Inicia nuevamente.");
+        }
+
+        datos = {
+            action: "verificarCodigoRegistro",
+            solicitud: registroLogin.solicitud,
+            codigo
+        };
+
+    } else {
+
+        const clave = $("#regClave").val();
+        const confirmacion = $("#regConfirmacion").val();
+
+        if (!claveNuevaValidaLogin(clave)) {
+            return mostrarErrorLogin("Introduce una contraseña válida.");
+        }
+
+        if (clave !== confirmacion) {
+            return mostrarErrorLogin("Las contraseñas no coinciden.");
+        }
+
+        if (
+            !idRecuperacionValidoLogin(registroLogin.solicitud) ||
+            !idRecuperacionValidoLogin(registroLogin.ticket)
+        ) {
+            return mostrarErrorLogin("La autorización no es válida.");
+        }
+
+        datos = {
+            action: "confirmarRegistroEmpresa",
+            solicitud: registroLogin.solicitud,
+            ticket: registroLogin.ticket,
+            clave,
+            confirmacion
+        };
+    }
+
+    const botones = {
+        8: "#btnSolicitarRegistro",
+        9: "#btnVerificarRegistro",
+        10: "#btnConfirmarRegistro"
+    };
+
+    const mensajes = {
+        8: "Solicitando código...",
+        9: "Verificando correo...",
+        10: "Creando empresa..."
+    };
+
+    const $boton = $(botones[paso]);
+    const html = $boton.html();
+
+    const $controles = $(
+        "#vistaRegistro :input, " +
+        "#vistaRegistroCodigo :input, " +
+        "#vistaRegistroClave :input"
+    );
+
+    enviandoLogin = true;
+    mostrarErrorLogin("");
+
+    $controles.prop("disabled", true);
+    $boton.text(mensajes[paso]);
+
+    try {
+
+        if (!csrfRegistro) {
+
+            const estado = await solicitarRegistro({
+                action: "estado"
+            });
+
+            csrfRegistro = estado.results?.csrf || "";
+
+            if (!csrfRegistro) {
+                throw new Error("No fue posible iniciar el registro.");
+            }
+        }
+
+        const respuesta = await solicitarRegistro(datos);
+
+        if (!respuesta || respuesta.status !== "ok") {
+            throw new Error(
+                respuesta?.answer || "No fue posible completar el registro."
+            );
+        }
+
+        if (paso === 8) {
+
+            const solicitud = respuesta.results?.solicitud;
+
+            if (!idRecuperacionValidoLogin(solicitud)) {
+                throw new Error("No fue posible crear la solicitud.");
+            }
+
+            registroLogin.correo = datos.correo;
+            registroLogin.solicitud = solicitud;
+            registroLogin.ticket = "";
+
+            $("#regCorreoDestino").text(datos.correo);
+            $("#regCodigo").val("");
+
+            cambiarPasoLogin(9);
+
+        } else if (paso === 9) {
+
+            const ticket = respuesta.results?.ticket;
+
+            if (!idRecuperacionValidoLogin(ticket)) {
+                throw new Error("No fue posible verificar el correo.");
+            }
+
+            registroLogin.ticket = ticket;
+            $("#regCodigo").val("");
+
+            cambiarPasoLogin(10);
+
+        } else {
+
+            $("#correo").val(registroLogin.correo);
+
+            registroLogin.correo = "";
+            registroLogin.solicitud = "";
+            registroLogin.ticket = "";
+            csrfRegistro = "";
+
+            $("#regEmpresa, #regNombre, #regApellidos, #regCorreo").val("");
+            $("#regCodigo, #regClave, #regConfirmacion, #regWhatsApp").val("");
+            $("#regModelos input, #regAutorizacion, #regVerClave")
+                .prop("checked", false);
+
+            $("#regPais").val("MX");
+            $("#regLada").val("+52");
+
+            cambiarPasoLogin(1);
+
+            $("#mensajePaso").text(
+                "¡Tu empresa ha sido registrada correctamente! Inicia sesión para comenzar."
+            );
+        }
+
+    } catch (error) {
+
+        if (error.status === 403) csrfRegistro = "";
+
+        if (error.status === 410) {
+            registroLogin.solicitud = "";
+            registroLogin.ticket = "";
+            cambiarPasoLogin(8);
+        }
+
+        mostrarErrorLogin(
+            error.responseJSON?.answer ||
+            error.message ||
+            "No fue posible completar el registro."
+        );
+
+    } finally {
+
+        enviandoLogin = false;
+
+        $controles.prop("disabled", false);
+        $boton.html(html);
+
+        actualizarCorreoLogin();
+
+        const focos = {
+            8: "#regEmpresa",
+            9: "#regCodigo",
+            10: "#regClave"
+        };
+
+        if (focos[pasoLogin]) {
+            $(focos[pasoLogin]).trigger("focus");
+        }
+    }
+}
+

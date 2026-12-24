@@ -4857,17 +4857,115 @@ function obtenerArticulosComercialesVenta() {
     });
 }
 
-async function finalizarVentaMostrador(resultado, venta, modo) {
+async function mostrarDocumentosVentaNota(resultado, esEdicion = false) {
+    const id = Number(resultado.id);
 
+    if (!Number.isSafeInteger(id) || id <= 0) {
+        return Swal.fire({
+            icon: "warning",
+            title: "Venta registrada",
+            text: "No se recibió un identificador válido. Consulta el historial antes de realizar otra venta.",
+            confirmButtonColor: "#086b47"
+        });
+    }
+
+    const folio = $("<div>")
+        .text(resultado.folio || "#" + id)
+        .html();
+
+    const total = resultado.total != null &&
+        Number.isFinite(Number(resultado.total))
+        ? monedaMXN(resultado.total)
+        : "";
+
+    while (true) {
+        const ancho = anchoTicketVenta();
+
+        const r = await Swal.fire({
+            icon: "success",
+            title: esEdicion
+                ? "Venta actualizada"
+                : (resultado.duplicada
+                    ? "Venta ya registrada"
+                    : "Venta registrada"),
+
+            html: `
+                <div class="small text-secondary">
+                    Folio: ${folio}
+                </div>
+
+                ${total ? `
+                    <div class="fs-3 fw-bold text-success my-2">
+                        ${total}
+                    </div>
+                ` : ""}
+
+                <p class="fw-semibold mb-0 mt-3">
+                    ¿Qué deseas imprimir?
+                </p>
+            `,
+
+            width: "450px",
+            showConfirmButton: true,
+            showDenyButton: true,
+            showCancelButton: true,
+
+            confirmButtonText: `
+                <span class="venta-documento-contenido">
+                    <i class="bi bi-file-earmark-pdf"></i>
+                    <span>
+                        <strong>Nota de venta</strong>
+                        <small>Vista previa, imprimir o descargar PDF</small>
+                    </span>
+                    <i class="bi bi-chevron-right venta-doc-flecha"></i>
+                </span>
+            `,
+
+            denyButtonText: `
+                <span class="venta-documento-contenido">
+                    <i class="bi bi-receipt-cutoff"></i>
+                    <span>
+                        <strong>Ticket térmico</strong>
+                        <small>Impresión directa · ${ancho} mm</small>
+                    </span>
+                    <i class="bi bi-chevron-right venta-doc-flecha"></i>
+                </span>
+            `,
+
+            cancelButtonText: "Finalizar",
+            buttonsStyling: false,
+
+            customClass: {
+                popup: "venta-documentos-popup",
+                actions: "venta-documentos-acciones",
+                confirmButton: "venta-documento-opcion",
+                denyButton: "venta-documento-opcion",
+                cancelButton: "btn btn-outline-secondary w-100"
+            },
+
+            allowOutsideClick: false,
+            focusConfirm: false
+        });
+
+        if (r.isConfirmed) {
+            await generarPdfNotaVenta(id);
+
+        } else if (r.isDenied) {
+            await imprimirTicketDirecto(id);
+
+        } else {
+            return;
+        }
+    }
+}
+
+async function finalizarVentaMostrador(resultado, venta, modo) {
     const id = Number(resultado.id);
 
     // PREPARAR UNA NUEVA CAPTURA
 
     if (state.ventaNota === venta) {
-
-        state.ventaNota = crearBorradorVentaNota(
-            venta.tipo
-        );
+        state.ventaNota = crearBorradorVentaNota(venta.tipo);
 
         if (
             state.moduloActual === "ventas" &&
@@ -4879,33 +4977,31 @@ async function finalizarVentaMostrador(resultado, venta, modo) {
 
     Swal.close();
 
-    // NOTIFICACIÓN BREVE, SIN OTRA CONFIRMACIÓN
+    // SELECCIONAR DOCUMENTO PARA VENTAS CON NOTA
+
+    if (modo === "IMPRIMIR" && venta.tipo === "nota") {
+        return mostrarDocumentosVentaNota(resultado);
+    }
+
+    // NOTIFICACIÓN DE VENTA REGISTRADA
 
     Swal.fire({
-        toast:true,
-        position:"top-end",
-        icon:"success",
-        title:resultado.duplicada
+        toast: true,
+        position: "top-end",
+        icon: "success",
+        title: resultado.duplicada
             ? "La venta ya estaba registrada"
             : "Venta registrada correctamente",
-        showConfirmButton:false,
-        timer:2200,
-        timerProgressBar:true
+        showConfirmButton: false,
+        timer: 2200,
+        timerProgressBar: true
     });
 
-    // IMPRIMIR ÚNICAMENTE SI EL USUARIO LO SOLICITÓ
+    // IMPRESIÓN DIRECTA PARA VENTAS RÁPIDAS
 
     if (modo === "IMPRIMIR") {
-
-    if (venta.tipo === "nota") {
-
-        await generarPdfNotaVenta(id);
-
-    } else {
-
         await imprimirTicketDirecto(id);
     }
-}
 
 }
 
@@ -5491,7 +5587,9 @@ if (state.ventaNota === venta) {
     }
 }
 
-     
+if (!esRapida) {
+    return mostrarDocumentosVentaNota(resultado, esEdicion);
+}    
 
 Swal.fire({
     icon: "success",
@@ -9399,7 +9497,7 @@ async function imprimirTicketDirecto(idVenta) {
         });
 
         if (respuesta.isConfirmed) {
-            abrirTicketVenta(idVenta);
+            await abrirTicketVenta(idVenta);
         }
 
         return false;
@@ -9413,7 +9511,7 @@ async function imprimirTicketDirecto(idVenta) {
 function abrirTicketVenta(idVenta) {
     if (!Number.isInteger(Number(idVenta)) || Number(idVenta) <= 0) return;
 
-    Swal.fire({
+    return Swal.fire({
         title: "Obtener ticket PDF",
         html: `
             <p class="text-secondary mb-3">Selecciona el ancho del papel.</p>
@@ -9440,7 +9538,7 @@ function abrirTicketVenta(idVenta) {
     }).then(function(eleccion) {
         if (!eleccion.isConfirmed) return;
 
-        $.ajax({
+        return $.ajax({
             url: "php/index.php",
             type: "POST",
             dataType: "json",
@@ -9449,7 +9547,7 @@ function abrirTicketVenta(idVenta) {
                 id: idVenta,
                 ancho: eleccion.value
             }
-        }).done(function(r) {
+        }).then(function(r) {
             if (!r || r.status !== "ok") {
                 return Swal.fire("Aviso", (r && r.answer) || "No se pudo generar el ticket.", "warning");
             }
@@ -9470,20 +9568,21 @@ const $descargar = $('<a class="btn btn-outline-success d-block mt-2"><i class="
         download:r.results.nombre || "ticket.pdf"
     });
 
-            Swal.fire({
+            return Swal.fire({
     icon:"success",
     title:"Ticket PDF listo",
     html:$("<div>").append($a,$descargar)[0],
     confirmButtonText:"Cerrar",
     confirmButtonColor:"#086b47"
 });
-        }).fail(function(xhr) {
-            Swal.fire(
-                "Error",
-                (xhr.responseJSON && xhr.responseJSON.answer) || "Error de comunicación.",
-                "error"
-            );
-        });
+        }, function(xhr) {
+    return Swal.fire(
+        "Error",
+        (xhr.responseJSON && xhr.responseJSON.answer) ||
+            "Error de comunicación.",
+        "error"
+    );
+});
     });
 }
 

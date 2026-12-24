@@ -15,15 +15,13 @@ require_once __DIR__ . '/recuperacion.php';
 function validarCredenciales(string $correo, string $clave): array {
     $db = csmDb();
 
-    if (!$db->begin_transaction()) {
+    if (!$db->query("LOCK TABLES users WRITE")) {
         throw new RuntimeException('No fue posible validar las credenciales.');
     }
 
-    $transaccion = true;
-
     try {
         $usuarios = csmFilas(
-            "SELECT id, password_hash, is_active,
+            "SELECT corp_id, id, password_hash, is_active,
                     failed_attempts, locked_until,
                     CASE
                         WHEN locked_until > NOW() THEN 1
@@ -31,8 +29,7 @@ function validarCredenciales(string $correo, string $clave): array {
                     END AS bloqueado
              FROM users
              WHERE email = ?
-             LIMIT 1
-             FOR UPDATE",
+             LIMIT 1",
             [$correo]
         );
 
@@ -59,11 +56,8 @@ function validarCredenciales(string $correo, string $clave): array {
             ];
         }
 
-        /*$id = (int)$usuario['id'];
-        $almacenada = (string)$usuario['password_hash'];
-
-        if (!password_verify($clave, $almacenada)) {*/
-                $id = (int)$usuario['id'];
+        $id = (int)$usuario['id'];
+        $corpUsuario = (string)$usuario['corp_id'];
         $almacenada = (string)$usuario['password_hash'];
 
         // IDENTIFICAR EL FORMATO DE LA CONTRASEÑA
@@ -87,22 +81,17 @@ function validarCredenciales(string $correo, string $clave): array {
                 ? 1
                 : (int)$usuario['failed_attempts'] + 1;
 
-            csmEjecutar(
+                        csmEjecutar(
                 "UPDATE users
                  SET failed_attempts = ?,
                      locked_until = CASE
                          WHEN ? >= 5 THEN DATE_ADD(NOW(), INTERVAL 15 MINUTE)
                          ELSE NULL
                      END
-                 WHERE id = ?",
-                [$intentos, $intentos, $id]
+                 WHERE corp_id = ?
+                   AND id = ?",
+                [$intentos, $intentos, $corpUsuario, $id]
             );
-
-            if (!$db->commit()) {
-                throw new RuntimeException('No fue posible registrar el intento.');
-            }
-
-            $transaccion = false;
 
             return $errorCredenciales;
         }
@@ -122,8 +111,9 @@ function validarCredenciales(string $correo, string $clave): array {
             csmEjecutar(
                 "UPDATE users
                  SET password_hash = ?
-                 WHERE id = ?",
-                [$almacenada, $id]
+                 WHERE corp_id = ?
+                   AND id = ?",
+                [$almacenada, $corpUsuario, $id]
             );
         }
 
@@ -131,18 +121,14 @@ function validarCredenciales(string $correo, string $clave): array {
             "UPDATE users
              SET failed_attempts = 0,
                  locked_until = NULL
-             WHERE id = ?",
-            [$id]
+             WHERE corp_id = ?
+               AND id = ?",
+            [$corpUsuario, $id]
         );
-
-        if (!$db->commit()) {
-            throw new RuntimeException('No fue posible validar el acceso.');
-        }
-
-        $transaccion = false;
 
         return [
             'code' => 200,
+            'corp_id' => $corpUsuario,
             'id' => $id,
             'huella' => csmJwt()->huellaUsuario(
                 $id,
@@ -151,9 +137,7 @@ function validarCredenciales(string $correo, string $clave): array {
         ];
 
     } finally {
-        if ($transaccion) {
-            $db->rollback();
-        }
+        $db->query("UNLOCK TABLES");
     }
 }
 
@@ -275,7 +259,7 @@ try {
                 (string)$sucursales[0]['password_hash']
             );
 
-            if (!hash_equals($huella, $usuario['huella'])) {
+            if ((string)$sucursales[0]['corp_origen_id'] !== $usuario['corp_id'] || !hash_equals($huella, $usuario['huella'])) {
                 csmResponder(
                     401,
                     'Las credenciales han cambiado. Inicia sesión nuevamente.'

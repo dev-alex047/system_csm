@@ -3569,3 +3569,92 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
         animation: none !important;
     }
 }
+
+/* SELECTOR DE DOCUMENTOS DE VENTA */
+
+.venta-documentos-popup {
+    border-radius: 22px;
+}
+
+.venta-documentos-acciones {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    width: calc(100% - 40px);
+    margin: 20px auto !important;
+}
+
+.venta-documento-opcion {
+    width: 100%;
+    padding: 16px;
+    margin: 0;
+    border: 1px solid #dce6df;
+    border-radius: 14px;
+    background: #fff;
+    color: #26382e;
+    text-align: left;
+    cursor: pointer;
+    transition:
+        background .18s ease,
+        border-color .18s ease,
+        box-shadow .18s ease;
+}
+
+.venta-documento-opcion:hover {
+    background: #f2f8f4;
+    border-color: #086b47;
+    box-shadow: 0 3px 12px rgba(8, 107, 71, .07);
+}
+
+.venta-documento-opcion:focus-visible {
+    outline: 2px solid #086b47;
+    outline-offset: 3px;
+}
+
+.venta-documento-contenido {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.venta-documento-contenido > i:first-child {
+    display: grid;
+    place-items: center;
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: #e9f4ed;
+    color: #086b47;
+    font-size: 21px;
+}
+
+.venta-documento-contenido > span {
+    flex: 1;
+    min-width: 0;
+}
+
+.venta-documento-contenido strong {
+    display: block;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.venta-documento-contenido small {
+    display: block;
+    margin-top: 3px;
+    font-size: 12px;
+    color: #68776e;
+    line-height: 1.4;
+}
+
+.venta-doc-flecha {
+    color: #086b47;
+    font-size: 14px;
+}
+
+.venta-documentos-acciones .swal2-cancel {
+    padding: 12px;
+    margin: 0;
+    border-radius: 12px;
+}

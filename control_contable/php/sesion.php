@@ -128,8 +128,9 @@ function csmSucursales(int $usuarioId): array {
             u.role_id,
             u.password_hash,
             m.corp_id AS corp_matriz_id,
-            c.corp_id AS sucursal_id,
-            c.nombre AS sucursal_nombre,
+c.corp_id AS sucursal_id,
+c.nombre AS sucursal_nombre,
+c.ambiente AS sucursal_ambiente,
             CASE
                 WHEN c.corp_id = m.corp_id THEN 1
                 ELSE 0
@@ -188,8 +189,28 @@ function csmSucursales(int $usuarioId): array {
 }
 
 function csmSucursalHabilitada(array $sucursal): bool {
-    return (string)$sucursal['corp_matriz_id'] === CSM_CORP_ID &&
-        (string)$sucursal['sucursal_id'] === CSM_CORP_ID;
+    $matriz = (string)($sucursal['corp_matriz_id'] ?? '');
+    $operativo = (string)($sucursal['sucursal_id'] ?? '');
+    $ambiente = (string)($sucursal['sucursal_ambiente'] ?? '');
+
+    if ($matriz === '' || $operativo !== $matriz) {
+        return false;
+    }
+
+    if ($matriz === CSM_CORP_ID) {
+        return true;
+    }
+
+    static $base = null;
+
+    if ($base === null) {
+        $base = csmFilas(
+            "SELECT DATABASE() AS base"
+        )[0]['base'] ?? '';
+    }
+
+    return $ambiente === 'PRUEBAS' &&
+        $base === 'inventario_pruebas';
 }
 
 function csmBuscarSucursal(array $sucursales, string $id): ?array {
@@ -330,8 +351,9 @@ function csmCrearSesion(array $sucursal): array {
     csmEjecutar(
         "UPDATE users
          SET last_login_at = NOW()
-         WHERE id = ?",
-        [$id]
+         WHERE corp_id = ?
+           AND id = ?",
+        [(string)$sucursal['corp_origen_id'], $id]
     );
 
     csmCerrarSesionAnterior();

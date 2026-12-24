@@ -1340,9 +1340,14 @@ private function fechaOperacion($datos, $cajaId = null, $permitirSoloFecha = fal
     }
 
     $stmt = $this->ejecutarSqlVenta(
-        "SELECT role_id FROM users WHERE id = ? AND is_active = 1 LIMIT 1",
-        "i", [$this->usuarioOperador]
+        "SELECT role_id FROM users
+         WHERE corp_id = ?
+           AND id = ?
+           AND is_active = 1
+         LIMIT 1",
+        "si", [$this->corpOrigenId, $this->usuarioOperador]
     );
+
     $usuario = $stmt->get_result()->fetch_assoc();
     $stmt->close();
 
@@ -3787,7 +3792,14 @@ if (strlen($direccion) > 255) {
 
             if ($this->usuarioOperador <= 0) throw new InvalidArgumentException('Configura el usuario operador en consultas.php.');
 
-            $stmt = $this->ejecutarSqlVenta('SELECT id FROM users WHERE id = ? LIMIT 1', 'i', [$this->usuarioOperador]);
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT id FROM users
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND is_active = 1
+                 LIMIT 1",
+                "si", [$this->corpOrigenId, $this->usuarioOperador]
+            );
             $existeUsuario = $stmt->get_result()->fetch_assoc();
             $stmt->close();
             if (!$existeUsuario) throw new InvalidArgumentException('El usuario operador configurado no existe en users.');
@@ -4803,7 +4815,6 @@ if ($modoFecha === "MANUAL") {
     }
 }
 
-
             if ($anterior["sale_kind"] !== "RAPIDA" || $anterior["payment_method"] !== $forma || $this->centavosVenta($anterior["total_amount"]) !== $totalCentavos) {
                 throw new InvalidArgumentException("Este identificador ya se utilizó para otra operación.");
             }
@@ -4819,7 +4830,14 @@ if ($modoFecha === "MANUAL") {
             ];
             $json["code"] = 200;*/
         } else {
-            $stmt = $this->ejecutarSqlVenta("SELECT id FROM users WHERE id = ? LIMIT 1", "i", [$usuario]);
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT id FROM users
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND is_active = 1
+                 LIMIT 1",
+                "si", [$this->corpOrigenId, $usuario]
+            );
             $existeUsuario = $stmt->get_result()->fetch_assoc();
             $stmt->close();
             if (!$existeUsuario) throw new InvalidArgumentException("El operador configurado no existe.");
@@ -5379,7 +5397,14 @@ public function abrirCaja($data) {
                 throw new InvalidArgumentException("Configura el usuario operador.");
             }
 
-            $stmt = $this->ejecutarSqlVenta("SELECT id FROM users WHERE id = ? LIMIT 1", "i", [$this->usuarioOperador]);
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT id FROM users
+                 WHERE corp_id = ?
+                   AND id = ?
+                   AND is_active = 1
+                 LIMIT 1",
+                "si", [$this->corpOrigenId, $this->usuarioOperador]
+            );
             $usuario = $stmt->get_result()->fetch_assoc();
             $stmt->close();
 
@@ -10873,10 +10898,13 @@ public function getCatalogosCosteo(array $data = []): array {
         $corp = $this->corpCosteo();
 
         $stmt = $this->ejecutarSqlVenta(
-            'SELECT role_id FROM users WHERE id=? AND is_active=1 LIMIT 1',
-            'i',
-            [$this->usuarioOperador]
-        );
+        "SELECT role_id FROM users
+         WHERE corp_id = ?
+           AND id = ?
+           AND is_active = 1
+         LIMIT 1",
+        "si", [$this->corpOrigenId, $this->usuarioOperador]
+    );
         $operador = $stmt->get_result()->fetch_assoc();
         $stmt->close();
 
@@ -11100,11 +11128,14 @@ public function cotizarMaterial(array $data, bool $guardar = false): array {
         );
 
         // 3. VALIDAR PERMISOS
-        $stmt = $this->ejecutarSqlVenta(
-            'SELECT role_id FROM users WHERE id=? AND is_active=1 LIMIT 1',
-            'i',
-            [$this->usuarioOperador]
-        );
+            $stmt = $this->ejecutarSqlVenta(
+        "SELECT role_id FROM users
+         WHERE corp_id = ?
+           AND id = ?
+           AND is_active = 1
+         LIMIT 1",
+        "si", [$this->corpOrigenId, $this->usuarioOperador]
+    );
 
         $operador = $stmt->get_result()->fetch_assoc();
         $stmt->close();
@@ -11515,11 +11546,14 @@ public function guardarCatalogoCosteo(array $data): array {
         $corp = $this->corpCosteo();
 
         // PERMISOS DE ADMINISTRACIÓN
-        $stmt = $this->ejecutarSqlVenta(
-            'SELECT role_id FROM users WHERE id=? AND is_active=1 LIMIT 1',
-            'i',
-            [$this->usuarioOperador]
-        );
+           $stmt = $this->ejecutarSqlVenta(
+        "SELECT role_id FROM users
+         WHERE corp_id = ?
+           AND id = ?
+           AND is_active = 1
+         LIMIT 1",
+        "si", [$this->corpOrigenId, $this->usuarioOperador]
+    );
 
         $usuario = $stmt->get_result()->fetch_assoc();
         $stmt->close();
@@ -12256,9 +12290,12 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
 
         $stmt = $this->ejecutarSqlVenta(
             "SELECT role_id FROM users
-             WHERE id=? AND is_active=1 LIMIT 1",
-            "i",
-            [$this->usuarioOperador]
+             WHERE corp_id = ?
+               AND id = ?
+               AND is_active = 1
+             LIMIT 1",
+            "si",
+            [$this->corpOrigenId, $this->usuarioOperador]
         );
         $usuario = $stmt->get_result()->fetch_assoc();
         $stmt->close();
@@ -15457,11 +15494,12 @@ public function getPreparacionValesMaterial(array $data = []): array {
                   AND eliminado=0
                 GROUP BY venta_item_id
              ) v ON v.venta_item_id=si.id
-             WHERE si.sale_id=?
-             AND si.es_flete=0
+            WHERE si.sale_id=?
+               AND si.corp_id=?
+               AND si.es_flete=0
              ORDER BY si.id",
-            'ssii',
-            [$corp, $corp, $ventaId, $ventaId]
+            'ssiis',
+            [$corp, $corp, $ventaId, $ventaId, $corp]
         );
 
         $articulos = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
@@ -15493,8 +15531,9 @@ public function getPreparacionValesMaterial(array $data = []): array {
              LEFT JOIN vales_material carga
                 ON carga.corp_id=v.corp_id
                 AND carga.id=v.carga_id
-             LEFT JOIN vehiculos_costeo ve
-                ON ve.id=COALESCE(
+                LEFT JOIN vehiculos_costeo ve
+                ON ve.corp_id=v.corp_id
+                AND ve.id=COALESCE(
                     v.vehiculo_id,
                     carga.vehiculo_id
                 )
@@ -15692,6 +15731,7 @@ public function guardarValeMaterial(array $data = []): array {
              FROM sale_items si
              INNER JOIN sales s
                 ON s.id=si.sale_id
+                AND s.corp_id=si.corp_id
              LEFT JOIN products p
                 ON p.id=si.product_id
                 AND p.corp_id=s.corp_id
@@ -15780,12 +15820,13 @@ public function guardarValeMaterial(array $data = []): array {
             $stmt = $this->ejecutarSqlVenta(
                 "SELECT id
                  FROM vehiculos_costeo
-                 WHERE id=?
+                 WHERE corp_id=?
+                   AND id=?
                    AND activo=1
                    AND eliminado=0
                  LIMIT 1",
-                'i',
-                [$vehiculoId]
+                'si',
+                [$corp, $vehiculoId]
             );
 
             $vehiculo = $stmt->get_result()->fetch_assoc();

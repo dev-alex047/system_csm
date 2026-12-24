@@ -38,14 +38,6 @@ $consultas = new consultas($tokenColaborador);
 
 unset($tokenColaborador);
 
-// RESTRICCIÓN TEMPORAL DE OPERACIONES A LA MATRIZ
-
-if ((string)($_SESSION['csm_corp_id'] ?? '') !== CSM_CORP_ID) {
-    csmResponder(
-        403,
-        'El acceso a esta sucursal todavía no está habilitado.'
-    );
-}
 
 // CARGAR LOS MÓDULOS DEL SISTEMA
 
