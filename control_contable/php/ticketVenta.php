@@ -1,6 +1,7 @@
 
 <?php
 require_once __DIR__ . "/libs/fpdf/fpdf.php";
+require_once __DIR__ . "/qr.php";
 
 class ticketVentaTermico extends FPDF {
     private $venta;
@@ -174,6 +175,63 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
         $this->yTicket += 3;
     }
 
+        // DIBUJAR CÓDIGO QR DEL TICKET
+
+    private function dibujarQR() {
+
+        $url = $this->venta["qr_url"] ?? "";
+
+        if (!is_string($url) || $url === "") {
+
+            throw new RuntimeException(
+                "El ticket no tiene un enlace de consulta válido."
+            );
+        }
+
+        $pequeno = $this->anchoPapel === 58;
+
+        $tamano = $pequeno ? 25 : 28;
+
+        // DIBUJAR IMAGEN ÚNICAMENTE EN LA SEGUNDA PASADA
+
+        if (!$this->medir) {
+
+            $qr = new QR();
+
+            $archivo = $qr->generarArchivoTemporal($url);
+
+            try {
+
+                $this->Image(
+                    $archivo,
+                    ($this->anchoPapel - $tamano) / 2,
+                    $this->yTicket,
+                    $tamano,
+                    $tamano,
+                    "PNG"
+                );
+
+            } finally {
+
+                @unlink($archivo);
+            }
+        }
+
+        // RESERVAR ESPACIO PARA EL CÓDIGO QR
+
+        $this->yTicket += $tamano + 1;
+
+        $this->bloque(
+            "Consulta tu compra",
+            $pequeno ? 7.4 : 8.4,
+            4,
+            "B",
+            "C"
+        );
+
+        $this->yTicket += 2;
+    }
+
     private function dibujar($soloMedir) {
         $this->medir = $soloMedir;
         $this->yTicket = 3;
@@ -289,10 +347,25 @@ $folio = strpos($folioBase, "DIG-") === 0 ? $folioBase : "DIG-" . $folioBase;
             $this->bloque("PAGADO", $pequeno ? 8.5 : 9.5, 4.5, "B", "C");
         }
 
-        $this->yTicket += 2;
+        /*$this->yTicket += 2;
 
         // PIE DE TICKET
-        $this->bloque("Gracias por su preferencia", $cuerpo, 4.1, "I", "C");
+        $this->bloque("Gracias por su preferencia", $cuerpo, 4.1, "I", "C");*/
+        $this->yTicket += 2;
+
+        // CÓDIGO QR DE CONSULTA
+
+        $this->dibujarQR();
+
+        // PIE DE TICKET
+
+        $this->bloque(
+            "Gracias por su preferencia",
+            $cuerpo,
+            4.1,
+            "I",
+            "C"
+        );
         $this->bloque(
             "Carretera a Yucudaa km 34.5, San Martín Huamelúlpam, Tlaxiaco, Oaxaca",
             $pequeno ? 6.3 : 7.1,
