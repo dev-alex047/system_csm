@@ -96,4 +96,45 @@ class QR {
             $this->generarPNG($contenido, $tamano)
         );
     }
+
+        // GENERAR ARCHIVO TEMPORAL PARA DOCUMENTOS PDF
+
+    public function generarArchivoTemporal(
+        string $contenido,
+        int $tamano = 600
+    ): string {
+
+        $imagen = $this->generarPNG(
+            $contenido,
+            $tamano
+        );
+
+        $archivo = @tempnam(
+            sys_get_temp_dir(),
+            'csm_qr_'
+        );
+
+        if ($archivo === false) {
+
+            throw new RuntimeException(
+                'No fue posible preparar la imagen del código QR.'
+            );
+        }
+
+        $escritos = @file_put_contents(
+            $archivo,
+            $imagen
+        );
+
+        if ($escritos !== strlen($imagen)) {
+
+            @unlink($archivo);
+
+            throw new RuntimeException(
+                'No fue posible escribir la imagen del código QR.'
+            );
+        }
+
+        return $archivo;
+    }
 }

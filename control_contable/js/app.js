@@ -9080,6 +9080,35 @@ function htmlTicketVenta(venta, articulos, borrador = false) {
         ? "Fecha al registrar"
         : venta.created_at || "";
 
+    // PREPARAR CÓDIGO QR DE LA VENTA
+
+    let qr = "";
+
+    if (!borrador) {
+
+        const imagenQR = venta.qr_data_uri;
+
+        if (
+            typeof imagenQR !== "string" ||
+            !/^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(imagenQR)
+        ) {
+
+            throw new Error(
+                "El código QR del ticket no está disponible."
+            );
+        }
+
+        qr = `
+            <div class="ticket-qr">
+
+                <img src="${imagenQR}" alt="Código QR de consulta">
+
+                <strong>Consulta tu compra</strong>
+
+            </div>
+        `;
+    }
+
     const filas = articulos.map(function(a) {
 
         return `
@@ -9154,6 +9183,8 @@ function htmlTicketVenta(venta, articulos, borrador = false) {
         ` : ""}
 
         <div class="ticket-separador"></div>
+
+        ${qr}
 
         <div class="ticket-cabecera">
             ${borrador
@@ -9450,6 +9481,27 @@ async function imprimirTicketDirecto(idVenta) {
                             text-align: right;
                         }
 
+                        .ticket-qr {
+                            text-align: center;
+                            margin: 2mm 0 3mm;
+                            break-inside: avoid;
+                            page-break-inside: avoid;
+                        }
+
+                        .ticket-qr img {
+                            display: block;
+                            width: ${ancho === 58 ? 25 : 28}mm;
+                            height: ${ancho === 58 ? 25 : 28}mm;
+                            object-fit: contain;
+                            margin: 0 auto 1mm;
+                            image-rendering: pixelated;
+                        }
+
+                        .ticket-qr strong {
+                            display: block;
+                            font-size: 10px;
+                        }
+
                         .ticket-articulo {
                             margin-bottom: 2mm;
                             break-inside: avoid;
@@ -9472,6 +9524,22 @@ async function imprimirTicketDirecto(idVenta) {
             document.body.appendChild(iframe);
 
         });
+
+        // COMPROBAR QUE EL CÓDIGO QR ESTÉ DISPONIBLE
+
+        const imagenQR = iframe.contentDocument
+            ?.querySelector(".ticket-qr img");
+
+        if (
+            !imagenQR ||
+            !imagenQR.complete ||
+            imagenQR.naturalWidth === 0
+        ) {
+
+            throw new Error(
+                "No fue posible cargar el código QR para imprimir."
+            );
+        }
 
         // ABRIR DIRECTAMENTE LA IMPRESIÓN
 

@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f4f7f5">
+    <meta name="description" content="Portal público de consulta de SM Corp.">
+    <meta name="robots" content="noindex, nofollow, noarchive">
+    <meta name="referrer" content="no-referrer">
+
+    <title>Portal de consulta | SM Corp</title>
+
+    <link rel="icon" type="image/png" href="recursos/logo.png">
+    <link rel="apple-touch-icon" href="recursos/logo.png">
+
+    <link rel="stylesheet" href="css/status.css">
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js" defer></script>
+    <script src="js/status.js" defer></script>
+</head>
+<body>
+
+    <main class="portal" aria-labelledby="tituloStatus">
+
+        <header class="marca">
+
+            <div class="marca-logo">
+
+                <span class="marca-respaldo"
+                      id="logoRespaldo"
+                      aria-hidden="true">SM</span>
+
+                <img id="logoSM"
+                     src="recursos/logo.png"
+                     width="54"
+                     height="54"
+                     alt=""
+                     hidden>
+
+            </div>
+
+            <div class="marca-texto">
+                <strong>SM Corp</strong>
+                <span>Corporativo San Martín</span>
+            </div>
+
+        </header>
+
+        <section class="tarjeta">
+
+            <div class="icono-estado" aria-hidden="true">
+
+                <span class="icono-esquina superior izquierda"></span>
+                <span class="icono-esquina superior derecha"></span>
+                <span class="icono-esquina inferior izquierda"></span>
+                <span class="icono-esquina inferior derecha"></span>
+
+                <span class="reloj">
+                    <span class="manecilla-hora"></span>
+                    <span class="manecilla-minuto"></span>
+                </span>
+
+            </div>
+
+            <div class="estado">
+                <span class="estado-punto" aria-hidden="true"></span>
+                En construcción
+            </div>
+
+            <h1 id="tituloStatus">
+                Estamos preparando<br class="salto-titulo">
+                tu consulta.
+            </h1>
+
+            <p class="descripcion" id="descripcionStatus">
+                Muy pronto podrás consultar aquí tus notas de venta,
+                tickets e información de nuestros productos.
+            </p>
+
+            <div class="separador" aria-hidden="true"></div>
+
+            <p class="mensaje-final" id="mensajeStatus">
+                Gracias por tu paciencia y por confiar en nosotros.
+            </p>
+
+        </section>
+
+        <footer class="pie">
+            &copy; <span id="anioStatus">2026</span>
+            SM Corp · Corporativo San Martín
+        </footer>
+
+    </main>
+
+</body>
+</html>

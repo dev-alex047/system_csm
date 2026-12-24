@@ -1,6 +1,7 @@
 <?php
 
-require_once __DIR__ . "/libs/fpdf/fpdf.php"; 
+require_once __DIR__ . "/libs/fpdf/fpdf.php";
+require_once __DIR__ . "/qr.php";
 
 class notaVenta extends FPDF
 {
@@ -982,6 +983,43 @@ private function iconoContactoNota($tipo, $x, $y) {
     $this->SetDrawColor(72, 150, 116);
 }
 
+    // DIBUJAR CÓDIGO QR DE LA NOTA
+
+    private function dibujarQRNota($venta) {
+
+        $url = $venta["qr_url"] ?? "";
+
+        if (!is_string($url) || $url === "") {
+
+            throw new RuntimeException(
+                "La nota no tiene un enlace de consulta válido."
+            );
+        }
+
+        $clave = 'qr|' . $url;
+
+        // REUTILIZAR IMAGEN DEL CÓDIGO QR
+
+        if (!isset($this->imagenesNota[$clave])) {
+
+            $qr = new QR();
+
+            $this->imagenesNota[$clave] =
+                $qr->generarArchivoTemporal($url);
+        }
+
+        // INSERTAR QR CONSERVANDO SU RESOLUCIÓN
+
+        parent::Image(
+            $this->imagenesNota[$clave],
+            58.5,
+            1,
+            16.5,
+            16.5,
+            'PNG'
+        );
+    }
+
 private function encabezadoNotaFisica($venta) {
 
     $this->SetDrawColor(72, 150, 116);
@@ -1015,7 +1053,7 @@ private function encabezadoNotaFisica($venta) {
     }
 
     // NOMBRE DE LA EMPRESA
-    $this->SetTextColor(26, 116, 83);
+    /*$this->SetTextColor(26, 116, 83);
 
     $this->escribirNota(
         19, 3, 56,
@@ -1041,7 +1079,41 @@ private function encabezadoNotaFisica($venta) {
         19, 13, 56,
         'Impreso: ' . date('d/m/Y H:i'),
         5
+    );*/
+
+    // NOMBRE DE LA EMPRESA
+
+    $this->SetTextColor(26, 116, 83);
+
+    $this->escribirNota(
+        19, 3, 39,
+        'Corporativo San Martín',
+        10, 'B'
     );
+
+    $this->SetTextColor(60, 78, 68);
+
+    $this->escribirNota(
+        19, 7, 39,
+        'Renta de maquinaria y venta de',
+        5.8
+    );
+
+    $this->escribirNota(
+        19, 10, 39,
+        'materiales para la construcción',
+        5.8
+    );
+
+    $this->escribirNota(
+        19, 13, 39,
+        'Impreso: ' . date('d/m/Y H:i'),
+        5
+    );
+
+    // CÓDIGO QR DE CONSULTA
+
+    $this->dibujarQRNota($venta);
 
     // FOLIO DE LA NOTA
     $this->SetFillColor(235, 247, 239);

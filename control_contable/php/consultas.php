@@ -13,6 +13,7 @@ class consultas {
         "GRAFITO",
         "GRIS"
     ];
+    private const URL_CONSULTA_VENTA = 'https://sanmncorp.com/status.html';
 
     private $conn;
 
@@ -4254,6 +4255,7 @@ $stmt = $this->conn->prepare(
     "SELECT
         s.id,
         s.note_folio,
+        s.qr_token,
         s.client_name,
         s.client_address,
         s.client_phone,
@@ -4389,6 +4391,15 @@ $stmtItems = $this->conn->prepare(
 
     $stmtItems->close();
 
+    // OBTENER ENLACE DE CONSULTA DE LA VENTA
+
+    $venta["qr_url"] = $this->obtenerUrlQRVenta(
+        $venta,
+        $corp
+    );
+
+    unset($venta["qr_token"]);
+
     return $venta;
 }
 
@@ -4453,6 +4464,7 @@ if (($opciones["solo_configuracion"] ?? "") === "1") {
             $venta = [
                 "id" => 0,
                 "note_folio" => "EJEMPLO",
+                "qr_url" => self::URL_CONSULTA_VENTA . "#demo=1",
                 "client_name" => "Cliente de ejemplo",
                 "client_address" => "Recoger en patio",
                 "client_phone" => "",
@@ -8614,7 +8626,7 @@ public function generarTicketVenta($data) {
             }
 
             $stmt = $this->ejecutarSqlVenta(
-                "SELECT s.id,s.sale_kind,s.note_folio,s.ticket_barcode,
+                "SELECT s.id,s.sale_kind,s.note_folio,s.ticket_barcode, s.qr_token,
                         s.client_name,s.client_address,s.client_phone,s.seller_name,
                         s.payment_method,s.bank_reference,s.total_amount,
                         s.initial_paid,s.pending_amount,s.created_at,
@@ -8686,8 +8698,21 @@ INNER JOIN sales s
 
             $venta["saldo_ticket"] = $venta["saldo_cuenta"] !== null ? $venta["saldo_cuenta"] : $venta["pending_amount"];
 
+            $venta["qr_url"] = $this->obtenerUrlQRVenta($venta, $corp);
+
+            unset($venta["qr_token"]);
+
             // IMPRESIÓN DIRECTA SIN GENERAR PDF
+
             if ($formato === "DATOS") {
+
+                require_once __DIR__ . '/qr.php';
+
+                $qr = new QR();
+
+                $venta["qr_data_uri"] = $qr->generarDataUri(
+                    $venta["qr_url"]
+                );
                 $json["status"] = "ok";
                 $json["answer"] = "Ticket consultado correctamente.";
                 $json["results"] = [
@@ -23498,6 +23523,151 @@ public function cambiarEstadoCotizacion(array $data = []): array {
         }, "Cotización PDF generada correctamente.",
             requiereAdmin: false, modulo: "Cotizaciones"
         );
+    }
+    
+    // GENERAR TOKEN QR DE LA VENTA
+
+    private function generarTokenQRVenta(
+        int $id,
+        string $corp
+    ): string {
+
+        require_once '/etc/smcorp/config.php';
+
+        if ($id <= 0 || $corp === '') {
+
+            throw new InvalidArgumentException(
+                "Datos de venta no válidos."
+            );
+        }
+
+        $clave = csmEnv('QR_HASH_SECRET');
+
+        if (
+            !is_string($clave) ||
+            !preg_match('/\A[a-fA-F0-9]{64}\z/', $clave)
+        ) {
+
+            throw new RuntimeException(
+                "Clave de generación QR no configurada correctamente."
+            );
+        }
+
+        $contenido = json_encode(
+            [
+                'smcorp:qr:venta:v1',
+                $corp,
+                $id
+            ],
+            JSON_UNESCAPED_UNICODE |
+            JSON_UNESCAPED_SLASHES |
+            JSON_THROW_ON_ERROR
+        );
+
+        $hash = hash_hmac(
+            'sha256',
+            $contenido,
+            hex2bin($clave),
+            true
+        );
+
+        return rtrim(
+            strtr(
+                base64_encode(substr($hash, 0, 16)),
+                '+/',
+                '-_'
+            ),
+            '='
+        );
+    }
+
+    // OBTENER ENLACE DE CONSULTA DE LA VENTA
+
+    private function obtenerUrlQRVenta(
+        array $venta,
+        string $corp
+    ): string {
+
+        $id = (int)($venta["id"] ?? 0);
+        $token = $venta["qr_token"] ?? null;
+
+        if ($id <= 0 || $corp === '') {
+
+            throw new InvalidArgumentException(
+                "La venta no es válida para generar el código QR."
+            );
+        }
+
+        // GENERAR TOKEN ÚNICAMENTE SI NO EXISTE
+
+        if ($token === null || $token === '') {
+
+            $nuevoToken = $this->generarTokenQRVenta(
+                $id,
+                $corp
+            );
+
+            $stmt = $this->ejecutarSqlVenta(
+                "UPDATE sales
+                 SET qr_token = ?
+                 WHERE id = ?
+                   AND corp_id = ?
+                   AND sale_kind IN ('NOTA', 'RAPIDA')
+                   AND cancelado = 0
+                   AND eliminado = 0
+                   AND (
+                       qr_token IS NULL OR qr_token = ''
+                   )",
+                "sis",
+                [
+                    $nuevoToken,
+                    $id,
+                    $corp
+                ]
+            );
+
+            $stmt->close();
+
+            // RECUPERAR TOKEN DEFINITIVO DE LA VENTA
+
+            $stmt = $this->ejecutarSqlVenta(
+                "SELECT qr_token
+                 FROM sales
+                 WHERE id = ?
+                   AND corp_id = ?
+                   AND sale_kind IN ('NOTA', 'RAPIDA')
+                   AND cancelado = 0
+                   AND eliminado = 0
+                 LIMIT 1",
+                "is",
+                [
+                    $id,
+                    $corp
+                ]
+            );
+
+            $resultado = $stmt->get_result()->fetch_assoc();
+
+            $stmt->close();
+
+            $token = $resultado["qr_token"] ?? null;
+        }
+
+        // VALIDAR TOKEN DE CONSULTA
+
+        if (
+            !is_string($token) ||
+            !preg_match('/\A[A-Za-z0-9_-]{22}\z/', $token)
+        ) {
+
+            throw new RuntimeException(
+                "No fue posible obtener el código QR de la venta."
+            );
+        }
+
+        return self::URL_CONSULTA_VENTA
+            . '#v='
+            . rawurlencode($token);
     }
 }
 ?>
