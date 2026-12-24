@@ -978,11 +978,13 @@ function formatearMetodoStatus(metodo) {
     ) ? metodos[metodo] : "No especificado";
 }
 
-// CARGAR FOTOGRAFÍA DE PRODUCTO
+// CARGAR FOTOGRAFÍA DEL PRODUCTO
 
 function cargarImagenStatus(contenedor, ruta, nombre = "", miniatura = false) {
 
     const elemento = $(contenedor).empty();
+
+    // PREPARAR IMAGEN DE RESPALDO
 
     const respaldo = $("<span>", {
 
@@ -994,15 +996,48 @@ function cargarImagenStatus(contenedor, ruta, nombre = "", miniatura = false) {
 
     respaldo.appendTo(elemento);
 
-    // VALIDAR RUTA GENERADA POR EL SISTEMA
+    // NORMALIZAR RUTA
 
-    if (
-        typeof ruta !== "string" ||
-        !/^uploads\/(?:products|productos)\/[a-f0-9]{32}\.jpg$/.test(ruta)
-    ) {
+    const rutaImagen = typeof ruta === "string"
+
+        ? ruta.trim()
+
+        : "";
+
+    if (!rutaImagen) {
 
         return;
     }
+
+    // VALIDAR NOMBRES DE ARCHIVOS NUEVOS Y ANTERIORES
+
+    const coincidencia = /^uploads\/(products|productos)\/[A-Za-z0-9_-]{1,180}\.(?:jpe?g|png|webp|gif|avif)$/i.exec(
+        rutaImagen
+    );
+
+    if (!coincidencia) {
+
+        console.warn(
+            "Formato de ruta de fotografía no reconocido."
+        );
+
+        return;
+    }
+
+    // DETERMINAR UBICACIÓN DE LA FOTOGRAFÍA
+
+    const rutaRelativa = coincidencia[1].toLowerCase() === "products"
+
+        ? "../backend/" + rutaImagen
+
+        : rutaImagen;
+
+    const urlImagen = new URL(
+        rutaRelativa,
+        window.location.href
+    ).href;
+
+    // PREPARAR FOTOGRAFÍA
 
     const imagen = $("<img>", {
 
@@ -1013,6 +1048,8 @@ function cargarImagenStatus(contenedor, ruta, nombre = "", miniatura = false) {
         decoding: "async"
     });
 
+    // MOSTRAR FOTOGRAFÍA CARGADA
+
     imagen.on("load", function () {
 
         $(this).addClass("imagen-cargada");
@@ -1020,19 +1057,23 @@ function cargarImagenStatus(contenedor, ruta, nombre = "", miniatura = false) {
         respaldo.prop("hidden", true);
     });
 
+    // MANEJAR ERROR DE CARGA
+
     imagen.on("error", function () {
 
         $(this).remove();
 
         respaldo.prop("hidden", false);
+
+        console.warn(
+            "No fue posible cargar la fotografía:",
+            urlImagen
+        );
     });
 
     imagen.appendTo(elemento);
 
-    imagen.attr(
-        "src",
-        "../backend/" + ruta
-    );
+    imagen.attr("src", urlImagen);
 }
 
 // MOSTRAR INFORMACIÓN PÚBLICA DEL PRODUCTO
