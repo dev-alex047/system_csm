@@ -6,7 +6,7 @@ require_once __DIR__ . '/qr.php';
 $jwt = new jwtsl();
 $qr = new QR();
 
-$imagen = $qr->generarDataUri('https://example.com/');
+$imagen = $qr->generarDataUri('https://marite.com.mx/');
 
 echo '<img src="' . htmlspecialchars($imagen, ENT_QUOTES, 'UTF-8') . '" width="250" alt="Código QR">';
 
