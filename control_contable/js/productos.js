@@ -1001,9 +1001,9 @@ function validarUrlCompartirProducto(valor) {
         url.username ||
         url.password ||
         url.hash ||
-        url.searchParams.getAll("p").length !== 1 ||
+        url.searchParams.getAll("item").length !== 1 ||
         !/^[A-Za-z0-9_-]{22}$/.test(
-            url.searchParams.get("p") || ""
+            url.searchParams.get("item") || ""
         )
     ) {
 
