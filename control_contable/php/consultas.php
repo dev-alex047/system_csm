@@ -23752,6 +23752,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                     s.sale_kind,
                     s.note_folio,
                     s.ticket_barcode,
+                    s.client_name,
                     s.created_at,
                     s.payment_method,
                     s.cash_register_id,
@@ -23827,6 +23828,48 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                 $datos["estado"] = "CANCELADA";
 
             } else {
+
+                // PREPARAR SALUDO PERSONALIZADO
+
+                $nombreCliente = trim(
+                    (string)($venta["client_name"] ?? "")
+                );
+
+                $clientesGenericos = [
+                    "PUBLICO GENERAL",
+                    "PÚBLICO GENERAL",
+                    "CLIENTE GENERAL",
+                    "CONSUMIDOR FINAL",
+                    "CLIENTE MOSTRADOR",
+                    "VENTA MOSTRADOR",
+                    "SIN CLIENTE"
+                ];
+
+                $datos["nombre_cliente"] = "";
+
+                if (
+                    $nombreCliente !== "" &&
+                    !in_array(
+                        mb_strtoupper($nombreCliente, "UTF-8"),
+                        $clientesGenericos,
+                        true
+                    )
+                ) {
+
+                    $partesNombre = preg_split(
+                        '/\s+/u',
+                        $nombreCliente,
+                        2,
+                        PREG_SPLIT_NO_EMPTY
+                    );
+
+                    $datos["nombre_cliente"] = mb_substr(
+                        $partesNombre[0] ?? "",
+                        0,
+                        40,
+                        "UTF-8"
+                    );
+                }
 
                 // VALIDAR IMPORTES DE LA VENTA
 
@@ -24049,13 +24092,25 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                             NULLIF(TRIM(si.unit_code), ''),
                             NULLIF(TRIM(p.unit), ''),
                             ''
-                        ) AS unidad
+                        ) AS unidad,
+
+                        COALESCE(
+                            NULLIF(TRIM(si.manual_code), ''),
+                            p.code,
+                            ''
+                        ) AS codigo,
+
+                        COALESCE(p.brand, '') AS marca,
+                        COALESCE(p.barcode, '') AS barcode,
+                        COALESCE(p.description, '') AS descripcion,
+                        COALESCE(p.image_path, '') AS image_path
 
                      FROM sale_items si
 
                      LEFT JOIN products p
                         ON p.id = si.product_id
                        AND p.corp_id = si.corp_id
+                       AND p.eliminado = 0
 
                      WHERE si.corp_id = ?
                        AND si.sale_id = ?
@@ -24214,6 +24269,204 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                     );
                 }
             }
+        }
+
+        return $json;
+    }
+
+    // CONSULTAR PRODUCTO MEDIANTE CÓDIGO QR
+
+    public function consultarProductoQR(array $data = []): array {
+
+        $json = [];
+
+        $token = is_string($data["token"] ?? null)
+            ? $data["token"]
+            : "";
+
+        try {
+
+            // VALIDAR TOKEN
+
+            if (!preg_match('/\A[A-Za-z0-9_-]{22}\z/', $token)) {
+
+                throw new InvalidArgumentException(
+                    "El código de consulta no es válido."
+                );
+            }
+
+            if (!$this->conn) {
+
+                throw new RuntimeException(
+                    "No existe conexión con MySQL."
+                );
+            }
+
+            // LOCALIZAR PRODUCTO MEDIANTE QR
+
+            $productos = $this->filasCosteo(
+                "SELECT
+
+                    p.id,
+                    p.corp_id,
+                    p.code AS codigo,
+                    p.name AS nombre,
+                    p.unit AS unidad,
+                    p.barcode,
+                    p.brand AS marca,
+                    p.description AS descripcion,
+                    p.image_path,
+                    p.public_price,
+                    p.modo_precio,
+                    p.precio_variable,
+                    p.tipo_producto,
+
+                    c.moneda_principal
+
+                 FROM products p
+
+                 INNER JOIN corporativos c
+                    ON c.corp_id = p.corp_id
+                   AND c.id = 1
+                   AND c.activo = 1
+                   AND c.eliminado = 0
+
+                 WHERE p.qr_token = ?
+                   AND BINARY p.qr_token = BINARY ?
+                   AND p.eliminado = 0
+
+                 LIMIT 2",
+                [
+                    $token,
+                    $token
+                ]
+            );
+
+            if (count($productos) !== 1) {
+
+                throw new DomainException(
+                    "No encontramos un producto disponible para este código QR."
+                );
+            }
+
+            $producto = $productos[0];
+
+            $corp = (string)$producto["corp_id"];
+
+            // VALIDAR MONEDA
+
+            $moneda = strtoupper(
+                trim((string)$producto["moneda_principal"])
+            );
+
+            if (!preg_match('/\A[A-Z]{3}\z/', $moneda)) {
+
+                throw new UnexpectedValueException(
+                    "Moneda del producto no válida."
+                );
+            }
+
+            // DETERMINAR PRECIO PÚBLICO
+
+            $precio = $this->centavosVenta(
+                $producto["public_price"]
+            );
+
+            $precioFijo =
+                $producto["modo_precio"] === "NORMAL" &&
+                (int)$producto["precio_variable"] === 0 &&
+                $precio !== null &&
+                $precio > 0 &&
+                $precio <= 100000000;
+
+            // CONSULTAR DISPONIBILIDAD
+
+            $disponibilidad = "Servicio";
+
+            if ($producto["tipo_producto"] === "PRODUCTO") {
+
+                $stock = $this->stockAlmacen(
+                    $corp,
+                    (int)$producto["id"]
+                );
+
+                $disponibilidad = (float)$stock > 0
+                    ? "Disponible"
+                    : "Consultar disponibilidad";
+            }
+
+            // PREPARAR INFORMACIÓN PÚBLICA
+
+            $datos = [
+
+                "nombre" => (string)$producto["nombre"],
+
+                "codigo" => (string)$producto["codigo"],
+
+                "marca" => (string)$producto["marca"],
+
+                "unidad" => (string)$producto["unidad"],
+
+                "barcode" => (string)$producto["barcode"],
+
+                "descripcion" => (string)$producto["descripcion"],
+
+                "image_path" => (string)$producto["image_path"],
+
+                "tipo_producto" => (string)$producto["tipo_producto"],
+
+                "precio" => $precioFijo
+                    ? number_format($precio / 100, 2, ".", "")
+                    : null,
+
+                "moneda" => $moneda,
+
+                "disponibilidad" => $disponibilidad,
+
+                "fecha_consulta" => date("d/m/Y H:i")
+            ];
+
+            $json = [
+
+                "status" => "ok",
+                "answer" => "Producto consultado correctamente.",
+                "results" => $datos,
+                "code" => 200
+            ];
+
+        } catch (InvalidArgumentException $e) {
+
+            $json = [
+
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 400
+            ];
+
+        } catch (DomainException $e) {
+
+            $json = [
+
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 404
+            ];
+
+        } catch (Throwable $e) {
+
+            error_log(
+                "[SM CORP QR PRODUCTO] " .
+                get_class($e) .
+                " | Código: " . $e->getCode() .
+                " | Línea: " . $e->getLine()
+            );
+
+            $json = [
+
+                "status" => "error",
+                "answer" => "No fue posible consultar el producto.",
+                "code" => 500
+            ];
         }
 
         return $json;

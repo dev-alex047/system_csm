@@ -113,6 +113,18 @@
 
         <section id="vistaVenta" hidden>
 
+            <!-- BIENVENIDA AL CLIENTE -->
+
+            <div class="bienvenida-status">
+
+                <p class="bienvenida-nombre"
+                   id="saludoCliente"></p>
+
+                <p class="bienvenida-mensaje"
+                   id="mensajeBienvenida"></p>
+
+            </div>
+
             <!-- RESUMEN DE LA VENTA -->
 
             <article class="resumen-venta"
@@ -264,6 +276,94 @@
 
         </section>
 
+                <!-- VISTA DE PRODUCTO -->
+
+        <section id="vistaProducto" hidden>
+
+            <article class="tarjeta ficha-producto">
+
+                <!-- FOTOGRAFÍA -->
+
+                <div class="ficha-imagen"
+                     id="imagenProductoQR"></div>
+
+                <!-- INFORMACIÓN GENERAL -->
+
+                <div class="ficha-info">
+
+                    <span class="ficha-tipo"
+                          id="tipoProductoQR"></span>
+
+                    <h1 id="nombreProductoQR"></h1>
+
+                    <p class="ficha-marca"
+                       id="marcaProductoQR"></p>
+
+                    <!-- PRECIO PÚBLICO -->
+
+                    <div class="ficha-precio">
+
+                        <span>Precio público</span>
+
+                        <strong id="precioProductoQR"></strong>
+
+                        <small id="unidadPrecioQR"></small>
+
+                    </div>
+
+                    <span class="ficha-disponibilidad"
+                          id="disponibilidadProductoQR"></span>
+
+                    <!-- ESPECIFICACIONES -->
+
+                    <dl class="ficha-especificaciones">
+
+                        <div>
+
+                            <dt>Código del producto</dt>
+
+                            <dd id="codigoProductoQR"></dd>
+
+                        </div>
+
+                        <div>
+
+                            <dt>Código de barras</dt>
+
+                            <dd id="barcodeProductoQR"></dd>
+
+                        </div>
+
+                        <div>
+
+                            <dt>Unidad de medida</dt>
+
+                            <dd id="unidadProductoQR"></dd>
+
+                        </div>
+
+                    </dl>
+
+                    <!-- DESCRIPCIÓN -->
+
+                    <div class="ficha-descripcion"
+                         id="bloqueDescripcionProducto">
+
+                        <h2>Acerca de este producto</h2>
+
+                        <p id="descripcionProductoQR"></p>
+
+                    </div>
+
+                </div>
+
+            </article>
+
+            <p class="actualizacion-status"
+               id="actualizacionProductoQR"></p>
+
+        </section>
+
         <!-- PIE DE PÁGINA -->
 
         <footer class="pie">
@@ -278,6 +378,94 @@
         </footer>
 
     </main>
+
+        <!-- MODAL DE INFORMACIÓN DEL ARTÍCULO -->
+
+    <dialog class="modal-articulo"
+            id="modalArticuloStatus"
+            aria-labelledby="modalNombreArticulo">
+
+        <div class="modal-cuerpo">
+
+            <header class="modal-encabezado">
+
+                <h2>Detalle del artículo</h2>
+
+                <button type="button"
+                        class="modal-cerrar"
+                        id="cerrarModalArticulo"
+                        aria-label="Cerrar detalle">
+
+                    &times;
+
+                </button>
+
+            </header>
+
+            <div class="modal-imagen"
+                 id="modalImagenArticulo"></div>
+
+            <p class="ficha-marca"
+               id="modalMarcaArticulo"></p>
+
+            <h3 id="modalNombreArticulo"></h3>
+
+            <dl class="ficha-especificaciones">
+
+                <div>
+
+                    <dt>Código</dt>
+
+                    <dd id="modalCodigoArticulo"></dd>
+
+                </div>
+
+                <div>
+
+                    <dt>Código de barras</dt>
+
+                    <dd id="modalBarcodeArticulo"></dd>
+
+                </div>
+
+                <div>
+
+                    <dt>Cantidad adquirida</dt>
+
+                    <dd id="modalCantidadArticulo"></dd>
+
+                </div>
+
+                <div>
+
+                    <dt>Precio unitario de compra</dt>
+
+                    <dd id="modalPrecioArticulo"></dd>
+
+                </div>
+
+            </dl>
+
+            <div class="modal-importe">
+
+                <span>Importe en tu comprobante</span>
+
+                <strong id="modalImporteArticulo"></strong>
+
+            </div>
+
+            <div class="ficha-descripcion"
+                 id="bloqueDescripcionArticulo">
+
+                <h2>Descripción del catálogo</h2>
+
+                <p id="modalDescripcionArticulo"></p>
+
+            </div>
+
+        </div>
+
+    </dialog>
 
     <!-- LIBRERÍAS Y SCRIPTS -->
 

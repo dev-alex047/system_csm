@@ -24,6 +24,26 @@ $(document).ready(function () {
 
     $("#anioStatus").text(new Date().getFullYear());
 
+    // CONTROLAR MODAL DE ARTÍCULOS
+
+    $("#cerrarModalArticulo").on("click", function () {
+
+        cerrarModalArticuloStatus();
+    });
+
+    $("#modalArticuloStatus").on("click", function (e) {
+
+        if (e.target === this) {
+
+            cerrarModalArticuloStatus();
+        }
+    });
+
+    $("#modalArticuloStatus").on("close", function () {
+
+        $("body").removeClass("modal-abierto");
+    });
+
     // ACTUALIZAR INFORMACIÓN
 
     $("#btnActualizar").on("click", function () {
@@ -127,6 +147,8 @@ function obtenerParametrosStatus(ubicacion = window.location) {
 
 function consultarStatus() {
 
+    document.title = "Portal de consulta | SM Corp";
+
     const secuencia = ++secuenciaStatus;
 
     if (solicitudStatus) {
@@ -136,11 +158,19 @@ function consultarStatus() {
         solicitudStatus = null;
     }
 
+    // LIMPIAR CONSULTA ANTERIOR
+
+    cerrarModalArticuloStatus();
+
+    $("#vistaVenta, #vistaProducto").prop("hidden", true);
+
     $("#btnActualizar").prop("hidden", true);
 
-    $("#listaArticulos, #listaPagos").empty();
+    $("#listaArticulos, #listaPagos, #imagenProductoQR").empty();
 
     $("#folioVenta, #saldoVenta, #totalVenta, #pagadoVenta").text("");
+
+    $("#saludoCliente, #mensajeBienvenida").text("");
 
     $("#portal").attr("aria-busy", "false");
 
@@ -172,18 +202,9 @@ function consultarStatus() {
         return;
     }
 
-    // CONSULTA DE PRODUCTO
+    // IDENTIFICAR TIPO DE CONSULTA
 
-    if (qr.tipo === "item") {
-
-        mostrarAvisoStatus(
-            "inicio",
-            "Consulta de producto",
-            "Muy pronto podrás consultar el precio y las especificaciones de este producto."
-        );
-
-        return;
-    }
+    const esProducto = qr.tipo === "item";
 
     // MOSTRAR ESTADO DE CARGA
 
@@ -196,12 +217,19 @@ function consultarStatus() {
     $("#portal").attr("aria-busy", "true");
 
     mostrarAvisoStatus(
+
         "cargando",
-        "Consultando tu venta",
-        "Estamos recuperando la información actualizada de tu comprobante."
+
+        esProducto
+            ? "Consultando producto"
+            : "Consultando tu compra",
+
+        esProducto
+            ? "Estamos recuperando el precio y la información del producto."
+            : "Estamos recuperando la información actualizada de tu comprobante."
     );
 
-    // CONSULTAR INFORMACIÓN DESDE EL SERVIDOR
+    // CONSULTAR INFORMACIÓN DEL SERVIDOR
 
     solicitudStatus = $.ajax({
 
@@ -213,7 +241,10 @@ function consultarStatus() {
 
         data: {
 
-            action: "consultarVentaQR",
+            action: esProducto
+                ? "consultarProductoQR"
+                : "consultarVentaQR",
+
             token: qr.token
         },
 
@@ -223,14 +254,26 @@ function consultarStatus() {
                 return;
             }
 
-            if (json && json.status === "ok" && json.results) {
+            if (
+                json &&
+                json.status === "ok" &&
+                json.results
+            ) {
 
-                mostrarVentaStatus(json.results);
+                if (esProducto) {
+
+                    mostrarProductoStatus(json.results);
+
+                } else {
+
+                    mostrarVentaStatus(json.results);
+                }
 
             } else {
 
                 mostrarErrorStatus(
-                    json ? json.code || 500 : 500
+                    json ? json.code || 500 : 500,
+                    qr.tipo
                 );
             }
         },
@@ -244,7 +287,10 @@ function consultarStatus() {
                 return;
             }
 
-            mostrarErrorStatus(xhr.status);
+            mostrarErrorStatus(
+                estado === "parsererror" ? 500 : xhr.status,
+                qr.tipo
+            );
         },
 
         complete: function () {
@@ -266,7 +312,7 @@ function consultarStatus() {
 
 function mostrarAvisoStatus(estado, titulo, descripcion) {
 
-    $("#vistaVenta").prop("hidden", true);
+    $("#vistaVenta, #vistaProducto").prop("hidden", true);
 
     $("#vistaAviso")
         .attr("data-estado", estado)
@@ -289,10 +335,15 @@ function mostrarAvisoStatus(estado, titulo, descripcion) {
 }
 
 // MOSTRAR ERRORES DE CONSULTA
+function mostrarErrorStatus(codigo, tipo = "ticket") {
 
-function mostrarErrorStatus(codigo) {
+    const esProducto = tipo === "item";
 
-    let titulo = "No pudimos consultar tu venta";
+    let titulo = esProducto
+
+        ? "No pudimos consultar el producto"
+
+        : "No pudimos consultar tu compra";
 
     let descripcion =
         "Intenta actualizar la página dentro de unos momentos.";
@@ -304,16 +355,23 @@ function mostrarErrorStatus(codigo) {
             titulo = "Código QR no válido";
 
             descripcion =
-                "Escanea nuevamente el código de tu comprobante.";
+                "Escanea nuevamente el código QR.";
 
             break;
 
         case 404:
 
-            titulo = "Venta no disponible";
+            titulo = esProducto
 
-            descripcion =
-                "No encontramos una venta disponible para este código QR.";
+                ? "Producto no disponible"
+
+                : "Comprobante no disponible";
+
+            descripcion = esProducto
+
+                ? "No encontramos un producto disponible para este código QR."
+
+                : "No encontramos un comprobante disponible para este código QR.";
 
             break;
 
@@ -322,7 +380,7 @@ function mostrarErrorStatus(codigo) {
             titulo = "Información en revisión";
 
             descripcion =
-                "Por el momento no podemos verificar los importes de tu comprobante.";
+                "Por el momento no podemos verificar esta información.";
 
             break;
 
@@ -388,6 +446,38 @@ function mostrarVentaStatus(datos) {
     );
 
     const cancelada = datos.estado === "CANCELADA";
+
+    // PERSONALIZAR BIENVENIDA
+
+    const nombreCliente = String(
+        datos.nombre_cliente || ""
+    ).trim();
+
+    $("#saludoCliente").text(
+
+        cancelada
+
+            ? "Consulta de tu comprobante"
+
+            : nombreCliente
+
+                ? "¡Hola, " + nombreCliente + "!"
+
+                : "¡Gracias por tu compra!"
+    );
+
+    $("#mensajeBienvenida").text(
+
+        cancelada
+
+            ? "Consulta el estado actual de esta operación."
+
+            : nombreCliente
+
+                ? "Gracias por tu compra. Aquí tienes los detalles de tu comprobante."
+
+                : "Aquí puedes consultar los detalles de tu comprobante."
+    );
 
     $("#bloqueImportes").prop("hidden", cancelada);
     $("#detallesVenta").prop("hidden", cancelada);
@@ -495,6 +585,8 @@ function mostrarVentaStatus(datos) {
 
 // MOSTRAR ARTÍCULOS DE LA VENTA
 
+// MOSTRAR PRODUCTOS Y SERVICIOS DE LA VENTA
+
 function mostrarArticulosStatus(articulos, moneda) {
 
     const lista = $("#listaArticulos").empty();
@@ -512,7 +604,9 @@ function mostrarArticulosStatus(articulos, moneda) {
         }).format(Number(articulo.cantidad));
 
         const unidad = articulo.unidad
+
             ? " " + articulo.unidad
+
             : "";
 
         const descripcion = cantidad + unidad + " × " +
@@ -523,29 +617,60 @@ function mostrarArticulosStatus(articulos, moneda) {
                 4
             );
 
+        // CREAR ARTÍCULO
+
         const fila = $("<li>", {
 
-            class: "movimiento"
+            class: "articulo-status"
         });
 
-        const texto = $("<div>", {
+        const boton = $("<button>", {
 
-            class: "movimiento-texto"
+            type: "button",
+
+            class: "articulo-boton",
+
+            "aria-haspopup": "dialog"
+        });
+
+        // MOSTRAR FOTOGRAFÍA
+
+        const foto = $("<span>", {
+
+            class: "articulo-foto"
+        });
+
+        foto.appendTo(boton);
+
+        cargarImagenStatus(
+            foto,
+            articulo.image_path,
+            articulo.nombre,
+            true
+        );
+
+        // INFORMACIÓN DEL ARTÍCULO
+
+        const texto = $("<span>", {
+
+            class: "articulo-texto"
         });
 
         $("<strong>").text(
             articulo.nombre
         ).appendTo(texto);
 
-        $("<span>").text(
+        $("<small>").text(
             descripcion
         ).appendTo(texto);
 
-        texto.appendTo(fila);
+        texto.appendTo(boton);
 
-        $("<div>", {
+        // IMPORTE
 
-            class: "movimiento-importe"
+        $("<span>", {
+
+            class: "articulo-importe"
 
         }).text(
 
@@ -554,11 +679,145 @@ function mostrarArticulosStatus(articulos, moneda) {
                 moneda
             )
 
-        ).appendTo(fila);
+        ).appendTo(boton);
+
+        // INDICADOR DE DETALLE
+
+        $("<span>", {
+
+            class: "articulo-flecha",
+
+            "aria-hidden": "true"
+
+        }).text("›").appendTo(boton);
+
+        // ABRIR MODAL
+
+        boton.on("click", function () {
+
+            abrirModalArticuloStatus(
+                articulo,
+                moneda
+            );
+        });
+
+        boton.appendTo(fila);
 
         fila.appendTo(lista);
-
     });
+}
+
+// MOSTRAR CAMPO OPCIONAL DE INFORMACIÓN
+
+function mostrarCampoStatus(selector, valor) {
+
+    const texto = String(valor ?? "").trim();
+
+    $(selector)
+        .text(texto)
+        .closest("div")
+        .prop("hidden", !texto);
+}
+
+
+// ABRIR DETALLE DEL ARTÍCULO
+
+function abrirModalArticuloStatus(articulo, moneda) {
+
+    const modal = $("#modalArticuloStatus")[0];
+
+    if (!modal || modal.open) {
+        return;
+    }
+
+    $("#modalNombreArticulo").text(
+        articulo.nombre || "Artículo"
+    );
+
+    $("#modalMarcaArticulo")
+        .text(articulo.marca || "")
+        .prop("hidden", !articulo.marca);
+
+    mostrarCampoStatus(
+        "#modalCodigoArticulo",
+        articulo.codigo
+    );
+
+    mostrarCampoStatus(
+        "#modalBarcodeArticulo",
+        articulo.barcode
+    );
+
+    const cantidad = new Intl.NumberFormat("es-MX", {
+
+        maximumFractionDigits: 6
+
+    }).format(Number(articulo.cantidad));
+
+    $("#modalCantidadArticulo").text(
+
+        cantidad + (
+
+            articulo.unidad
+                ? " " + articulo.unidad
+                : ""
+        )
+    );
+
+    $("#modalPrecioArticulo").text(
+
+        formatearMonedaStatus(
+            articulo.precio,
+            moneda,
+            4
+        )
+    );
+
+    $("#modalImporteArticulo").text(
+
+        formatearMonedaStatus(
+            articulo.importe,
+            moneda
+        )
+    );
+
+    const descripcion = String(
+        articulo.descripcion || ""
+    ).trim();
+
+    $("#modalDescripcionArticulo").text(descripcion);
+
+    $("#bloqueDescripcionArticulo").prop(
+        "hidden",
+        !descripcion
+    );
+
+    cargarImagenStatus(
+        "#modalImagenArticulo",
+        articulo.image_path,
+        articulo.nombre
+    );
+
+    // MOSTRAR VENTANA
+
+    modal.showModal();
+
+    $("body").addClass("modal-abierto");
+}
+
+
+// CERRAR DETALLE DEL ARTÍCULO
+
+function cerrarModalArticuloStatus() {
+
+    const modal = $("#modalArticuloStatus")[0];
+
+    if (modal && modal.open) {
+
+        modal.close();
+    }
+
+    $("body").removeClass("modal-abierto");
 }
 
 // MOSTRAR HISTORIAL DE PAGOS
@@ -717,4 +976,199 @@ function formatearMetodoStatus(metodo) {
         metodos,
         metodo
     ) ? metodos[metodo] : "No especificado";
+}
+
+// CARGAR FOTOGRAFÍA DE PRODUCTO
+
+function cargarImagenStatus(contenedor, ruta, nombre = "", miniatura = false) {
+
+    const elemento = $(contenedor).empty();
+
+    const respaldo = $("<span>", {
+
+        class: "imagen-respaldo",
+
+        "aria-hidden": "true"
+
+    }).text("Sin foto");
+
+    respaldo.appendTo(elemento);
+
+    // VALIDAR RUTA GENERADA POR EL SISTEMA
+
+    if (
+        typeof ruta !== "string" ||
+        !/^uploads\/(?:products|productos)\/[a-f0-9]{32}\.jpg$/.test(ruta)
+    ) {
+
+        return;
+    }
+
+    const imagen = $("<img>", {
+
+        alt: miniatura ? "" : nombre,
+
+        loading: miniatura ? "lazy" : "eager",
+
+        decoding: "async"
+    });
+
+    imagen.on("load", function () {
+
+        $(this).addClass("imagen-cargada");
+
+        respaldo.prop("hidden", true);
+    });
+
+    imagen.on("error", function () {
+
+        $(this).remove();
+
+        respaldo.prop("hidden", false);
+    });
+
+    imagen.appendTo(elemento);
+
+    imagen.attr(
+        "src",
+        "../backend/" + ruta
+    );
+}
+
+// MOSTRAR INFORMACIÓN PÚBLICA DEL PRODUCTO
+
+function mostrarProductoStatus(datos) {
+
+    if (
+        !datos ||
+        typeof datos.nombre !== "string" ||
+        !datos.nombre.trim() ||
+        !/^[A-Z]{3}$/.test(datos.moneda)
+    ) {
+
+        mostrarErrorStatus(500, "item");
+
+        return;
+    }
+
+    const precioFijo = datos.precio !== null &&
+        datos.precio !== undefined &&
+        String(datos.precio).trim() !== "" &&
+        Number.isFinite(Number(datos.precio)) &&
+        Number(datos.precio) > 0;
+
+    // MOSTRAR INFORMACIÓN PRINCIPAL
+
+    $("#tipoProductoQR").text(
+
+        datos.tipo_producto === "SERVICIO"
+
+            ? "Servicio"
+
+            : "Producto"
+    );
+
+    $("#nombreProductoQR").text(datos.nombre);
+
+    $("#marcaProductoQR")
+        .text(datos.marca || "")
+        .prop("hidden", !datos.marca);
+
+    // MOSTRAR PRECIO PÚBLICO
+
+    $("#precioProductoQR").text(
+
+        precioFijo
+
+            ? formatearMonedaStatus(
+                datos.precio,
+                datos.moneda
+            )
+
+            : "Consultar precio"
+    );
+
+    $("#unidadPrecioQR").text(
+
+        precioFijo
+
+            ? datos.moneda + (
+                datos.unidad ? " / " + datos.unidad : ""
+            )
+
+            : "Precio sujeto a cotización"
+    );
+
+    // MOSTRAR DISPONIBILIDAD
+
+    const disponibilidad = datos.disponibilidad ||
+        "Consultar disponibilidad";
+
+    $("#disponibilidadProductoQR")
+        .text(disponibilidad)
+        .attr(
+            "data-disponible",
+            disponibilidad === "Disponible"
+                ? "true"
+                : "false"
+        );
+
+    // MOSTRAR ESPECIFICACIONES
+
+    mostrarCampoStatus(
+        "#codigoProductoQR",
+        datos.codigo
+    );
+
+    mostrarCampoStatus(
+        "#barcodeProductoQR",
+        datos.barcode
+    );
+
+    mostrarCampoStatus(
+        "#unidadProductoQR",
+        datos.unidad
+    );
+
+    // MOSTRAR DESCRIPCIÓN
+
+    const descripcion = String(
+        datos.descripcion || ""
+    ).trim();
+
+    $("#descripcionProductoQR").text(descripcion);
+
+    $("#bloqueDescripcionProducto").prop(
+        "hidden",
+        !descripcion
+    );
+
+    // MOSTRAR FOTOGRAFÍA
+
+    cargarImagenStatus(
+        "#imagenProductoQR",
+        datos.image_path,
+        datos.nombre
+    );
+
+    // ÚLTIMA CONSULTA
+
+    $("#actualizacionProductoQR").text(
+
+        "Información consultada a las " +
+
+        new Date().toLocaleTimeString("es-MX", {
+
+            hour: "2-digit",
+            minute: "2-digit"
+        })
+    );
+
+    // MOSTRAR VISTA DEL PRODUCTO
+
+    $("#vistaAviso, #vistaVenta").prop("hidden", true);
+
+    $("#vistaProducto").prop("hidden", false);
+
+    document.title = datos.nombre + " | SM Corp";
 }

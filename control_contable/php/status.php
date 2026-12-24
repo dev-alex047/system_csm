@@ -39,6 +39,7 @@ try {
             // CONSULTAR VENTA MEDIANTE QR
 
             case "consultarVentaQR":
+            case "consultarProductoQR":
 
                 $token = $_POST["token"] ?? null;
 
@@ -62,7 +63,11 @@ try {
 
                 $consultas = new consultas(null, true);
 
-                $json = $consultas->consultarVentaQR($_POST);
+                if ($action === "consultarVentaQR") {
+                    $json = $consultas->consultarVentaQR($_POST);
+                } else {
+                    $json = $consultas->consultarProductoQR($_POST);
+                }
 
                 break;
 
