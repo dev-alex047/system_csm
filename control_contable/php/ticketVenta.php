@@ -198,7 +198,8 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
 
             $qr = new QR();
 
-            $archivo = $qr->generarArchivoTemporal($url);
+            //$archivo = $qr->generarArchivoTemporal($url);
+            $archivo = $qr->generarArchivoTemporal($url, 600, true);
 
             try {
 

@@ -8,6 +8,7 @@ use Endroid\QrCode\ErrorCorrectionLevel;
 use Endroid\QrCode\RoundBlockSizeMode;
 use Endroid\QrCode\Writer\PngWriter;
 use Endroid\QrCode\Color\Color;
+use Endroid\QrCode\Logo\Logo;
 
 require_once dirname(__DIR__, 2) . '/vendor/autoload.php';
 
@@ -26,11 +27,45 @@ class QR {
         $this->writer = new PngWriter();
     }
 
+    // OBTENER LOGOTIPO CORPORATIVO PARA EL QR
+
+    private function obtenerLogo(int $tamano): ?Logo {
+
+        $ruta = __DIR__ . '/../recursos/logo.png';
+
+        if (!is_file($ruta) || !is_readable($ruta)) {
+
+            error_log(
+                'No se encontró el logotipo corporativo para el QR.'
+            );
+
+            return null;
+        }
+
+        $info = @getimagesize($ruta);
+
+        if (!$info || ($info['mime'] ?? '') !== 'image/png') {
+
+            error_log(
+                'El logotipo corporativo del QR no es un PNG válido.'
+            );
+
+            return null;
+        }
+
+        return new Logo(
+            path: $ruta,
+            resizeToWidth: (int) round($tamano * 0.15),
+            punchoutBackground: true
+        );
+    }
+
     // GENERAR CÓDIGO QR EN FORMATO PNG
 
     public function generarPNG(
         string $contenido,
-        int $tamano = 400
+        int $tamano = 400,
+        bool $conLogo = false
     ): string {
 
         if (trim($contenido) === '') {
@@ -71,10 +106,14 @@ class QR {
             );
         }
 
+        // PREPARAR LOGOTIPO CORPORATIVO
+
+        $logo = $conLogo ? $this->obtenerLogo($tamano) : null;
+
         $qr = new QrCode(
             data: $contenido,
             encoding: new Encoding('UTF-8'),
-            errorCorrectionLevel: ErrorCorrectionLevel::Medium,
+            errorCorrectionLevel: $logo !== null ? ErrorCorrectionLevel::High : ErrorCorrectionLevel::Medium,
             size: $tamano,
             margin: (int) ceil($tamano * 0.20),
             roundBlockSizeMode: RoundBlockSizeMode::Margin,
@@ -82,12 +121,13 @@ class QR {
             backgroundColor: new Color(255, 255, 255)
         );
 
-        return $this->writer->write($qr)->getString();
+        //return $this->writer->write($qr)->getString();
+        return $this->writer->write($qr, $logo)->getString();
     }
 
     // GENERAR CÓDIGO QR COMO DATA URI
 
-    public function generarDataUri(
+    public function generarDataUri_old(
         string $contenido,
         int $tamano = 400
     ): string {
@@ -97,16 +137,35 @@ class QR {
         );
     }
 
-        // GENERAR ARCHIVO TEMPORAL PARA DOCUMENTOS PDF
+    // GENERAR CÓDIGO QR COMO DATA URI
+
+    public function generarDataUri(
+        string $contenido,
+        int $tamano = 400,
+        bool $conLogo = false
+    ): string {
+
+        return 'data:image/png;base64,' . base64_encode(
+            $this->generarPNG(
+                $contenido,
+                $tamano,
+                $conLogo
+            )
+        );
+    }
+
+    // GENERAR ARCHIVO TEMPORAL PARA DOCUMENTOS PDF
 
     public function generarArchivoTemporal(
         string $contenido,
-        int $tamano = 600
+        int $tamano = 600,
+        bool $conLogo = false
     ): string {
 
         $imagen = $this->generarPNG(
             $contenido,
-            $tamano
+            $tamano,
+            $conLogo
         );
 
         $archivo = @tempnam(

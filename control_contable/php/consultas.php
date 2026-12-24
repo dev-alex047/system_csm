@@ -8710,9 +8710,9 @@ INNER JOIN sales s
 
                 $qr = new QR();
 
-                $venta["qr_data_uri"] = $qr->generarDataUri(
-                    $venta["qr_url"]
-                );
+                //$venta["qr_data_uri"] = $qr->generarDataUri($venta["qr_url"]);
+
+                $venta["qr_data_uri"] = $qr->generarDataUri($venta["qr_url"], 600, true);
                 $json["status"] = "ok";
                 $json["answer"] = "Ticket consultado correctamente.";
                 $json["results"] = [
