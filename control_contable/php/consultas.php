@@ -13,7 +13,7 @@ class consultas {
         "GRAFITO",
         "GRIS"
     ];
-    private const URL_CONSULTA_VENTA = 'https://sanmncorp.com/control_contable/status.html';
+   private const URL_CONSULTA_QR = 'https://sanmncorp.com/control_contable/status.html';
 
     private $conn;
 
@@ -4464,7 +4464,7 @@ if (($opciones["solo_configuracion"] ?? "") === "1") {
             $venta = [
                 "id" => 0,
                 "note_folio" => "EJEMPLO",
-                "qr_url" => self::URL_CONSULTA_VENTA . "#demo=1",
+                "qr_url" => self::URL_CONSULTA_QR . "#demo=1",
                 "client_name" => "Cliente de ejemplo",
                 "client_address" => "Recoger en patio",
                 "client_phone" => "",
@@ -19952,7 +19952,7 @@ public function getProducto(array $data = []): array {
 
             }
 
-            unset($producto["corp_id"]);
+            unset($producto["corp_id"], $producto["qr_token"]);
 
             $producto["id"] = (int)$producto["id"];
             $producto["precio1"] = $producto["public_price"];
@@ -20049,6 +20049,166 @@ $presentaciones = array_values(array_filter(
 
     return $json;
 }
+
+    // GENERAR CÓDIGO QR DEL PRODUCTO
+
+    public function compartirProducto(
+        array $data = [],
+        bool $generarQR = false
+    ): array {
+
+        $json = [];
+
+        $json = $this->operacionProducto(
+
+            function (string $corp) use ($data, $generarQR): array {
+
+                $id = $this->enteroProducto(
+                    $data["id"] ?? 0,
+                    "id",
+                    1
+                );
+
+                // CONSULTAR PRODUCTO DEL CORPORATIVO
+
+                $sql = "SELECT
+                            id,
+                            name,
+                            code,
+                            unit,
+                            tipo_producto,
+                            modo_precio,
+                            qr_token
+
+                        FROM products
+
+                        WHERE corp_id = ?
+                          AND id = ?
+                          AND eliminado = 0
+
+                        LIMIT 1";
+
+                $producto = $this->filaCosteo(
+                    $sql,
+                    [$corp, $id]
+                );
+
+                if (!$producto) {
+
+                    throw new OutOfBoundsException(
+                        "El producto no existe o fue eliminado."
+                    );
+                }
+
+                $token = $producto["qr_token"];
+
+                // GENERAR TOKEN ÚNICAMENTE SI NO EXISTE
+
+                if ($token === null || $token === "") {
+
+                    $nuevoToken = $this->generarTokenQRProducto(
+                        $id,
+                        $corp
+                    );
+
+                    $stmt = $this->ejecutarSqlVenta(
+
+                        "UPDATE products
+
+                         SET qr_token = ?
+
+                         WHERE corp_id = ?
+                           AND id = ?
+                           AND eliminado = 0
+                           AND (
+                               qr_token IS NULL OR qr_token = ''
+                           )",
+
+                        "ssi",
+
+                        [
+                            $nuevoToken,
+                            $corp,
+                            $id
+                        ]
+                    );
+
+                    $stmt->close();
+
+                    // RECUPERAR EL TOKEN DEFINITIVO
+
+                    $producto = $this->filaCosteo(
+                        $sql,
+                        [$corp, $id]
+                    );
+
+                    if (!$producto) {
+
+                        throw new OutOfBoundsException(
+                            "El producto ya no está disponible."
+                        );
+                    }
+
+                    $token = $producto["qr_token"];
+                }
+
+                // VALIDAR TOKEN DE CONSULTA
+
+                if (
+                    !is_string($token) ||
+                    !preg_match('/\A[A-Za-z0-9_-]{22}\z/', $token)
+                ) {
+
+                    throw new RuntimeException(
+                        "No fue posible obtener el código QR del producto."
+                    );
+                }
+
+                                // CONSTRUIR ENLACE DE CONSULTA
+
+                $url = self::URL_CONSULTA_QR
+                    . '?p='
+                    . rawurlencode($token);
+
+                // PREPARAR INFORMACIÓN DEL PRODUCTO
+
+                $resultado = [
+                    "id" => (int)$producto["id"],
+                    "name" => $producto["name"],
+                    "code" => $producto["code"],
+                    "unit" => $producto["unit"],
+                    "tipo_producto" => $producto["tipo_producto"],
+                    "modo_precio" => $producto["modo_precio"],
+                    "qr_url" => $url
+                ];
+
+                // GENERAR IMAGEN QR ÚNICAMENTE CUANDO SE SOLICITE
+
+                if ($generarQR) {
+
+                    require_once __DIR__ . '/qr.php';
+
+                    $qr = new QR();
+
+                    $resultado["qr_data_uri"] = $qr->generarDataUri(
+                        $url,
+                        600,
+                        true
+                    );
+                }
+
+                return $resultado;
+
+            },
+
+            $generarQR
+                ? "Código QR generado correctamente."
+                : "Enlace del producto generado correctamente."
+
+        );
+
+        return $json;
+    }
 
 private function preciosProducto(
     array $data,
@@ -23527,7 +23687,10 @@ public function cambiarEstadoCotizacion(array $data = []): array {
     
     // GENERAR TOKEN QR DE LA VENTA
 
-    private function generarTokenQRVenta(
+    // GENERAR TOKEN QR
+
+    private function generarTokenQR(
+        string $tipo,
         int $id,
         string $corp
     ): string {
@@ -23537,9 +23700,20 @@ public function cambiarEstadoCotizacion(array $data = []): array {
         if ($id <= 0 || $corp === '') {
 
             throw new InvalidArgumentException(
-                "Datos de venta no válidos."
+                "Datos no válidos para generar el código QR."
             );
         }
+
+        $contexto = match ($tipo) {
+
+            "venta" => "smcorp:qr:venta:v1",
+
+            "producto" => "smcorp:qr:producto:v1",
+
+            default => throw new InvalidArgumentException(
+                "Tipo de código QR no válido."
+            )
+        };
 
         $clave = csmEnv('QR_HASH_SECRET');
 
@@ -23555,7 +23729,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
         $contenido = json_encode(
             [
-                'smcorp:qr:venta:v1',
+                $contexto,
                 $corp,
                 $id
             ],
@@ -23578,6 +23752,34 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                 '-_'
             ),
             '='
+        );
+    }
+
+    // GENERAR TOKEN QR DE LA VENTA
+
+    private function generarTokenQRVenta(
+        int $id,
+        string $corp
+    ): string {
+
+        return $this->generarTokenQR(
+            "venta",
+            $id,
+            $corp
+        );
+    }
+
+    // GENERAR TOKEN QR DEL PRODUCTO
+
+    private function generarTokenQRProducto(
+        int $id,
+        string $corp
+    ): string {
+
+        return $this->generarTokenQR(
+            "producto",
+            $id,
+            $corp
         );
     }
 
@@ -23665,7 +23867,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             );
         }
 
-        return self::URL_CONSULTA_VENTA
+        return self::URL_CONSULTA_QR
             . '#v='
             . rawurlencode($token);
     }

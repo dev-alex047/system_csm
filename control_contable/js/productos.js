@@ -1,7 +1,3 @@
-/* ==========================================
-   ADMINISTRACIÓN DE PRODUCTOS
-========================================== */
-
 const estadoProductos = {
 
     vista: "listado",
@@ -46,7 +42,7 @@ consultaBarcode: null
 };
 
 
-function apiProductos(action, datos = {}) {
+function apiProductos(action, datos = {}, timeout = 0) {
 
     return $.ajax({
 
@@ -57,6 +53,8 @@ function apiProductos(action, datos = {}) {
         dataType: "json",
 
         cache: false,
+
+        timeout: timeout,
 
         data: {
             ...datos,
@@ -236,6 +234,8 @@ function renderAdminProductos() {
 }
 
 async function renderListadoProductos() {
+
+    limpiarMenusProductos();
 
     const p = estadoProductos;
     cancelarConsultaBarcodeProducto();
@@ -559,7 +559,7 @@ $("#btnNuevoProducto, #productosClasificacion")
 }
 
 async function consultarListadoProductos(pagina = 1) {
-
+   
     const p = estadoProductos;
 
     if (
@@ -571,6 +571,8 @@ async function consultarListadoProductos(pagina = 1) {
         p.guardando
 
     ) return;
+
+    limpiarMenusProductos();
 
     const peticion = ++p.peticion;
 
@@ -803,11 +805,12 @@ $identidad.append($miniatura);
 
                 type: "button",
 
-                class: "prod-nombre js-prod-editar",
+                class: "prod-nombre js-prod-ver",
 
                 text: producto.name
 
-            }).attr("data-id", producto.id),
+            }).attr("data-id", producto.id)
+              .data("producto", producto),
 
             $("<small>", {
 
@@ -865,41 +868,7 @@ $identidad.append($miniatura);
 
         // ACCIONES
 
-        const $editar = $("<button>", {
-
-            type: "button",
-
-            class: "btn prod-btn-icono js-prod-editar",
-
-            title: "Editar",
-
-            "aria-label": "Editar " + producto.name
-
-        }).attr("data-id", producto.id);
-
-        $editar.append(
-
-            $("<i>", {class: "bi bi-pencil-square"})
-
-        );
-
-        const $eliminar = $("<button>", {
-
-            type: "button",
-
-            class: "btn prod-btn-icono prod-btn-eliminar js-prod-eliminar",
-
-            title: "Eliminar",
-
-            "aria-label": "Eliminar " + producto.name
-
-        }).data("producto", producto);
-
-        $eliminar.append(
-
-            $("<i>", {class: "bi bi-trash3"})
-
-        );
+        const $acciones = menuAccionesProducto(producto);
 
 
         // RENGLÓN
@@ -946,15 +915,7 @@ $identidad.append($miniatura);
 
                 }),
 
-                $("<td>").append(
-
-                    $("<div>", {
-
-                        class: "prod-acciones"
-
-                    }).append($editar, $eliminar)
-
-                )
+                $("<td>").append($acciones)
 
             )
 
@@ -963,6 +924,1081 @@ $identidad.append($miniatura);
     });
 
 }
+
+function menuAccionesProducto(producto) {
+
+    const $boton = $("<button>", {
+        type: "button",
+        class: "btn prod-acciones-toggle dropdown-toggle",
+        "data-bs-toggle": "dropdown",
+        "aria-expanded": "false",
+        "aria-label": "Acciones de " + producto.name
+    }).attr("data-bs-config", JSON.stringify({
+        popperConfig: {
+            strategy: "fixed"
+        }
+    })).append(
+        $("<span>").text("Acciones")
+    );
+
+    const $menu = $("<ul>", {
+        class: "dropdown-menu dropdown-menu-end prod-acciones-menu"
+    });
+
+    const opciones = [
+        ["Ver ficha", "bi-eye", "js-prod-ver"],
+        ["Editar producto", "bi-pencil-square", "js-prod-editar"],
+        ["Compartir producto", "bi-share", "js-prod-compartir"],
+        ["Generar código QR", "bi-qr-code", "js-prod-qr"],
+        ["Eliminar producto", "bi-trash3", "js-prod-eliminar text-danger"]
+    ];
+
+    opciones.forEach(function(opcion, index) {
+
+        if (index === opciones.length - 1) {
+
+            $menu.append(
+                $("<li>").append(
+                    $("<hr>", {
+                        class: "dropdown-divider"
+                    })
+                )
+            );
+        }
+
+        const $accion = $("<button>", {
+            type: "button",
+            class: "dropdown-item " + opcion[2],
+            "data-id": producto.id
+        }).data("producto", producto).append(
+
+            $("<i>", {
+                class: "bi " + opcion[1],
+                "aria-hidden": "true"
+            }),
+
+            $("<span>").text(opcion[0])
+
+        );
+
+        $menu.append(
+            $("<li>").append($accion)
+        );
+    });
+
+    return $("<div>", {
+        class: "dropdown prod-acciones"
+    }).append($boton, $menu);
+}
+
+function validarUrlCompartirProducto(valor) {
+
+    const url = new URL(valor);
+
+    if (
+        url.origin !== "https://sanmncorp.com" ||
+        url.pathname !== "/control_contable/status.html" ||
+        url.username ||
+        url.password ||
+        url.hash ||
+        url.searchParams.getAll("p").length !== 1 ||
+        !/^[A-Za-z0-9_-]{22}$/.test(
+            url.searchParams.get("p") || ""
+        )
+    ) {
+
+        throw new Error(
+            "El enlace del producto no es válido."
+        );
+    }
+
+    return url.href;
+}
+
+
+function esImagenQRProducto(valor) {
+
+    return typeof valor === "string" &&
+        valor.length <= 2000000 &&
+        /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(valor);
+}
+
+function abrirPanelProducto(producto, vista = "ficha") {
+
+    const p = estadoProductos;
+    const id = Number(producto?.id);
+
+    if (
+        !p.abierto ||
+        p.guardando ||
+        p.vista !== "listado" ||
+        !Number.isSafeInteger(id) ||
+        id <= 0
+    ) return;
+
+    const peticion = p.peticion;
+
+    let solicitud = null;
+    let datos = null;
+    let cerrado = false;
+    let modoActual = vista;
+    let preparando = false;
+
+    return alertaProductos({
+
+        title: "Producto",
+
+        width: 560,
+
+        showConfirmButton: false,
+        showCloseButton: true,
+
+        closeButtonAriaLabel: "Cerrar ficha",
+
+        allowOutsideClick: false,
+
+        keydownListenerCapture: true,
+
+        returnFocus: false,
+
+        customClass: {
+            popup: "prod-panel-popup",
+            htmlContainer: "prod-panel-contenido"
+        },
+
+        html: `
+
+            <div class="prod-panel-identidad">
+
+                <div class="prod-panel-foto">
+                    <i class="bi bi-box-seam"></i>
+                </div>
+
+                <div class="prod-panel-info">
+
+                    <strong class="js-panel-nombre"></strong>
+
+                    <small class="js-panel-meta"></small>
+
+                    <b class="js-panel-precio"></b>
+
+                </div>
+
+            </div>
+
+            <div class="prod-panel-tabs"
+                 role="group"
+                 aria-label="Opciones del producto">
+
+                <button type="button" data-modo="ficha">
+                    <i class="bi bi-info-circle"></i>
+                    Ficha
+                </button>
+
+                <button type="button" data-modo="enlace">
+                    <i class="bi bi-share"></i>
+                    Compartir
+                </button>
+
+                <button type="button" data-modo="qr">
+                    <i class="bi bi-qr-code"></i>
+                    QR
+                </button>
+
+            </div>
+
+            <div class="prod-panel-cargando d-none" role="status">
+
+                <span class="spinner-border spinner-border-sm"
+                      aria-hidden="true">
+                </span>
+
+                Preparando consulta...
+
+            </div>
+
+            <div class="alert alert-warning d-none js-panel-error"
+                 role="alert">
+
+                <div class="js-panel-error-texto"></div>
+
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary mt-2 js-panel-reintentar">
+
+                    Reintentar
+
+                </button>
+
+            </div>
+
+            <!-- FICHA DEL PRODUCTO -->
+
+            <div data-panel="ficha" class="d-none">
+
+                <dl class="prod-panel-datos">
+
+                    <dt>Código interno</dt>
+                    <dd data-campo="code"></dd>
+
+                    <dt>Unidad</dt>
+                    <dd data-campo="unit"></dd>
+
+                    <dt>Marca</dt>
+                    <dd data-campo="brand"></dd>
+
+                    <dt>Clasificación</dt>
+                    <dd data-campo="classification"></dd>
+
+                    <dt>Código de barras</dt>
+                    <dd data-campo="barcode"></dd>
+
+                    <dt>Existencias</dt>
+                    <dd data-campo="stock"></dd>
+
+                </dl>
+
+            </div>
+
+            <!-- COMPARTIR PRODUCTO -->
+
+            <div data-panel="enlace" class="d-none">
+
+                <label class="form-label"
+                       for="prodEnlacePublico">
+
+                    Enlace del producto
+
+                </label>
+
+                <input class="form-control prod-panel-url"
+                       id="prodEnlacePublico"
+                       readonly>
+
+                <div class="prod-panel-botones">
+
+                    <button type="button"
+                            class="btn prod-panel-principal js-panel-copiar">
+
+                        <i class="bi bi-copy"></i>
+                        Copiar enlace
+
+                    </button>
+
+                    <a class="btn prod-panel-whatsapp js-panel-whatsapp"
+                       target="_blank"
+                       rel="noopener noreferrer">
+
+                        <i class="bi bi-whatsapp"></i>
+                        Compartir por WhatsApp
+
+                    </a>
+
+                    <button type="button"
+                            class="btn btn-outline-secondary d-none js-panel-nativo">
+
+                        <i class="bi bi-share"></i>
+                        Más opciones para compartir
+
+                    </button>
+
+                </div>
+
+            </div>
+
+            <!-- ETIQUETA DEL PRODUCTO -->
+
+            <div data-panel="qr" class="d-none">
+
+                <div class="prod-panel-etiqueta">
+
+                    <img class="js-panel-qr"
+                         alt="Código QR del producto">
+
+                    <div>
+
+                        <strong class="js-panel-etiqueta-nombre"></strong>
+
+                        <small class="js-panel-etiqueta-codigo"></small>
+
+                        <span>Escanea para consultar</span>
+
+                    </div>
+
+                </div>
+
+                <div class="prod-panel-impresion">
+
+                    <div>
+
+                        <strong>Etiqueta adhesiva</strong>
+
+                        <small>60 × 40 mm</small>
+
+                    </div>
+
+                    <div>
+
+                        <label for="prodCopiasEtiqueta">
+                            Copias
+                        </label>
+
+                        <input type="number"
+                               class="form-control"
+                               id="prodCopiasEtiqueta"
+                               min="1"
+                               max="50"
+                               step="1"
+                               value="1">
+
+                    </div>
+
+                </div>
+
+                <div class="prod-panel-botones">
+
+                    <button type="button"
+                            class="btn prod-panel-principal js-panel-imprimir">
+
+                        <i class="bi bi-printer"></i>
+                        Imprimir etiqueta
+
+                    </button>
+
+                    <a class="btn btn-outline-secondary js-panel-descargar">
+
+                        <i class="bi bi-download"></i>
+                        Descargar QR
+
+                    </a>
+
+                </div>
+
+            </div>
+
+            <p class="prod-panel-estado"
+               aria-live="polite">
+            </p>
+
+        `,
+
+        didOpen: function(popup) {
+
+            const $popup = $(popup);
+
+            const $tabs = $popup.find("[data-modo]");
+            const $paneles = $popup.find("[data-panel]");
+            const $estado = $popup.find(".prod-panel-estado");
+
+            function vigente() {
+
+                return !cerrado &&
+                       Swal.getPopup() === popup &&
+                       vistaProductosValida(peticion, "listado");
+            }
+
+            function mostrarEstado(texto, error = false) {
+
+                if (!vigente()) return;
+
+                $estado.toggleClass("text-danger", error)
+                       .text(texto);
+            }
+
+            // INFORMACIÓN COMERCIAL
+
+            const servicio =
+                producto.tipo_producto === "SERVICIO";
+
+            const precio = producto.modo_precio === "ESPECIAL"
+
+                ? "Por presentación"
+
+                : Number(producto.precio_variable) === 1
+
+                    ? "Precio variable"
+
+                    : precioProductos(producto.precio1);
+
+            $popup.find(".js-panel-nombre")
+                .text(producto.name);
+
+            $popup.find(".js-panel-meta")
+                .text(
+                    [producto.code, producto.unit]
+                        .filter(Boolean)
+                        .join(" · ")
+                );
+
+            $popup.find(".js-panel-precio")
+                .text(precio);
+
+            $popup.find("[data-campo]").each(function() {
+
+                const campo = this.dataset.campo;
+
+                $(this).text(
+
+                    campo === "stock" && servicio
+
+                        ? "No aplica"
+
+                        : (producto[campo] ?? "") === ""
+
+                            ? "—"
+
+                            : producto[campo]
+                );
+            });
+
+            // FOTOGRAFÍA DEL PRODUCTO
+
+            const ruta = rutaImagenProducto(
+                producto.image_path
+            );
+
+            if (ruta) {
+
+                const $foto = $popup.find(".prod-panel-foto");
+
+                const $imagen = $("<img>", {
+                    src: ruta,
+                    alt: producto.name
+                });
+
+                $imagen.on("error", function() {
+                    $(this).remove();
+                });
+
+                $foto.append($imagen);
+            }
+
+            // PRESENTAR INFORMACIÓN RECIBIDA
+
+            function presentar(modo) {
+
+                if (modo !== "ficha") {
+
+                    $popup.find(".js-panel-nombre")
+                        .text(datos.name);
+
+                    $popup.find(".js-panel-meta")
+                        .text(
+                            [datos.code, datos.unit]
+                                .filter(Boolean)
+                                .join(" · ")
+                        );
+
+                    $popup.find("#prodEnlacePublico")
+                        .val(datos.qr_url);
+
+                    const mensaje =
+                        "Hola, te comparto este producto de Corporativo San Martín:\n\n" +
+                        datos.name + "\n" +
+                        datos.qr_url;
+
+                    $popup.find(".js-panel-whatsapp")
+                        .attr(
+                            "href",
+                            "https://wa.me/?text=" +
+                            encodeURIComponent(mensaje)
+                        );
+
+                    $popup.find(".js-panel-nativo")
+                        .toggleClass(
+                            "d-none",
+                            typeof navigator.share !== "function"
+                        );
+
+                    if (datos.qr_data_uri) {
+
+                        $popup.find(".js-panel-qr")
+                            .attr("src", datos.qr_data_uri);
+
+                        $popup.find(".js-panel-etiqueta-nombre")
+                            .text(datos.name);
+
+                        $popup.find(".js-panel-etiqueta-codigo")
+                            .text(datos.code || "Sin código interno");
+
+                        $popup.find(".js-panel-descargar").attr({
+
+                            href: datos.qr_data_uri,
+
+                            download: "QR-producto-" + id + ".png"
+
+                        });
+                    }
+                }
+
+                $paneles.addClass("d-none")
+                    .filter("[data-panel='" + modo + "']")
+                    .removeClass("d-none");
+            }
+
+            // CAMBIAR ENTRE FICHA, ENLACE Y QR
+
+            async function cambiarVista(modo) {
+
+                if (
+                    !vigente() ||
+                    solicitud ||
+                    !["ficha", "enlace", "qr"].includes(modo)
+                ) return;
+
+                modoActual = modo;
+
+                $tabs.removeClass("activo")
+                    .attr("aria-pressed", "false")
+                    .filter("[data-modo='" + modo + "']")
+                    .addClass("activo")
+                    .attr("aria-pressed", "true");
+
+                $popup.find(".js-panel-error")
+                    .addClass("d-none");
+
+                mostrarEstado("");
+
+                $paneles.addClass("d-none");
+
+                // REUTILIZAR DATOS DISPONIBLES
+
+                if (
+                    modo === "ficha" ||
+                    (
+                        datos &&
+                        (modo !== "qr" || datos.qr_data_uri)
+                    )
+                ) {
+
+                    presentar(modo);
+                    return;
+                }
+
+                $tabs.prop("disabled", true);
+
+                $popup.find(".prod-panel-cargando")
+                    .removeClass("d-none");
+
+                try {
+
+                    solicitud = apiProductos(
+
+                        modo === "qr"
+
+                            ? "generarQRProducto"
+
+                            : "compartirProducto",
+
+                        {
+                            id: id
+                        },
+
+                        20000
+
+                    );
+
+                    const r = await solicitud;
+
+                    if (!vigente()) return;
+
+                    if (
+                        r.status !== "ok" ||
+                        Number(r.results?.id) !== id
+                    ) {
+
+                        throw new Error(
+                            r.answer ||
+                            "No se pudo consultar el producto."
+                        );
+                    }
+
+                    const url = validarUrlCompartirProducto(
+                        r.results.qr_url
+                    );
+
+                    if (datos && datos.qr_url !== url) {
+
+                        throw new Error(
+                            "El enlace del producto cambió. Abre nuevamente la ficha."
+                        );
+                    }
+
+                    if (
+                        modo === "qr" &&
+                        !esImagenQRProducto(r.results.qr_data_uri)
+                    ) {
+
+                        throw new Error(
+                            "No se recibió una imagen QR válida."
+                        );
+                    }
+
+                    datos = {
+                        ...datos,
+                        ...r.results,
+                        qr_url: url
+                    };
+
+                    presentar(modo);
+
+                } catch (error) {
+
+                    if (!vigente()) return;
+
+                    $popup.find(".js-panel-error-texto")
+                        .text(errorApiProductos(error));
+
+                    $popup.find(".js-panel-error")
+                        .removeClass("d-none");
+
+                } finally {
+
+                    solicitud = null;
+
+                    if (vigente()) {
+
+                        $tabs.prop("disabled", false);
+
+                        $popup.find(".prod-panel-cargando")
+                            .addClass("d-none");
+                    }
+                }
+            }
+
+            // EVENTOS DE NAVEGACIÓN
+
+            $tabs.on("click", function() {
+
+                cambiarVista(this.dataset.modo);
+
+            });
+
+            $popup.find(".js-panel-reintentar")
+                .on("click", function() {
+
+                    cambiarVista(modoActual);
+
+                });
+
+            // COPIAR ENLACE
+
+            $popup.find(".js-panel-copiar")
+                .on("click", async function() {
+
+                    if (!datos) return;
+
+                    try {
+
+                        await navigator.clipboard.writeText(
+                            datos.qr_url
+                        );
+
+                        mostrarEstado(
+                            "Enlace copiado al portapapeles."
+                        );
+
+                    } catch (error) {
+
+                        if (!vigente()) return;
+
+                        const campo = $popup
+                            .find("#prodEnlacePublico")[0];
+
+                        campo.focus();
+                        campo.select();
+
+                        mostrarEstado(
+                            "Copia el enlace seleccionado manualmente."
+                        );
+                    }
+                });
+
+            // COMPARTIR MEDIANTE APLICACIONES DEL DISPOSITIVO
+
+            $popup.find(".js-panel-nativo")
+                .on("click", async function() {
+
+                    if (
+                        !datos ||
+                        typeof navigator.share !== "function"
+                    ) return;
+
+                    try {
+
+                        await navigator.share({
+                            title: datos.name,
+                            url: datos.qr_url
+                        });
+
+                    } catch (error) {
+
+                        if (error.name !== "AbortError") {
+
+                            mostrarEstado(
+                                "No se pudo abrir el menú para compartir. Puedes copiar el enlace.",
+                                true
+                            );
+                        }
+                    }
+                });
+
+            // IMPRIMIR ETIQUETAS
+
+            $popup.find(".js-panel-imprimir")
+                .on("click", async function() {
+
+                    if (!datos || preparando) return;
+
+                    const copias = Number(
+                        $popup.find("#prodCopiasEtiqueta").val()
+                    );
+
+                    if (
+                        !Number.isInteger(copias) ||
+                        copias < 1 ||
+                        copias > 50
+                    ) {
+
+                        mostrarEstado(
+                            "Selecciona entre 1 y 50 etiquetas.",
+                            true
+                        );
+
+                        return;
+                    }
+
+                    preparando = true;
+
+                    const $boton = $(this)
+                        .prop("disabled", true);
+
+                    try {
+
+                        mostrarEstado(
+                            "Preparando etiquetas..."
+                        );
+
+                        await imprimirEtiquetasProducto(
+                            datos,
+                            copias,
+                            vigente
+                        );
+
+                        mostrarEstado(
+                            "Verifica el tamaño del papel y la escala de impresión."
+                        );
+
+                    } catch (error) {
+
+                        mostrarEstado(
+                            error.message ||
+                            "No fue posible preparar la impresión.",
+                            true
+                        );
+
+                    } finally {
+
+                        preparando = false;
+
+                        if (vigente()) {
+
+                            $boton.prop("disabled", false);
+                        }
+                    }
+                });
+
+            cambiarVista(vista);
+        },
+
+        willClose: function() {
+
+            cerrado = true;
+
+            solicitud?.abort();
+        },
+
+        didClose: function() {
+
+            if (vistaProductosValida(peticion, "listado")) {
+
+                $("#tablaProductos .prod-nombre[data-id='" + id + "']")
+                    .trigger("focus");
+            }
+        }
+
+    });
+}
+
+async function imprimirEtiquetasProducto(
+    datos,
+    copias,
+    vigente
+) {
+
+    if (
+        !esImagenQRProducto(datos?.qr_data_uri) ||
+        !Number.isInteger(copias) ||
+        copias < 1 ||
+        copias > 50
+    ) {
+
+        throw new Error(
+            "Los datos de la etiqueta no son válidos."
+        );
+    }
+
+    const esc = valor => $("<div>")
+        .text(valor ?? "")
+        .html();
+
+    const etiqueta = `
+
+        <section class="etiqueta">
+
+            <img src="${datos.qr_data_uri}"
+                 alt="Código QR">
+
+            <div class="info">
+
+                <strong>
+                    ${esc(datos.name)}
+                </strong>
+
+                <small>
+                    ${esc(datos.code || "Sin código interno")}
+                </small>
+
+                <span>
+                    Escanea para consultar
+                </span>
+
+            </div>
+
+        </section>
+
+    `;
+
+    $("#iframeImpresionEtiquetaProducto").remove();
+
+    const iframe = document.createElement("iframe");
+
+    iframe.id = "iframeImpresionEtiquetaProducto";
+
+    iframe.title = "Impresión de etiquetas";
+
+    iframe.setAttribute("aria-hidden", "true");
+
+    Object.assign(iframe.style, {
+        position: "fixed",
+        left: "-10000px",
+        top: "0",
+        width: "60mm",
+        height: "40mm",
+        border: "0"
+    });
+
+    try {
+
+        await new Promise(function(resolve, reject) {
+
+            const tiempo = setTimeout(function() {
+
+                reject(
+                    new Error("No se pudo cargar la etiqueta.")
+                );
+
+            }, 10000);
+
+            iframe.onload = function() {
+
+                clearTimeout(tiempo);
+                resolve();
+            };
+
+            iframe.onerror = function() {
+
+                clearTimeout(tiempo);
+
+                reject(
+                    new Error(
+                        "No se pudo preparar la impresión."
+                    )
+                );
+            };
+
+            iframe.srcdoc = `
+
+                <!DOCTYPE html>
+
+                <html lang="es">
+
+                <head>
+
+                    <meta charset="UTF-8">
+
+                    <title>Etiquetas SM Corp</title>
+
+                    <style>
+
+                        @page {
+                            size: 60mm 40mm;
+                            margin: 0;
+                        }
+
+                        * {
+                            box-sizing: border-box;
+                        }
+
+                        html, body {
+                            margin: 0;
+                            padding: 0;
+                            font-family: Arial, sans-serif;
+                            color: #000;
+                            background: #fff;
+                        }
+
+                        .etiqueta {
+                            width: 60mm;
+                            height: 40mm;
+                            padding: 2mm;
+                            display: grid;
+                            grid-template-columns: 32mm minmax(0, 1fr);
+                            gap: 1mm;
+                            align-items: center;
+                            overflow: hidden;
+                            break-after: page;
+                            page-break-after: always;
+                        }
+
+                        .etiqueta:last-child {
+                            break-after: auto;
+                            page-break-after: auto;
+                        }
+
+                        img {
+                            width: 32mm;
+                            height: 32mm;
+                            object-fit: contain;
+                            image-rendering: pixelated;
+                        }
+
+                        .info {
+                            overflow-wrap: anywhere;
+                            min-width: 0;
+                        }
+
+                        .info strong,
+                        .info small {
+                            display: -webkit-box;
+                            -webkit-box-orient: vertical;
+                            overflow: hidden;
+                        }
+
+                        .info strong {
+                            font-size: 8pt;
+                            line-height: 1.2;
+                            -webkit-line-clamp: 4;
+                        }
+
+                        .info small {
+                            font-size: 7pt;
+                            margin-top: 1mm;
+                            -webkit-line-clamp: 2;
+                        }
+
+                        .info span {
+                            display: block;
+                            font-size: 6pt;
+                            margin-top: 2mm;
+                        }
+
+                    </style>
+
+                </head>
+
+                <body>
+
+                    ${etiqueta.repeat(copias)}
+
+                </body>
+
+                </html>
+
+            `;
+
+            document.body.appendChild(iframe);
+
+        });
+
+        // COMPROBAR QUE TODAS LAS IMÁGENES ESTÁN LISTAS
+
+        const imagenes = Array.from(
+
+            iframe.contentDocument.querySelectorAll(
+                ".etiqueta img"
+            )
+
+        );
+
+        if (
+            imagenes.length !== copias ||
+            imagenes.some(
+                img => !img.complete || !img.naturalWidth
+            )
+        ) {
+
+            throw new Error(
+                "No se pudo cargar la imagen QR."
+            );
+        }
+
+        // NO ABRIR LA IMPRESIÓN SI SE CERRÓ EL MODAL
+
+        if (!vigente()) {
+
+            iframe.remove();
+
+            return;
+        }
+
+        const ventana = iframe.contentWindow;
+
+        ventana.addEventListener(
+            "afterprint",
+            function() {
+                iframe.remove();
+            },
+            {
+                once: true
+            }
+        );
+
+        ventana.focus();
+        ventana.print();
+
+    } catch (error) {
+
+        iframe.remove();
+
+        throw error;
+    }
+}
+
+function limpiarMenusProductos() {
+
+    $("#tablaProductos [data-bs-toggle='dropdown']").each(function() {
+
+        const instancia = bootstrap.Dropdown.getInstance(this);
+
+        if (instancia) {
+
+            instancia.hide();
+            instancia.dispose();
+        }
+    });
+}
+
+
 function pintarPaginacionProductos(datos) {
 
     const p = estadoProductos;
@@ -1246,6 +2282,8 @@ async function renderFormularioProducto(id = 0) {
     p.adquisiciones = [];
 
     p.inicial = null;
+
+    limpiarMenusProductos();
 
     const peticion = ++p.peticion;
 
@@ -6097,6 +7135,38 @@ $doc.on(
     );
 
 
+        // FICHA, COMPARTIR Y CÓDIGO QR
+
+    $doc.on(
+
+        "click",
+
+        "#modalProductos .js-prod-ver, " +
+        "#modalProductos .js-prod-compartir, " +
+        "#modalProductos .js-prod-qr",
+
+        function() {
+
+            const $boton = $(this);
+
+            const vista = $boton.hasClass("js-prod-qr")
+
+                ? "qr"
+
+                : $boton.hasClass("js-prod-compartir")
+
+                    ? "enlace"
+
+                    : "ficha";
+
+            abrirPanelProducto(
+                $boton.data("producto"),
+                vista
+            );
+        }
+
+    );
+
     // EDITAR PRODUCTO
 
     $doc.on(
@@ -6454,6 +7524,7 @@ $doc.on(
 
             // CERRAR PRODUCTOS ANTES DE ABRIR COSTEO.
             // EVITAR DOS MODALES BOOTSTRAP SIMULTÁNEOS.
+          
 
             $("#modalProductos").one(
 
@@ -6562,6 +7633,8 @@ $doc.on(
             p.permitirCerrar = false;
 
             p.inicial = null;
+
+            limpiarMenusProductos();
 
             $("#contenidoModalProductos").empty();
 

@@ -1,95 +1,291 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#f4f7f5">
-    <meta name="description" content="Portal público de consulta de SM Corp.">
+    <meta name="description" content="Portal de consulta de SM Corp.">
     <meta name="robots" content="noindex, nofollow, noarchive">
     <meta name="referrer" content="no-referrer">
+
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'self';
+                   script-src 'self' https://code.jquery.com;
+                   style-src 'self';
+                   img-src 'self';
+                   connect-src 'self';
+                   object-src 'none';
+                   base-uri 'self';
+                   form-action 'none'">
 
     <title>Portal de consulta | SM Corp</title>
 
     <link rel="icon" type="image/png" href="recursos/logo.png">
     <link rel="apple-touch-icon" href="recursos/logo.png">
-
     <link rel="stylesheet" href="css/status.css">
-    <script src="https://code.jquery.com/jquery-3.7.1.min.js" defer></script>
-    <script src="js/status.js" defer></script>
+
 </head>
 <body>
 
-    <main class="portal" aria-labelledby="tituloStatus">
+    <main class="portal" id="portal">
 
-        <header class="marca">
+        <!-- ENCABEZADO -->
 
-            <div class="marca-logo">
+        <header class="encabezado">
 
-                <span class="marca-respaldo"
-                      id="logoRespaldo"
-                      aria-hidden="true">SM</span>
+            <div class="marca">
 
-                <img id="logoSM"
-                     src="recursos/logo.png"
-                     width="54"
-                     height="54"
-                     alt=""
-                     hidden>
+                <div class="marca-logo">
+
+                    <span id="logoRespaldo"
+                          class="marca-respaldo">SM</span>
+
+                    <img src="recursos/logo.png"
+                         id="logoSM"
+                         width="48"
+                         height="48"
+                         alt=""
+                         hidden>
+
+                </div>
+
+                <div class="marca-texto">
+
+                    <strong>SM Corp</strong>
+
+                    <span>Corporativo San Martín</span>
+
+                </div>
 
             </div>
 
-            <div class="marca-texto">
-                <strong>SM Corp</strong>
-                <span>Corporativo San Martín</span>
-            </div>
+            <button type="button"
+                    class="btn-actualizar"
+                    id="btnActualizar"
+                    hidden>
+
+                <span class="icono-actualizar"
+                      aria-hidden="true">↻</span>
+
+                <span>Actualizar</span>
+
+            </button>
 
         </header>
 
-        <section class="tarjeta">
+        <!-- ESTADOS DEL PORTAL -->
 
-            <div class="icono-estado" aria-hidden="true">
+        <section class="tarjeta aviso"
+                 id="vistaAviso"
+                 data-estado="inicio"
+                 role="status"
+                 aria-live="polite">
 
-                <span class="icono-esquina superior izquierda"></span>
-                <span class="icono-esquina superior derecha"></span>
-                <span class="icono-esquina inferior izquierda"></span>
-                <span class="icono-esquina inferior derecha"></span>
+            <div class="icono-aviso"
+                 aria-hidden="true">
 
-                <span class="reloj">
-                    <span class="manecilla-hora"></span>
-                    <span class="manecilla-minuto"></span>
-                </span>
+                <span id="simboloAviso">⌗</span>
 
-            </div>
+                <div class="spinner"
+                     id="spinnerStatus"
+                     hidden></div>
 
-            <div class="estado">
-                <span class="estado-punto" aria-hidden="true"></span>
-                En construcción
             </div>
 
             <h1 id="tituloStatus">
-                Estamos preparando<br class="salto-titulo">
-                tu consulta.
+                Portal de consulta
             </h1>
 
-            <p class="descripcion" id="descripcionStatus">
-                Muy pronto podrás consultar aquí tus notas de venta,
-                tickets e información de nuestros productos.
+            <p id="descripcionStatus">
+                Escanea el código QR de tu nota de venta,
+                ticket o producto para consultar su información.
             </p>
 
-            <div class="separador" aria-hidden="true"></div>
-
-            <p class="mensaje-final" id="mensajeStatus">
-                Gracias por tu paciencia y por confiar en nosotros.
-            </p>
+            <noscript>
+                Activa JavaScript en tu navegador para consultar
+                la información de tu código QR.
+            </noscript>
 
         </section>
 
+        <!-- VISTA DE VENTA -->
+
+        <section id="vistaVenta" hidden>
+
+            <!-- RESUMEN DE LA VENTA -->
+
+            <article class="resumen-venta"
+                     id="resumenVenta"
+                     data-estado="PENDIENTE">
+
+                <div class="resumen-encabezado">
+
+                    <div>
+
+                        <span class="tipo-documento"
+                              id="tipoVenta"></span>
+
+                        <h1 id="folioVenta"></h1>
+
+                    </div>
+
+                    <span class="estado-venta"
+                          id="estadoVenta"
+                          role="status"></span>
+
+                </div>
+
+                <p class="fecha-documento"
+                   id="fechaVenta"></p>
+
+                <!-- IMPORTES DE LA VENTA -->
+
+                <div id="bloqueImportes">
+
+                    <div class="resumen-saldo">
+
+                        <span>Saldo pendiente</span>
+
+                        <div class="saldo-principal">
+
+                            <strong id="saldoVenta"></strong>
+
+                            <small id="monedaVenta"></small>
+
+                        </div>
+
+                        <div class="progreso-etiqueta">
+
+                            <span>Progreso de pago</span>
+
+                            <span id="porcentajeVenta"></span>
+
+                        </div>
+
+                        <progress id="progresoVenta"
+                                  value="0"
+                                  max="100"
+                                  aria-label="Porcentaje pagado">
+                        </progress>
+
+                    </div>
+
+                    <div class="resumen-importes">
+
+                        <div>
+
+                            <span>Total de venta</span>
+
+                            <strong id="totalVenta"></strong>
+
+                        </div>
+
+                        <div>
+
+                            <span>Total pagado</span>
+
+                            <strong id="pagadoVenta"></strong>
+
+                        </div>
+
+                    </div>
+
+                    <div class="resumen-modalidad">
+
+                        Modalidad:
+
+                        <strong id="modalidadVenta"></strong>
+
+                    </div>
+
+                </div>
+
+                <!-- VENTA CANCELADA -->
+
+                <div class="aviso-cancelacion"
+                     id="avisoCancelada"
+                     hidden>
+
+                    Esta venta fue cancelada. La información
+                    de cobro ya no se encuentra vigente.
+
+                </div>
+
+            </article>
+
+            <!-- DETALLES DE LA VENTA -->
+
+            <div class="detalles-grid"
+                 id="detallesVenta">
+
+                <!-- PRODUCTOS Y SERVICIOS -->
+
+                <article class="tarjeta detalle">
+
+                    <div class="detalle-encabezado">
+
+                        <h2>Productos y servicios</h2>
+
+                        <span class="detalle-contador"
+                              id="contadorArticulos"></span>
+
+                    </div>
+
+                    <ul class="lista-detalles"
+                        id="listaArticulos"></ul>
+
+                </article>
+
+                <!-- HISTORIAL DE PAGOS -->
+
+                <article class="tarjeta detalle">
+
+                    <div class="detalle-encabezado">
+
+                        <h2>Historial de pagos</h2>
+
+                        <span class="detalle-contador"
+                              id="contadorPagos"></span>
+
+                    </div>
+
+                    <ul class="lista-detalles"
+                        id="listaPagos"></ul>
+
+                </article>
+
+            </div>
+
+            <!-- ÚLTIMA CONSULTA -->
+
+            <p class="actualizacion-status"
+               id="ultimaActualizacion"></p>
+
+        </section>
+
+        <!-- PIE DE PÁGINA -->
+
         <footer class="pie">
-            &copy; <span id="anioStatus">2026</span>
-            SM Corp · Corporativo San Martín
+
+            <span>
+                &copy; <span id="anioStatus">2026</span>
+                SM Corp · Corporativo San Martín
+            </span>
+
+            <span>Portal de consulta digital</span>
+
         </footer>
 
     </main>
+
+    <!-- LIBRERÍAS Y SCRIPTS -->
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"
+            integrity="sha256-/JqT3SQfawRcv/BIHPThkBvs0OEvtFFmqPF/lYI/Cxo="
+            crossorigin="anonymous"></script>
+
+    <script src="js/status.js"></script>
 
 </body>
 </html>

@@ -1,47 +1,103 @@
 <?php
 
+date_default_timezone_set('America/Mexico_City');
+
 header('Content-Type: application/json; charset=UTF-8');
-header('Cache-Control: no-store, max-age=0');
+header('Cache-Control: no-store, private, max-age=0');
 header('X-Content-Type-Options: nosniff');
 header('X-Robots-Tag: noindex, nofollow, noarchive');
+header('Referrer-Policy: no-referrer');
+
+ini_set('display_errors', 0);
+ini_set('log_errors', 1);
+
+error_reporting(E_ALL);
 
 $json = [];
 
-// VALIDAR MÉTODO DE SOLICITUD
+try {
 
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+    if (($_SERVER["REQUEST_METHOD"] ?? "") !== "POST") {
 
-    header('Allow: GET');
+        header("Allow: POST");
 
-    http_response_code(405);
+        $json = [
+
+            "status" => "warning",
+            "answer" => "Método no permitido.",
+            "code" => 405
+        ];
+
+    } else {
+
+        $action = is_string($_POST["action"] ?? null)
+            ? trim($_POST["action"])
+            : "";
+
+        switch ($action) {
+
+            // CONSULTAR VENTA MEDIANTE QR
+
+            case "consultarVentaQR":
+
+                $token = $_POST["token"] ?? null;
+
+                if (
+                    !is_string($token) ||
+                    !preg_match('/\A[A-Za-z0-9_-]{22}\z/', $token)
+                ) {
+
+                    $json = [
+
+                        "status" => "warning",
+                        "answer" => "El código de consulta no es válido.",
+                        "code" => 400
+                    ];
+
+                    break;
+                }
+
+                require_once __DIR__ . "/conexion.php";
+                require_once __DIR__ . "/consultas.php";
+
+                $consultas = new consultas(null, true);
+
+                $json = $consultas->consultarVentaQR($_POST);
+
+                break;
+
+            default:
+
+                $json = [
+
+                    "status" => "warning",
+                    "answer" => "Acción no disponible.",
+                    "code" => 400
+                ];
+
+                break;
+        }
+    }
+
+} catch (Throwable $e) {
+
+    error_log(
+        "Error en portal público SM Corp: " .
+        get_class($e) . " - " . $e->getCode()
+    );
 
     $json = [
 
-        'status' => 'error',
-        'code' => 405,
-        'answer' => 'Método no permitido.'
-    ];
-
-} else {
-
-    // ESTADO ACTUAL DEL PORTAL
-
-    http_response_code(200);
-
-    $json = [
-
-        'status' => 'ok',
-        'code' => 200,
-
-        'results' => [
-
-            'estado' => 'construccion',
-
-            'descripcion' => 'Muy pronto podrás consultar aquí tus notas de venta, tickets e información de nuestros productos.',
-
-            'mensaje' => 'Gracias por tu paciencia y por confiar en nosotros.'
-        ]
+        "status" => "error",
+        "answer" => "El servicio de consulta no está disponible temporalmente.",
+        "code" => 500
     ];
 }
 
-print json_encode($json, JSON_UNESCAPED_UNICODE);
+http_response_code((int)($json["code"] ?? 500));
+
+print json_encode(
+    $json,
+    JSON_UNESCAPED_UNICODE |
+    JSON_INVALID_UTF8_SUBSTITUTE
+);

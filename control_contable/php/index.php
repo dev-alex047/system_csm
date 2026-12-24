@@ -110,6 +110,14 @@ switch ($action) {
     case "eliminarProducto":
         $response = $consultas->eliminarProducto($_POST);
         break;
+
+    case "compartirProducto":
+        $response = $consultas->compartirProducto($_POST);
+        break;
+
+    case "generarQRProducto":
+        $response = $consultas->compartirProducto($_POST, true);
+        break;
         
     case "getVentas":
         $response = $consultas->getVentas($_POST);
