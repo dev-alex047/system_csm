@@ -13,7 +13,7 @@ class consultas {
         "GRAFITO",
         "GRIS"
     ];
-    private const URL_CONSULTA_VENTA = 'https://sanmncorp.com/status.html';
+    private const URL_CONSULTA_VENTA = 'https://sanmncorp.com/control_contable/status.html';
 
     private $conn;
 
