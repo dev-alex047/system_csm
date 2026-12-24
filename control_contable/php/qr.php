@@ -31,7 +31,7 @@ class QR {
 
     private function obtenerLogo(int $tamano): ?Logo {
 
-        $ruta = __DIR__ . '/../recursos/logo.png';
+        $ruta = __DIR__ . '/../recursos/logo_blanco.png';
 
         if (!is_file($ruta) || !is_readable($ruta)) {
 
