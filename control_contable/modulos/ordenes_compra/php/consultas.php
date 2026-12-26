@@ -1686,12 +1686,20 @@ class consultas {
                         c.apellidos
                     ) AS comprador,
 
+                                        EXISTS (
+                        SELECT 1
+                        FROM compras_inventario ci
+                        WHERE ci.corp_id = o.corp_id
+                          AND ci.orden_compra_id = o.id
+                    ) AS tiene_compras,
+
                     EXISTS (
                         SELECT 1
                         FROM compras_inventario ci
                         WHERE ci.corp_id = o.corp_id
                           AND ci.orden_compra_id = o.id
-                    ) AS tiene_compras
+                          AND ci.estado <> 'CANCELADA'
+                    ) AS tiene_compras_activas
 
              FROM ordenes_compra o
 
@@ -1839,6 +1847,17 @@ class consultas {
             true
         ) && !(int)$orden["tiene_compras"];
 
+        $orden["puede_cancelar"] = in_array(
+            $orden["estado"],
+            [
+                "BORRADOR",
+                "PENDIENTE",
+                "AUTORIZADA",
+                "ENVIADA"
+            ],
+            true
+        ) && !(int)$orden["tiene_compras_activas"];
+
         unset(
             $orden["solicitud_id"],
             $orden["huella"]
@@ -1913,9 +1932,11 @@ class consultas {
             );
 
             $proveedor = $this->entero(
-                $data["proveedor_id"] ?? 0,
-                "proveedor_id"
-            );
+    ($data["proveedor_id"] ?? "") === ""
+        ? 0
+        : $data["proveedor_id"],
+    "proveedor_id"
+);
 
             $inicio = $this->fecha($data, "inicio");
             $fin = $this->fecha($data, "fin");
@@ -2016,8 +2037,20 @@ class consultas {
                         o.fecha_emision,
                         o.fecha_entrega_estimada,
 
-                        s.name AS proveedor,
-                        a.nombre AS almacen" .
+                                                s.name AS proveedor,
+                        a.nombre AS almacen,
+
+                        (
+                            o.estado IN ('BORRADOR', 'PENDIENTE')
+
+                            AND NOT EXISTS (
+                                SELECT 1
+                                FROM compras_inventario ci
+                                WHERE ci.corp_id = o.corp_id
+                                  AND ci.orden_compra_id = o.id
+                            )
+
+                        ) AS puede_editar" .
 
                 $from . $where .
 
@@ -2536,6 +2569,17 @@ class consultas {
 
                 throw new UnexpectedValueException(
                     "No se puede realizar este cambio de estado."
+                );
+
+            }
+
+            if (
+                $estado === "CANCELADA" &&
+                !$orden["puede_cancelar"]
+            ) {
+
+                throw new UnexpectedValueException(
+                    "No puedes cancelar esta orden porque tiene compras asociadas."
                 );
 
             }

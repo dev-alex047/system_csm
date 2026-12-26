@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="es" data-bs-theme="light">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+        content="width=device-width, initial-scale=1.0">
+
+    <title>Nueva orden de compra | SM Corp</title>
+
+    <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+
+    <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+
+    <link rel="stylesheet" href="css/estilo.css">
+
+</head>
+
+<body>
+
+    <header class="oc-topbar">
+
+        <div class="oc-topbar-inner">
+
+            <a href="../../index.html" class="oc-brand">
+
+                <span class="oc-brand-icon">
+
+                    <i class="bi bi-grid-1x2-fill"></i>
+
+                </span>
+
+                <span id="ocEmpresa">SM Corp</span>
+
+            </a>
+
+            <div class="d-flex gap-2">
+
+                <a href="get.html" class="btn btn-outline-secondary">
+
+                    <i class="bi bi-arrow-left me-1"></i>
+
+                    <span class="d-none d-sm-inline">
+                        Órdenes de compra
+                    </span>
+
+                    <span class="d-inline d-sm-none">
+                        Volver
+                    </span>
+
+                </a>
+
+                <button type="button"
+                    class="btn btn-outline-secondary btn-icon"
+                    id="ocTema"
+                    aria-label="Cambiar tema">
+
+                    <i class="bi bi-moon-stars"></i>
+
+                </button>
+
+            </div>
+
+        </div>
+
+    </header>
+
+    <main class="oc-shell">
+
+        <nav class="oc-breadcrumb" aria-label="Ruta de navegación">
+
+            <a href="../../index.html">Inicio</a>
+
+            <i class="bi bi-chevron-right mx-1"></i>
+
+            <a href="get.html">Órdenes de compra</a>
+
+            <i class="bi bi-chevron-right mx-1"></i>
+
+            <span id="ocRutaActual">Nueva orden</span>
+
+        </nav>
+
+        <div class="d-flex flex-wrap justify-content-between
+            align-items-center gap-3 mb-4">
+
+            <div>
+
+                <h1 class="oc-heading" id="ocTituloPagina">
+
+                    Nueva orden de compra
+
+                </h1>
+
+                <p class="oc-muted mb-0">
+
+                    Selecciona un proveedor y agrega los productos
+                    que deseas adquirir.
+
+                </p>
+
+            </div>
+
+            <div id="ocEstadoActual">
+
+                <span class="badge rounded-pill text-bg-secondary">
+                    Borrador
+                </span>
+
+            </div>
+
+        </div>
+
+        <div id="ocAviso" role="alert" hidden></div>
+
+        <div class="mb-3">
+
+            <button type="button"
+                class="btn btn-oc"
+                id="ocReintentar"
+                hidden>
+
+                <i class="bi bi-arrow-clockwise me-1"></i>
+                Reintentar guardado
+
+            </button>
+
+        </div>
+
+        <form id="ocFormulario" novalidate>
+
+            <fieldset id="ocCampos" disabled>
+
+                <div class="row g-4 oc-layout-captura">
+
+                    <!-- COLUMNA PRINCIPAL -->
+
+                    <div class="col-12 col-xl-9 col-lg-8">
+
+                        <!-- INFORMACIÓN GENERAL -->
+
+                        <section class="oc-panel mb-4">
+
+                            <div class="oc-panel-header">
+
+                                <div class="d-flex gap-2 align-items-center">
+
+                                    <span class="oc-section-icon">
+
+                                        <i class="bi bi-building"></i>
+
+                                    </span>
+
+                                    <h2 class="oc-section-title">
+
+                                        Información de compra
+
+                                    </h2>
+
+                                </div>
+
+                            </div>
+
+                            <div class="oc-panel-body">
+
+                                <div class="row g-3">
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocProveedor"
+                                            class="form-label">
+
+                                            Proveedor *
+
+                                        </label>
+
+                                        <select id="ocProveedor"
+                                            class="form-select"
+                                            required>
+
+                                            <option value="">
+                                                Selecciona un proveedor
+                                            </option>
+
+                                        </select>
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocAlmacen"
+                                            class="form-label">
+
+                                            Almacén de recepción *
+
+                                        </label>
+
+                                        <select id="ocAlmacen"
+                                            class="form-select"
+                                            required>
+
+                                            <option value="">
+                                                Selecciona un almacén
+                                            </option>
+
+                                        </select>
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocComprador"
+                                            class="form-label">
+
+                                            Comprador
+
+                                        </label>
+
+                                        <select id="ocComprador"
+                                            class="form-select">
+
+                                            <option value="">
+                                                Sin asignar
+                                            </option>
+
+                                        </select>
+
+                                    </div>
+
+                                    <div class="col-md-3">
+
+                                        <label for="ocMoneda"
+                                            class="form-label">
+
+                                            Moneda
+
+                                        </label>
+
+                                        <input id="ocMoneda"
+                                            class="form-control"
+                                            readonly>
+
+                                    </div>
+
+                                    <div class="col-md-3">
+
+                                        <label for="ocCondicion"
+                                            class="form-label">
+
+                                            Condición de pago
+
+                                        </label>
+
+                                        <select id="ocCondicion"
+                                            class="form-select">
+
+                                            <option value="CONTADO">
+                                                Contado
+                                            </option>
+
+                                            <option value="CREDITO">
+                                                Crédito
+                                            </option>
+
+                                        </select>
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocFormaPago"
+                                            class="form-label">
+
+                                            Forma de pago
+
+                                        </label>
+
+                                        <select id="ocFormaPago"
+                                            class="form-select">
+
+                                            <option value="">
+                                                Por definir
+                                            </option>
+
+                                            <option value="EFECTIVO">
+                                                Efectivo
+                                            </option>
+
+                                            <option value="TRANSFERENCIA">
+                                                Transferencia
+                                            </option>
+
+                                            <option value="TARJETA">
+                                                Tarjeta
+                                            </option>
+
+                                            <option value="CHEQUE">
+                                                Cheque
+                                            </option>
+
+                                            <option value="OTRA">
+                                                Otra
+                                            </option>
+
+                                        </select>
+
+                                    </div>
+
+                                    <div class="col-md-6"
+                                        id="ocDiasCreditoGrupo"
+                                        hidden>
+
+                                        <label for="ocDiasCredito"
+                                            class="form-label">
+
+                                            Días de crédito
+
+                                        </label>
+
+                                        <div class="input-group">
+
+                                            <input type="number"
+                                                id="ocDiasCredito"
+                                                class="form-control"
+                                                min="0"
+                                                max="65535"
+                                                step="1"
+                                                value="0">
+
+                                            <span class="input-group-text">
+                                                días
+                                            </span>
+
+                                        </div>
+
+                                    </div>
+
+                                    <div class="col-12">
+
+                                        <label for="ocTitulo"
+                                            class="form-label">
+
+                                            Concepto de la orden
+
+                                        </label>
+
+                                        <input type="text"
+                                            class="form-control"
+                                            id="ocTitulo"
+                                            maxlength="200"
+                                            placeholder="Ej. Abastecimiento de materiales">
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </section>
+
+                        <!-- PRODUCTOS -->
+
+                        <section class="oc-panel mb-4">
+
+                            <div class="oc-panel-header">
+
+                                <div class="d-flex justify-content-between
+                                    align-items-center gap-2">
+
+                                    <div class="d-flex align-items-center gap-2">
+
+                                        <span class="oc-section-icon">
+
+                                            <i class="bi bi-box-seam"></i>
+
+                                        </span>
+
+                                        <h2 class="oc-section-title">
+
+                                            Productos de la orden
+
+                                        </h2>
+
+                                    </div>
+
+                                    <span id="ocNumeroPartidas"
+                                        class="small oc-muted">
+
+                                        0 partidas
+
+                                    </span>
+
+                                </div>
+
+                            </div>
+
+                            <div class="oc-panel-body">
+
+                                <label for="ocBuscarProducto"
+                                    class="form-label">
+
+                                    Agregar producto
+
+                                </label>
+
+                                <div class="oc-search-wrap">
+
+                                    <div class="input-group">
+
+                                        <span class="input-group-text">
+
+                                            <i class="bi bi-search"></i>
+
+                                        </span>
+
+                                        <input type="text"
+                                            class="form-control"
+                                            id="ocBuscarProducto"
+                                            autocomplete="off"
+                                            placeholder="Nombre, código o código de barras">
+
+                                        <button type="button"
+                                            id="ocModoBarcode"
+                                            class="btn btn-outline-secondary"
+                                            aria-label="Activar escáner"
+                                            aria-pressed="false">
+
+                                            <i class="bi bi-upc-scan"></i>
+
+                                            <span class="d-none d-sm-inline">
+                                                Escáner
+                                            </span>
+
+                                        </button>
+
+                                    </div>
+
+                                    <div id="ocBusquedaEstado"
+                                        class="small oc-muted mt-2"
+                                        aria-live="polite">
+
+                                        Escribe al menos dos caracteres.
+
+                                    </div>
+
+                                    <div id="ocResultadosProducto"
+                                        class="oc-search-results"
+                                        role="group"
+                                        aria-label="Productos encontrados"
+                                        hidden>
+
+                                    </div>
+
+                                </div>
+
+                                <div id="ocPartidasVacias" class="oc-empty">
+
+                                    <div class="oc-empty-icon">
+
+                                        <i class="bi bi-cart-plus"></i>
+
+                                    </div>
+
+                                    <h3 class="fs-6 fw-bold">
+
+                                        Agrega productos a tu orden
+
+                                    </h3>
+
+                                    <p class="small mb-0">
+
+                                        Busca un producto del catálogo
+                                        para comenzar.
+
+                                    </p>
+
+                                </div>
+
+                                <div id="ocListaPartidas"></div>
+
+                                <button type="button"
+                                    class="btn btn-outline-secondary mt-3"
+                                    id="ocAgregarFlete">
+
+                                    <i class="bi bi-truck me-1"></i>
+
+                                    Agregar flete
+
+                                </button>
+
+                            </div>
+
+                        </section>
+
+                        <!-- ENTREGA Y REFERENCIAS -->
+
+                        <section class="oc-panel mb-4">
+
+                            <div class="oc-panel-header">
+
+                                <div class="d-flex gap-2 align-items-center">
+
+                                    <span class="oc-section-icon">
+
+                                        <i class="bi bi-truck"></i>
+
+                                    </span>
+
+                                    <h2 class="oc-section-title">
+
+                                        Entrega y referencias
+
+                                    </h2>
+
+                                </div>
+
+                            </div>
+
+                            <div class="oc-panel-body">
+
+                                <div class="row g-3">
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocFechaEntrega"
+                                            class="form-label">
+
+                                            Fecha estimada de entrega
+
+                                        </label>
+
+                                        <input type="date"
+                                            id="ocFechaEntrega"
+                                            class="form-control">
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocVigencia"
+                                            class="form-label">
+
+                                            Vigencia de la orden
+
+                                        </label>
+
+                                        <input type="date"
+                                            id="ocVigencia"
+                                            class="form-control">
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocReferencia"
+                                            class="form-label">
+
+                                            Referencia interna
+
+                                        </label>
+
+                                        <input type="text"
+                                            id="ocReferencia"
+                                            maxlength="100"
+                                            class="form-control">
+
+                                    </div>
+
+                                    <div class="col-md-6">
+
+                                        <label for="ocReferenciaProveedor"
+                                            class="form-label">
+
+                                            Referencia del proveedor
+
+                                        </label>
+
+                                        <input type="text"
+                                            id="ocReferenciaProveedor"
+                                            maxlength="100"
+                                            class="form-control"
+                                            placeholder="Folio de cotización">
+
+                                    </div>
+
+                                    <div class="col-12">
+
+                                        <label for="ocDomicilio"
+                                            class="form-label">
+
+                                            Domicilio de entrega
+
+                                        </label>
+
+                                        <textarea id="ocDomicilio"
+                                            class="form-control"
+                                            maxlength="3000"
+                                            rows="3"></textarea>
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </section>
+
+                        <!-- CONDICIONES Y OBSERVACIONES -->
+
+                        <section class="oc-panel">
+
+                            <div class="oc-panel-header">
+
+                                <div class="d-flex gap-2 align-items-center">
+
+                                    <span class="oc-section-icon">
+
+                                        <i class="bi bi-file-text"></i>
+
+                                    </span>
+
+                                    <h2 class="oc-section-title">
+
+                                        Condiciones y observaciones
+
+                                    </h2>
+
+                                </div>
+
+                            </div>
+
+                            <div class="oc-panel-body">
+
+                                <div class="mb-3">
+
+                                    <label for="ocTerminos"
+                                        class="form-label">
+
+                                        Términos y condiciones
+
+                                    </label>
+
+                                    <textarea id="ocTerminos"
+                                        class="form-control"
+                                        maxlength="12000"
+                                        rows="3"
+                                        placeholder="Condiciones acordadas con el proveedor"></textarea>
+
+                                </div>
+
+                                <div class="mb-3">
+
+                                    <label for="ocObservaciones"
+                                        class="form-label">
+
+                                        Observaciones para el proveedor
+
+                                    </label>
+
+                                    <textarea id="ocObservaciones"
+                                        class="form-control"
+                                        maxlength="6000"
+                                        rows="3"></textarea>
+
+                                </div>
+
+                                <div>
+
+                                    <label for="ocNotasInternas"
+                                        class="form-label">
+
+                                        <i class="bi bi-lock me-1"></i>
+
+                                        Notas internas
+
+                                    </label>
+
+                                    <textarea id="ocNotasInternas"
+                                        class="form-control"
+                                        maxlength="6000"
+                                        rows="3"></textarea>
+
+                                    <div class="form-text">
+
+                                        Esta información no aparecerá
+                                        en el PDF del proveedor.
+
+                                    </div>
+
+                                </div>
+
+                            </div>
+
+                        </section>
+
+                    </div>
+
+                    <!-- RESUMEN DE IMPORTES -->
+
+                    <div class="col-12 col-lg-4 col-xl-3">
+
+                        <aside class="oc-panel oc-summary">
+
+                            <div class="oc-panel-header">
+
+                                <h2 class="oc-section-title">
+
+                                    Resumen de compra
+
+                                </h2>
+
+                            </div>
+
+                            <div class="oc-panel-body">
+
+                                <div class="oc-summary-row">
+
+                                    <span>Subtotal</span>
+
+                                    <strong id="ocSubtotal">—</strong>
+
+                                </div>
+
+                                <div class="oc-summary-row">
+
+                                    <span>Descuentos</span>
+
+                                    <strong id="ocDescuento">—</strong>
+
+                                </div>
+
+                                <div class="oc-summary-row">
+
+                                    <span>IVA</span>
+
+                                    <strong id="ocIVA">—</strong>
+
+                                </div>
+
+                                <div class="oc-summary-total">
+
+                                    <div class="small oc-muted">
+
+                                        TOTAL DE LA ORDEN
+
+                                    </div>
+
+                                    <div id="ocTotal"
+                                        class="oc-total-value">
+
+                                        —
+
+                                    </div>
+
+                                    <div class="small oc-muted"
+                                        id="ocDivisa">
+
+                                        MXN
+
+                                    </div>
+
+                                </div>
+
+                                <div id="ocCalculoEstado"
+                                    class="oc-summary-status"
+                                    aria-live="polite">
+
+                                    Agrega los productos de tu orden.
+
+                                </div>
+
+                                <button type="button"
+                                    class="btn btn-light border w-100 mb-3"
+                                    id="ocCalcular">
+
+                                    <i class="bi bi-calculator me-1"></i>
+
+                                    Recalcular
+
+                                </button>
+
+                                <div class="d-grid gap-2">
+
+                                    <button type="button"
+                                        id="ocGuardarPendiente"
+                                        class="btn btn-oc py-2">
+
+                                        <i class="bi bi-send me-1"></i>
+
+                                        Enviar a autorización
+
+                                    </button>
+
+                                    <button type="button"
+                                        id="ocGuardarBorrador"
+                                        class="btn btn-outline-secondary py-2">
+
+                                        <i class="bi bi-floppy me-1"></i>
+
+                                        Guardar borrador
+
+                                    </button>
+
+                                    <a href="get.html"
+                                        class="btn btn-link text-secondary">
+
+                                        Volver al listado
+
+                                    </a>
+
+                                </div>
+
+                                <hr>
+
+                                <div class="d-flex gap-2 small oc-muted">
+
+                                    <i class="bi bi-info-circle"></i>
+
+                                    <span>
+
+                                        Las existencias no se modificarán
+                                        hasta registrar la compra de inventario.
+
+                                    </span>
+
+                                </div>
+
+                            </div>
+
+                        </aside>
+
+                    </div>
+
+                </div>
+
+            </fieldset>
+
+        </form>
+
+    </main>
+
+    <!-- CONFIRMACIÓN DEL REGISTRO -->
+
+    <div class="modal fade"
+        id="ocGuardarModal"
+        tabindex="-1"
+        aria-labelledby="ocGuardarModalTitulo"
+        aria-hidden="true">
+
+        <div class="modal-dialog modal-dialog-centered">
+
+            <div class="modal-content">
+
+                <div class="modal-header">
+
+                    <h2 class="modal-title fs-5 fw-bold"
+                        id="ocGuardarModalTitulo">
+
+                        Confirmar orden de compra
+
+                    </h2>
+
+                    <button type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Cerrar"></button>
+
+                </div>
+
+                <div class="modal-body">
+
+                    <p id="ocConfirmacionTexto" class="oc-muted"></p>
+
+                    <div class="oc-summary-total">
+
+                        <div class="small oc-muted">
+                            Total confirmado
+                        </div>
+
+                        <div id="ocConfirmacionTotal"
+                            class="oc-total-value">
+
+                            —
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <div class="modal-footer">
+
+                    <button type="button"
+                        class="btn btn-outline-secondary"
+                        data-bs-dismiss="modal">
+
+                        Volver
+
+                    </button>
+
+                    <button type="button"
+                        class="btn btn-oc"
+                        id="ocConfirmarGuardado">
+
+                        <i class="bi bi-check2-circle me-1"></i>
+
+                        Confirmar y guardar
+
+                    </button>
+
+                </div>
+
+            </div>
+
+        </div>
+
+    </div>
+
+   <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+
+<script src="js/comun.js"></script>
+<script src="js/set.js"></script>
+
+</body>
+
+</html>

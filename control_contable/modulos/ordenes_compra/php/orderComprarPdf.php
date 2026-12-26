@@ -11,7 +11,7 @@ class ordenCompraPdf {
 
         if (!class_exists("FPDF")) {
 
-            require_once dirname(__DIR__, 2) .
+            require_once dirname(__DIR__, 3) .
                 "/php/cotizacionVenta.php";
 
         }
@@ -1258,7 +1258,7 @@ class ordenCompraPdf {
         }
 
         $raiz = realpath(
-            dirname(__DIR__, 2)
+            dirname(__DIR__, 3)
         );
 
         if (!$raiz) {

@@ -3658,3 +3658,42 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     margin: 0;
     border-radius: 12px;
 }
+
+/* =========================================
+   MÓDULOS INTEGRADOS
+========================================= */
+
+.iframe-modulo {
+    display: block;
+    width: 100%;
+    height: calc(100vh - 145px);
+    height: calc(100dvh - 145px);
+    min-height: 420px;
+    border: 0;
+    border-radius: 16px;
+    background: transparent;
+}
+
+/* COMPRAS */
+
+#vistaModulo.compras-integradas > .encabezado-modulo {
+    display: none;
+}
+
+#vistaModulo.compras-integradas > .contenido-modulo {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+@media (max-width: 767.98px) {
+
+    .iframe-modulo {
+        height: calc(100vh - 170px);
+        height: calc(100dvh - 170px);
+        min-height: 400px;
+        border-radius: 0;
+    }
+
+}

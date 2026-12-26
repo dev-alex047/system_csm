@@ -1662,6 +1662,47 @@ public function getVentas($data = []) {
                 }
             }
 
+                        // CONSULTAR ESTADOS DE ENTREGA
+
+            if ($ids) {
+
+                $bloqueoEntregas = $this->valeBloquear(
+                    $this->corpClientes()
+                );
+
+                try {
+
+                    $entregas = $this->cargarEntregasVentas(
+                        $this->corpClientes(),
+                        $ids
+                    );
+
+                } finally {
+
+                    $this->valeLiberar($bloqueoEntregas);
+                }
+
+                foreach ($ventas as &$venta) {
+
+                    $entrega = $entregas[$venta["id"]];
+
+                    $venta["entrega"] = [
+
+                        "estado" => (int)$venta["cancelado"] === 1
+                            ? "CANCELADA"
+                            : $entrega["estado"],
+
+                        "partidas" => $entrega["partidas"],
+
+                        "completas" => $entrega["completas"],
+
+                        "tiene_entregas" => $entrega["tiene_entregas"]
+                    ];
+                }
+
+                unset($venta);
+            }
+
             $json["status"] = "ok";
             $json["answer"] = "Ventas consultadas correctamente.";
             $json["results"] = [
@@ -2186,6 +2227,25 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
         }
     }
 
+    }
+
+        // VALIDAR ENTREGAS REGISTRADAS
+
+    if ($this->filaCosteo(
+        "SELECT id
+         FROM entregas
+         WHERE corp_id = ?
+           AND origen_tipo = 'VENTA'
+           AND origen_id = ?
+         LIMIT 1",
+        [$corp, $id]
+    )) {
+
+        throw new InvalidArgumentException(
+            "La venta tiene entregas registradas. " .
+            "No es posible editarla o cancelarla directamente.",
+            409
+        );
     }
 
     // VALIDAR OPERACIONES DEPENDIENTES
@@ -25183,6 +25243,984 @@ public function cambiarEstadoCotizacion(array $data = []): array {
         unset($resultado);
 
         return $resultados;
+    }
+
+    private function presentacionesEntrega(
+        string $corp,
+        array $item
+    ): array {
+
+        $detalle = $item["detalle_comercial"];
+
+        $materialId = (int)($detalle["material_id"] ?? 0);
+
+        $unidadBase = $detalle["unidad_base"] ?? "";
+
+        if ($materialId <= 0 || $unidadBase === "") {
+
+            return [];
+        }
+
+        return $this->filasCosteo(
+            "SELECT
+                p.id,
+                p.codigo,
+                p.nombre,
+                p.cantidad_entera,
+                p.factor_numerador,
+                p.factor_denominador
+
+             FROM materiales_presentaciones p
+
+             INNER JOIN materiales_costeo m
+                ON m.corp_id = p.corp_id
+               AND m.id = p.material_id
+
+             WHERE p.corp_id = ?
+               AND p.material_id = ?
+               AND m.unidad = ?
+               AND m.producto_id = ?
+               AND p.id <> ?
+               AND p.activo = 1
+               AND p.eliminado = 0
+               AND p.permite_venta = 1
+               AND m.activo = 1
+               AND m.eliminado = 0
+               AND p.factor_numerador > 0
+               AND p.factor_denominador > 0
+
+             ORDER BY
+                p.factor_numerador / p.factor_denominador,
+                p.id",
+
+            [
+                $corp,
+                $materialId,
+                $unidadBase,
+                $item["producto_id"],
+                (int)($detalle["presentacion_id"] ?? 0)
+            ]
+        );
+    }
+
+        private function normalizarEntregaArticulo(
+        string $corp,
+        array $item,
+        array $entrada
+    ): array {
+
+        $cantidad = $this->valeCantidad4(
+            $entrada["cantidad"] ?? ""
+        );
+
+        $presentacionId = $this->idCosteo([
+            "id" => $entrada["presentacion_id"] ?? 0
+        ], "id", true);
+
+        $detalle = $item["detalle_comercial"];
+
+        // UTILIZAR LA UNIDAD ORIGINAL DE LA VENTA
+
+        if ($presentacionId === 0) {
+
+            if (
+                !empty($detalle["cantidad_entera"]) &&
+                $cantidad % 10000 !== 0
+            ) {
+
+                throw new InvalidArgumentException(
+                    "La presentación requiere cantidades enteras."
+                );
+            }
+
+            return [
+                "cantidad_origen" => $cantidad,
+                "cantidad" => $cantidad,
+                "unidad" => $item["unidad"],
+                "presentacion_id" => 0
+            ];
+        }
+
+        // VALIDAR PRESENTACIÓN ALTERNATIVA
+
+        $presentacion = null;
+
+        foreach (
+            $this->presentacionesEntrega($corp, $item)
+            as $opcion
+        ) {
+
+            if ((int)$opcion["id"] === $presentacionId) {
+
+                $presentacion = $opcion;
+
+                break;
+            }
+        }
+
+        if (!$presentacion) {
+
+            throw new InvalidArgumentException(
+                "La presentación seleccionada no está disponible."
+            );
+        }
+
+        if (
+            (int)$presentacion["cantidad_entera"] === 1 &&
+            $cantidad % 10000 !== 0
+        ) {
+
+            throw new InvalidArgumentException(
+                "Captura una cantidad entera para esta presentación."
+            );
+        }
+
+        $numerador = (int)($detalle["factor_numerador"] ?? 0);
+
+        $denominador = (int)($detalle["factor_denominador"] ?? 0);
+
+        if ($numerador > 0 && $denominador > 0) {
+
+            // EQUIVALENCIA ORIGINAL CONSERVADA EN LA VENTA
+
+            $equivalencia = $this->filaCosteo(
+                "SELECT CASE
+
+                    WHEN d > 0
+                     AND MOD(n, d) = 0
+                     AND n / NULLIF(d, 0)
+                         BETWEEN 1 AND 99999999999999
+
+                    THEN CAST(
+                        n / NULLIF(d, 0)
+                        AS DECIMAL(14, 0)
+                    )
+
+                    ELSE NULL
+
+                 END AS cantidad
+
+                 FROM (
+                    SELECT
+
+                        CAST(? AS DECIMAL(30, 0)) *
+                        CAST(? AS DECIMAL(30, 0)) *
+                        CAST(? AS DECIMAL(30, 0)) AS n,
+
+                        CAST(? AS DECIMAL(30, 0)) *
+                        CAST(? AS DECIMAL(30, 0)) AS d
+
+                 ) conversion",
+
+                [
+                    $cantidad,
+                    $presentacion["factor_numerador"],
+                    $denominador,
+                    $presentacion["factor_denominador"],
+                    $numerador
+                ]
+            );
+
+        } else {
+
+            // COMPATIBILIDAD CON VENTAS ANTERIORES
+
+            $base = $this->decimalAlmacen(
+                $detalle["cantidad_base_inventario"] ?? ""
+            );
+
+            $vendido = $this->cantidadEntregaBD(
+                $item["cantidad_vendida"]
+            );
+
+            $equivalencia = $this->filaCosteo(
+                "SELECT CASE
+
+                    WHEN d > 0
+                     AND MOD(n, d) = 0
+                     AND n / NULLIF(d, 0)
+                         BETWEEN 1 AND 99999999999999
+
+                    THEN CAST(
+                        n / NULLIF(d, 0)
+                        AS DECIMAL(14, 0)
+                    )
+
+                    ELSE NULL
+
+                 END AS cantidad
+
+                 FROM (
+                    SELECT
+
+                        CAST(? AS DECIMAL(30, 0)) *
+                        CAST(? AS DECIMAL(30, 0)) *
+                        CAST(? AS DECIMAL(30, 0)) *
+                        10000 AS n,
+
+                        CAST(? AS DECIMAL(30, 0)) *
+                        CAST(
+                            CAST(? AS DECIMAL(20, 8)) *
+                            100000000 AS DECIMAL(30, 0)
+                        ) AS d
+
+                 ) conversion",
+
+                [
+                    $cantidad,
+                    $presentacion["factor_numerador"],
+                    $vendido,
+                    $presentacion["factor_denominador"],
+                    $base
+                ]
+            );
+        }
+
+        $convertida = (int)($equivalencia["cantidad"] ?? 0);
+
+        if ($convertida <= 0) {
+
+            throw new InvalidArgumentException(
+                "La equivalencia no puede registrarse exactamente " .
+                "con cuatro decimales. Revisa la cantidad."
+            );
+        }
+
+        return [
+            "cantidad_origen" => $convertida,
+            "cantidad" => $cantidad,
+            "unidad" => $presentacion["codigo"],
+            "presentacion_id" => $presentacionId
+        ];
+    }
+
+        private function cargarVentaEntrega(
+        string $corp,
+        int $id
+    ): array {
+
+        $venta = $this->filaCosteo(
+            "SELECT
+                id,
+                sale_kind,
+                note_folio,
+                ticket_barcode,
+                client_name,
+                created_at,
+                fecha_edicion,
+                cancelado,
+                inventario_estado
+
+             FROM sales
+
+             WHERE corp_id = ?
+               AND id = ?
+               AND eliminado = 0
+               AND sale_kind IN ('NOTA', 'RAPIDA')
+
+             LIMIT 1",
+
+            [$corp, $id]
+        );
+
+        if (!$venta) {
+
+            throw new OutOfBoundsException(
+                "La venta no está disponible."
+            );
+        }
+
+        $resultados = $this->cargarEntregasVentas(
+            $corp,
+            [$id]
+        );
+
+        $entrega = $resultados[$id];
+
+        if ((int)$venta["cancelado"] === 1) {
+
+            $entrega["estado"] = "CANCELADA";
+        }
+
+        $venta["id"] = (int)$venta["id"];
+
+        $venta["folio"] = $venta["sale_kind"] === "NOTA"
+            ? $venta["note_folio"]
+            : $venta["ticket_barcode"];
+
+        // VALIDAR DEVOLUCIONES
+
+        $tieneDevoluciones = (bool)$this->filaCosteo(
+            "SELECT id
+             FROM refunds
+             WHERE corp_id = ?
+               AND sale_id = ?
+             LIMIT 1",
+
+            [$corp, $id]
+        );
+
+        $tieneSolicitudes = (bool)$this->filaCosteo(
+            "SELECT id
+             FROM refund_requests
+             WHERE corp_id = ?
+               AND sale_id = ?
+               AND status <> 'RECHAZADO'
+             LIMIT 1",
+
+            [$corp, $id]
+        );
+
+        $disponible = false;
+
+        foreach ($entrega["items"] as $item) {
+
+            if (
+                $this->cantidadEntregaBD(
+                    $item["cantidad_disponible"]
+                ) > 0
+            ) {
+
+                $disponible = true;
+
+                break;
+            }
+        }
+
+        $puedeEntregar =
+
+            in_array(
+                $entrega["estado"],
+                ["PENDIENTE", "PARCIAL"],
+                true
+            ) &&
+
+            in_array(
+                (int)$venta["inventario_estado"],
+                [0, 2],
+                true
+            ) &&
+
+            !$tieneDevoluciones &&
+            !$tieneSolicitudes &&
+            $disponible;
+
+        // GENERAR VERSIÓN PARA EVITAR OPERACIONES OBSOLETAS
+
+        $version = hash(
+            "sha256",
+            json_encode(
+                [
+                    $venta["id"],
+                    $venta["fecha_edicion"],
+                    $venta["cancelado"],
+                    $venta["inventario_estado"],
+                    $entrega["items"],
+                    $entrega["estado"],
+                    $tieneDevoluciones,
+                    $tieneSolicitudes
+                ],
+                JSON_UNESCAPED_UNICODE |
+                JSON_THROW_ON_ERROR
+            )
+        );
+
+        return [
+            "venta" => $venta,
+            "entrega" => $entrega,
+            "version" => $version,
+            "puede_entregar" => $puedeEntregar,
+            "tiene_devoluciones" =>
+                $tieneDevoluciones || $tieneSolicitudes
+        ];
+    }
+
+        private function errorEntrega(Throwable $e): array {
+
+        if ($e instanceof DomainException) {
+
+            return [
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 403
+            ];
+        }
+
+        if ($e instanceof OutOfBoundsException) {
+
+            return [
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => 404
+            ];
+        }
+
+        if ($e instanceof InvalidArgumentException) {
+
+            return [
+                "status" => "warning",
+                "answer" => $e->getMessage(),
+                "code" => $e->getCode() === 409 ? 409 : 400
+            ];
+        }
+
+        error_log(
+            "Error en entregas SM Corp: " .
+            get_class($e) . " - " . $e->getCode()
+        );
+
+        return [
+            "status" => "error",
+            "answer" => "No fue posible procesar la entrega.",
+            "code" => 500
+        ];
+    }
+
+        public function getEntregasVenta(array $data = []): array {
+
+        $json = [];
+
+        $bloqueo = null;
+
+        try {
+
+            if (!$this->conn) {
+
+                throw new RuntimeException(
+                    "No existe conexión con MySQL."
+                );
+            }
+
+            $this->exigirAdminClientes();
+
+            $corp = $this->corpClientes();
+
+            $id = $this->idCosteo(
+                $data,
+                "venta_id"
+            );
+
+            $bloqueo = $this->valeBloquear($corp);
+
+            $resultado = $this->cargarVentaEntrega(
+                $corp,
+                $id
+            );
+
+            // RECUPERAR PRESENTACIONES POR ARTÍCULO
+
+            foreach ($resultado["entrega"]["items"] as &$item) {
+
+                $item["presentaciones"] =
+                    $this->presentacionesEntrega(
+                        $corp,
+                        $item
+                    );
+
+                unset($item["detalle_comercial"]);
+            }
+
+            unset($item);
+
+            $resultado["entrega"]["items"] = array_values(
+                $resultado["entrega"]["items"]
+            );
+
+            // CONSULTAR DESCARGAS CONFIRMADAS
+
+            $resultado["vales_entregados"] = $this->filasCosteo(
+                "SELECT
+                    id,
+                    venta_item_id,
+                    descripcion_producto,
+                    cantidad,
+                    unidad,
+                    realizado_por,
+                    fechaRealizado
+
+                 FROM vales_material
+
+                 WHERE corp_id = ?
+                   AND venta_id = ?
+                   AND tipo = 'DESCARGA'
+                   AND estado = 'REALIZADO'
+                   AND eliminado = 0
+
+                 ORDER BY fechaRealizado DESC, id DESC",
+
+                [$corp, $id]
+            );
+
+            $json = [
+                "status" => "ok",
+                "answer" => "Entregas consultadas correctamente.",
+                "code" => 200,
+                "results" => $resultado
+            ];
+
+        } catch (Throwable $e) {
+
+            $json = $this->errorEntrega($e);
+
+        } finally {
+
+            $this->valeLiberar($bloqueo);
+        }
+
+        return $json;
+    }
+
+        public function registrarEntregaVenta(array $data = []): array {
+
+        $json = [];
+
+        $bloqueo = null;
+
+        try {
+
+            if (!$this->conn) {
+
+                throw new RuntimeException(
+                    "No existe conexión con MySQL."
+                );
+            }
+
+            $this->exigirAdminClientes();
+
+            $corp = $this->corpClientes();
+
+            $ventaId = $this->idCosteo(
+                $data,
+                "venta_id"
+            );
+
+            $modo = strtoupper(
+                $this->textoVenta($data, "modo", 10)
+            );
+
+            $solicitud = strtolower(
+                $this->textoVenta($data, "solicitud_id", 32)
+            );
+
+            $version = $this->textoVenta(
+                $data,
+                "version",
+                64
+            );
+
+            $observaciones = $this->textoVenta(
+                $data,
+                "observaciones",
+                500
+            );
+
+            // VALIDAR SOLICITUD
+
+            if (!in_array($modo, ["PARCIAL", "TOTAL"], true)) {
+
+                throw new InvalidArgumentException(
+                    "Selecciona una modalidad de entrega válida."
+                );
+            }
+
+            if (!preg_match('/^[a-f0-9]{32}$/D', $solicitud)) {
+
+                throw new InvalidArgumentException(
+                    "Identificador de solicitud inválido."
+                );
+            }
+
+            if (!preg_match('/^[a-f0-9]{64}$/D', $version)) {
+
+                throw new InvalidArgumentException(
+                    "La versión de la venta no es válida."
+                );
+            }
+
+            $entrada = $data["items"] ?? "[]";
+
+            if (
+                !is_string($entrada) ||
+                strlen($entrada) > 100000
+            ) {
+
+                throw new InvalidArgumentException(
+                    "Los artículos de la entrega no son válidos."
+                );
+            }
+
+            $entrada = json_decode($entrada, true);
+
+            if (
+                !is_array($entrada) ||
+                array_values($entrada) !== $entrada ||
+                count($entrada) > 100
+            ) {
+
+                throw new InvalidArgumentException(
+                    "Revisa los artículos seleccionados."
+                );
+            }
+
+            if (
+                $modo === "PARCIAL" &&
+                !$entrada
+            ) {
+
+                throw new InvalidArgumentException(
+                    "Selecciona al menos un artículo para entregar."
+                );
+            }
+
+            if (
+                $modo === "TOTAL" &&
+                $entrada
+            ) {
+
+                throw new InvalidArgumentException(
+                    "La entrega total se calcula automáticamente."
+                );
+            }
+
+            // NORMALIZAR SOLICITUD
+
+            $seleccion = [];
+
+            foreach ($entrada as $item) {
+
+                if (!is_array($item)) {
+
+                    throw new InvalidArgumentException(
+                        "Artículo inválido."
+                    );
+                }
+
+                $itemId = $this->idCosteo(
+                    $item,
+                    "venta_item_id"
+                );
+
+                if (isset($seleccion[$itemId])) {
+
+                    throw new InvalidArgumentException(
+                        "No puedes seleccionar dos veces el mismo artículo."
+                    );
+                }
+
+                $cantidad = $this->valeCantidad4(
+                    $item["cantidad"] ?? ""
+                );
+
+                $presentacionId = $this->idCosteo([
+                    "id" => $item["presentacion_id"] ?? 0
+                ], "id", true);
+
+                $seleccion[$itemId] = [
+                    "venta_item_id" => $itemId,
+                    "cantidad" => $this->textoCantidadEntrega($cantidad),
+                    "presentacion_id" => $presentacionId
+                ];
+            }
+
+            ksort($seleccion);
+
+            // IDENTIFICAR SOLICITUD DE FORMA ÚNICA
+
+            $hash = hash(
+                "sha256",
+                json_encode(
+                    [
+                        "origen_tipo" => "VENTA",
+                        "origen_id" => $ventaId,
+                        "modo" => $modo,
+                        "version" => $version,
+                        "items" => array_values($seleccion),
+                        "observaciones" => $observaciones
+                    ],
+                    JSON_UNESCAPED_UNICODE |
+                    JSON_THROW_ON_ERROR
+                )
+            );
+
+            $bloqueo = $this->valeBloquear($corp);
+
+            // EVITAR REGISTROS DUPLICADOS
+
+            $anterior = $this->filaCosteo(
+                "SELECT
+                    id,
+                    origen_tipo,
+                    origen_id,
+                    solicitud_hash
+
+                 FROM entregas
+
+                 WHERE corp_id = ?
+                   AND solicitud_id = ?
+
+                 LIMIT 1",
+
+                [$corp, $solicitud]
+            );
+
+            if ($anterior) {
+
+                if (
+                    $anterior["origen_tipo"] !== "VENTA" ||
+                    (int)$anterior["origen_id"] !== $ventaId ||
+                    !hash_equals(
+                        $anterior["solicitud_hash"],
+                        $hash
+                    )
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "La solicitud ya fue utilizada con otros datos.",
+                        409
+                    );
+                }
+
+                $json = [
+                    "status" => "ok",
+                    "answer" => "La entrega ya estaba registrada.",
+                    "code" => 200,
+
+                    "results" => [
+                        "id" => (int)$anterior["id"],
+                        "venta_id" => $ventaId,
+                        "duplicada" => true
+                    ]
+                ];
+
+                return $json;
+            }
+
+            // RECUPERAR INFORMACIÓN ACTUALIZADA
+
+            $resultado = $this->cargarVentaEntrega(
+                $corp,
+                $ventaId
+            );
+
+            if (!hash_equals($resultado["version"], $version)) {
+
+                throw new InvalidArgumentException(
+                    "La información de la venta cambió. " .
+                    "Actualiza los datos antes de continuar.",
+                    409
+                );
+            }
+
+            if (!$resultado["puede_entregar"]) {
+
+                throw new InvalidArgumentException(
+                    "La venta no dispone de material para entrega directa.",
+                    409
+                );
+            }
+
+            $items = $resultado["entrega"]["items"];
+
+            $partidas = [];
+
+            // PREPARAR ENTREGA TOTAL
+
+            if ($modo === "TOTAL") {
+
+                foreach ($items as $itemId => $item) {
+
+                    $pendiente = $this->cantidadEntregaBD(
+                        $item["cantidad_pendiente"]
+                    );
+
+                    if ($pendiente === 0) {
+                        continue;
+                    }
+
+                    if (
+                        $this->cantidadEntregaBD(
+                            $item["cantidad_reservada"]
+                        ) > 0
+                    ) {
+
+                        throw new InvalidArgumentException(
+                            "Existe material asignado a vales de carga.",
+                            409
+                        );
+                    }
+
+                    $partidas[] = [
+
+                        "origen_item_id" => $itemId,
+
+                        "producto_id" => $item["producto_id"],
+
+                        "nombre" => $item["nombre"],
+
+                        "cantidad_origen" =>
+                            $this->textoCantidadEntrega($pendiente),
+
+                        "unidad_origen" => $item["unidad"],
+
+                        "cantidad" =>
+                            $this->textoCantidadEntrega($pendiente),
+
+                        "unidad" => $item["unidad"],
+
+                        "presentacion_id" => 0
+                    ];
+                }
+
+            } else {
+
+                // PREPARAR ENTREGA PARCIAL
+
+                foreach ($seleccion as $itemId => $entrada) {
+
+                    if (!isset($items[$itemId])) {
+
+                        throw new InvalidArgumentException(
+                            "El artículo no pertenece a esta venta."
+                        );
+                    }
+
+                    $item = $items[$itemId];
+
+                    $normalizado = $this->normalizarEntregaArticulo(
+                        $corp,
+                        $item,
+                        $entrada
+                    );
+
+                    $disponible = $this->cantidadEntregaBD(
+                        $item["cantidad_disponible"]
+                    );
+
+                    if (
+                        $normalizado["cantidad_origen"] >
+                        $disponible
+                    ) {
+
+                        throw new InvalidArgumentException(
+                            "La cantidad de " . $item["nombre"] .
+                            " supera el material disponible para entregar.",
+                            409
+                        );
+                    }
+
+                    $partidas[] = [
+
+                        "origen_item_id" => $itemId,
+
+                        "producto_id" => $item["producto_id"],
+
+                        "nombre" => $item["nombre"],
+
+                        "cantidad_origen" =>
+                            $this->textoCantidadEntrega(
+                                $normalizado["cantidad_origen"]
+                            ),
+
+                        "unidad_origen" => $item["unidad"],
+
+                        "cantidad" =>
+                            $this->textoCantidadEntrega(
+                                $normalizado["cantidad"]
+                            ),
+
+                        "unidad" => $normalizado["unidad"],
+
+                        "presentacion_id" =>
+                            $normalizado["presentacion_id"]
+                    ];
+                }
+            }
+
+            if (!$partidas) {
+
+                throw new InvalidArgumentException(
+                    "No hay material pendiente para entregar."
+                );
+            }
+
+            // GENERAR DETALLE DE LA ENTREGA
+
+            $detalle = json_encode(
+
+                [
+                    "version" => 1,
+                    "modo" => $modo,
+                    "items" => $partidas
+                ],
+
+                JSON_UNESCAPED_UNICODE |
+                JSON_THROW_ON_ERROR
+            );
+
+            // REGISTRAR ENTREGA
+
+            $stmt = $this->ejecutarSqlVenta(
+                "INSERT INTO entregas (
+
+                    corp_id,
+                    origen_tipo,
+                    origen_id,
+                    solicitud_id,
+                    solicitud_hash,
+                    detalle,
+                    observaciones,
+                    usuario_id
+
+                 ) VALUES (?, 'VENTA', ?, ?, ?, ?, ?, ?)",
+
+                "sissssi",
+
+                [
+                    $corp,
+                    $ventaId,
+                    $solicitud,
+                    $hash,
+                    $detalle,
+                    $observaciones,
+                    $this->usuarioOperador
+                ]
+            );
+
+            $id = (int)$stmt->insert_id;
+
+            $stmt->close();
+
+            $json = [
+                "status" => "ok",
+                "answer" => "Entrega registrada correctamente.",
+                "code" => 200,
+
+                "results" => [
+                    "id" => $id,
+
+                    "folio" => "EN-" . str_pad(
+                        (string)$id,
+                        6,
+                        "0",
+                        STR_PAD_LEFT
+                    ),
+
+                    "venta_id" => $ventaId,
+
+                    "duplicada" => false
+                ]
+            ];
+
+        } catch (Throwable $e) {
+
+            $json = $this->errorEntrega($e);
+
+        } finally {
+
+            $this->valeLiberar($bloqueo);
+        }
+
+        return $json;
     }
 
 }

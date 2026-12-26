@@ -10,13 +10,13 @@ ini_set('display_errors', 0);
 ini_set('log_errors', 1);
 error_reporting(E_ALL);
 
-$raiz = dirname(__DIR__, 2);
+$raiz = dirname(__DIR__, 3);
 
 require_once $raiz . '/php/sesion.php';
 require_once $raiz . '/php/conexion.php';
 
 require_once __DIR__ . '/consultas.php';
-require_once __DIR__ . '/ordenCompraPdf.php';
+//require_once __DIR__ . '/ordenCompraPdf.php';
 
 // VALIDAR EL TOKEN DEL COLABORADOR
 
@@ -46,13 +46,13 @@ if (
 
 try {
 
-    $consultas = new consultasOrdenesCompra(
+    $consultas = new consultas(
         $_POST["tokenColaborador"]
     );
 
 } catch (Throwable $e) {
 
-    $response = consultasOrdenesCompra::respuestaError($e);
+    $response = consultas::respuestaError($e);
 
     http_response_code($response["code"]);
 

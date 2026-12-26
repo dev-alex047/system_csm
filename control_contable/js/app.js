@@ -71,6 +71,24 @@ const modulos = {
         ]
     },
 
+    compras: {
+        nombre: "Compras",
+        items: [
+            {
+                id: "ordenes_compra",
+                nombre: "Órdenes de compra",
+                icono: "clipboard-check",
+                descripcion: "Genera y administra tus órdenes de compra."
+            },
+            {
+                id: "compras_inventario",
+                nombre: "Compras de inventario",
+                icono: "box-arrow-in-down",
+                descripcion: "Registra compras directas y recepciones de mercancía."
+            }
+        ]
+    },
+
     caja: {
         nombre: "Caja y egresos",
         items: [
@@ -175,6 +193,10 @@ $(document).ready(function() {
 
 window.CSM_ES_ADMIN = Number(data.results.role_id) === 1;
 $("#btnModuloAlmacenes").toggleClass(
+    "d-none",
+    !window.CSM_ES_ADMIN
+);
+$("#btnModuloCompras").toggleClass(
     "d-none",
     !window.CSM_ES_ADMIN
 );
@@ -1904,6 +1926,7 @@ function bindConfiguracion() {
 function mostrarInicio() {
     if (state.ventaNota.edicion && (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
     if (typeof salirVistaCotizaciones === "function" && !salirVistaCotizaciones()) return;
+    if (!salirVistaCompras()) return;
     salirEdicionVenta();
     state.moduloActual = null;
     state.submoduloActual = null;
@@ -1921,10 +1944,12 @@ function abrirModulo(id, submoduloInicial = null) {
         (state.guardandoVentaNota || state.guardandoVentaRapida)) return;
 
     if (!Object.prototype.hasOwnProperty.call(modulos, id)) return;
-    if (id === "almacenes" && !window.CSM_ES_ADMIN) return;
+    if (["almacenes", "compras"].includes(id) && !window.CSM_ES_ADMIN) return;
 
     if (typeof salirVistaCotizaciones === "function" &&
         !salirVistaCotizaciones()) return;
+
+    if (!salirVistaCompras()) return;
 
     state.moduloActual = id;
 
@@ -1951,14 +1976,16 @@ function abrirModulo(id, submoduloInicial = null) {
             class: "tab-modulo"
         }).attr("data-submodulo", item.id);
 
-        if (id === "almacenes") {
-            $boton.append(
-                $("<i>", {
-                    class: "bi bi-" + item.icono + " me-2",
-                    "aria-hidden": "true"
-                })
-            );
-        }
+        if (["almacenes", "compras"].includes(id)) {
+
+    $boton.append(
+        $("<i>", {
+            class: "bi bi-" + item.icono + " me-2",
+            "aria-hidden": "true"
+        })
+    );
+
+}
 
         $boton.append(
             $("<span>").text(item.nombre)
@@ -1981,9 +2008,23 @@ function mostrarSubmodulo(id) {
     });
     if (!item) return;
 
+    // EVITAR RECARGAR EL IFRAME SI YA ESTAMOS EN LA MISMA PESTAÑA
+
+    if (
+        state.moduloActual === "compras" &&
+        state.submoduloActual === id &&
+        $("#iframeOrdenesCompra").length
+    ) {
+
+        return;
+
+    }
+
     if (state.moduloActual === "ventas" && id === "cotizador" && !window.CSM_ES_ADMIN) return;
 
     if (typeof salirVistaCotizaciones === "function" && !salirVistaCotizaciones()) return;
+
+    if (!salirVistaCompras()) return;
 
     if (state.moduloActual !== "ventas" || id !== "captura") {
         salirEdicionVenta();
@@ -2017,6 +2058,25 @@ return $(this).data("submodulo") === activo;
 
 // CONTENIDO DE MÓDULOS
 function cargarContenidoModulo(modulo, submodulo, item) {
+        if (modulo === "compras") {
+
+        if (submodulo === "ordenes_compra") {
+
+            renderOrdenesCompra();
+
+            return;
+
+        }
+
+        if (submodulo === "compras_inventario") {
+
+            renderComprasInventarioPendiente();
+
+            return;
+
+        }
+
+    }
     if (modulo === "almacenes") {
         renderAlmacenes(submodulo);
         return;
@@ -2057,6 +2117,145 @@ if (modulo === "ventas" && submodulo === "cotizador") {
 
 
     mostrarContenidoPendiente(item.nombre);
+}
+
+// ÓRDENES DE COMPRA
+
+function renderOrdenesCompra() {
+
+    if (!window.CSM_ES_ADMIN) return;
+
+    $("#vistaModulo").addClass("compras-integradas");
+
+    $("#contenidoModulo").html(`
+
+        <iframe id="iframeOrdenesCompra"
+                class="iframe-modulo"
+                src="modulos/ordenes_compra/get.html"
+                title="Órdenes de compra"
+                loading="eager">
+        </iframe>
+
+    `);
+
+}
+
+// COMPRAS DE INVENTARIO
+
+function renderComprasInventarioPendiente() {
+
+    $("#vistaModulo").removeClass("compras-integradas");
+
+    $("#contenidoModulo").html(`
+
+        <div class="estado-vacio">
+
+            <div class="modulo-icono mx-auto mb-3">
+                <i class="bi bi-box-arrow-in-down"></i>
+            </div>
+
+            <h2 class="h5 fw-bold">
+                Compras de inventario
+            </h2>
+
+            <p class="texto-secundario mb-3">
+                Próximamente podrás registrar compras directas
+                y recibir mercancía de tus órdenes de compra.
+            </p>
+
+            <button type="button"
+                    class="btn btn-outline-success tab-modulo"
+                    data-submodulo="ordenes_compra">
+
+                <i class="bi bi-clipboard-check me-1"></i>
+                Ir a órdenes de compra
+
+            </button>
+
+        </div>
+
+    `);
+
+}
+
+// SALIR DEL MÓDULO DE COMPRAS
+
+function salirVistaCompras() {
+
+    const iframe = document.getElementById(
+        "iframeOrdenesCompra"
+    );
+
+    if (!iframe) return true;
+
+    try {
+
+        const ventana = iframe.contentWindow;
+
+        if (
+            ventana &&
+            typeof ventana.ocEstadoSalida === "function"
+        ) {
+
+            const estado = ventana.ocEstadoSalida();
+
+            if (estado === "OPERANDO") {
+
+                Swal.fire(
+                    "Operación en proceso",
+                    "Espera a que termine la operación antes de salir.",
+                    "info"
+                );
+
+                return false;
+
+            }
+
+            if (estado === "CAMBIOS") {
+
+                const salir = window.confirm(
+                    "Tienes cambios sin guardar en la orden de compra. " +
+                    "¿Deseas salir y descartarlos?"
+                );
+
+                if (!salir) return false;
+
+            }
+
+            if (estado === "INCIERTO") {
+
+                const salir = window.confirm(
+                    "No se pudo confirmar el guardado de la orden. " +
+                    "Verifica el listado antes de crear otra. ¿Deseas salir?"
+                );
+
+                if (!salir) return false;
+
+            }
+
+            if (typeof ventana.ocConfirmarSalida === "function") {
+
+                ventana.ocConfirmarSalida();
+
+            }
+
+        }
+
+    } catch (e) {
+
+        console.warn(
+            "No fue posible consultar el estado del módulo de Compras.",
+            e
+        );
+
+    }
+
+    iframe.remove();
+
+    $("#vistaModulo").removeClass("compras-integradas");
+
+    return true;
+
 }
 
 
