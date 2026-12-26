@@ -20,7 +20,6 @@
 
 </head>
 
-<body>
 
    <body class="oc-modulo">
 
@@ -118,14 +117,11 @@
 
                     <select id="ocEstado" class="form-select">
 
-                        <option value="TODAS">Todos</option>
-                        <option value="BORRADOR">Borradores</option>
-                        <option value="PENDIENTE">Por autorizar</option>
-                        <option value="AUTORIZADA">Autorizadas</option>
-                        <option value="ENVIADA">Enviadas</option>
-                        <option value="RECHAZADA">Rechazadas</option>
-                        <option value="CERRADA">Cerradas</option>
-                        <option value="CANCELADA">Canceladas</option>
+                        <option value="TODAS">Todas</option>
+<option value="REGISTRADA">Registradas</option>
+<option value="ENVIADA">Enviadas</option>
+<option value="CERRADA">Cerradas</option>
+<option value="CANCELADA">Canceladas</option>
 
                     </select>
 
@@ -422,6 +418,55 @@
                             </div>
 
                         </div>
+
+                        <!--<div id="ocEnvioPanel"
+    class="border rounded-3 p-3 mb-3 d-none"
+    hidden>
+
+    <h3 class="fs-6 fw-semibold">
+        Enviar al proveedor
+    </h3>
+
+    <p class="small text-body-secondary">
+
+        Descarga el PDF y adjúntalo al mensaje que
+        enviarás a tu proveedor.
+
+    </p>
+
+    <div class="d-flex flex-wrap gap-2">
+
+        <a id="ocEnvioWhatsApp"
+            class="btn btn-success d-none"
+            target="_blank"
+            rel="noopener noreferrer">
+
+            <i class="bi bi-whatsapp me-1"></i>
+            WhatsApp
+
+        </a>
+
+        <a id="ocEnvioCorreo"
+            class="btn btn-outline-secondary d-none">
+
+            <i class="bi bi-envelope me-1"></i>
+            Correo electrónico
+
+        </a>
+
+        <button type="button"
+            id="ocMarcarEnviada"
+            class="btn btn-outline-primary"
+            data-estado="ENVIADA">
+
+            <i class="bi bi-check2 me-1"></i>
+            Marcar como enviada
+
+        </button>
+
+    </div>
+
+</div>-->
 
                         <iframe id="ocPdfFrame"
                             class="oc-pdf-frame"

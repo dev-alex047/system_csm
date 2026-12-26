@@ -184,6 +184,20 @@ switch ($action) {
 
         break;
 
+    // CONTROL DE ENTREGAS
+
+    case "getEntregasVenta":
+
+        $response = $consultas->getEntregasVenta($_POST);
+
+        break;
+
+    case "registrarEntregaVenta":
+
+        $response = $consultas->registrarEntregaVenta($_POST);
+
+        break;
+
     case "getCatalogosCosteo":
         $response = $consultas->getCatalogosCosteo($_POST);
         break;
@@ -426,7 +440,7 @@ switch ($action) {
         $response = $consultas->eliminarColaborador($_POST);
         break;
 
-    case "getPreparacionValesMaterial":
+    /*case "getPreparacionValesMaterial":
         $response = $consultas->getPreparacionValesMaterial($_POST);
         break;
         
@@ -440,6 +454,22 @@ switch ($action) {
         
     case "anularValeMaterial":
         $response = $consultas->anularValeMaterial($_POST);
+        break;*/
+
+    // VALES DE MATERIAL - PENDIENTES DE INTEGRACIÓN CON COMPRAS
+
+    case "getPreparacionValesMaterial":
+    case "guardarValeMaterial":
+    case "confirmarValeMaterial":
+    case "anularValeMaterial":
+
+        $response = [
+
+            "status" => "warning",
+            "answer" => "El módulo de vales se encuentra en preparación.",
+            "code" => 410
+        ];
+
         break;
 
     case "getAlmacenes":

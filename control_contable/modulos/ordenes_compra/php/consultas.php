@@ -12,6 +12,19 @@ class consultas {
 
     private const MAX_TOTAL_CENTAVOS = 9999999999;
 
+    private const FORMAS_PAGO = [
+    "99" => "Por definir",
+    "01" => "Efectivo",
+    "02" => "Cheque nominativo",
+    "03" => "Transferencia electrónica",
+    "04" => "Tarjeta de crédito",
+    "28" => "Tarjeta de débito",
+    "05" => "Monedero electrónico",
+    "06" => "Dinero electrónico",
+    "29" => "Tarjeta de servicios",
+    "31" => "Intermediario de pago"
+];
+
     private const CAMPOS_PARTIDAS = [
         "partida",
         "id_producto",
@@ -612,9 +625,18 @@ class consultas {
             );
 
             return [
-                "proveedores" => $proveedores,
-                "almacenes" => $almacenes,
-                "compradores" => $compradores,
+    "proveedores" => $proveedores,
+    "almacenes" => $almacenes,
+    "compradores" => $compradores,
+
+    "formas_pago" => array_map(
+        static fn($clave, $nombre) => [
+            "id" => (string)$clave,
+            "nombre" => $nombre
+        ],
+        array_keys(self::FORMAS_PAGO),
+        array_values(self::FORMAS_PAGO)
+    ),
 
                 "empresa" => $empresa["nombre"],
                 "moneda" => $empresa["moneda_principal"],
@@ -1465,13 +1487,67 @@ class consultas {
             10
         ) ?? "CONTADO";
 
-        if (!in_array($condicion, ["CONTADO", "CREDITO"], true)) {
+       // VALIDAR CONDICIONES DE PAGO
 
-            throw new InvalidArgumentException(
-                "Selecciona una condición de pago válida."
-            );
+$condicion = $this->texto(
+    $data,
+    "condicion_pago",
+    10
+) ?? "CONTADO";
 
-        }
+if (!in_array($condicion, ["CONTADO", "CREDITO"], true)) {
+
+    throw new InvalidArgumentException(
+        "Selecciona una condición de pago válida."
+    );
+
+}
+
+// DETERMINAR EL MÉTODO DE PAGO
+
+$tipoPago = $condicion === "CREDITO"
+    ? "PPD"
+    : "PUE";
+
+if (
+    array_key_exists("tipo_pago", $data) &&
+    $this->texto($data, "tipo_pago", 3) !== $tipoPago
+) {
+
+    throw new InvalidArgumentException(
+        "El método de pago no coincide con la condición seleccionada."
+    );
+
+}
+
+// VALIDAR LA FORMA DE PAGO
+
+$formaPago = $this->texto(
+    $data,
+    "forma_pago",
+    25
+) ?? "99";
+
+if (!array_key_exists($formaPago, self::FORMAS_PAGO)) {
+
+    throw new InvalidArgumentException(
+        "Selecciona una forma de pago válida."
+    );
+
+}
+
+// VALIDAR PLAZO DE CRÉDITO
+
+$diasCredito = $condicion === "CREDITO"
+
+    ? $this->entero(
+        $data["dias_credito"] ?? 0,
+        "dias_credito",
+        1,
+        365
+    )
+
+    : 0;
 
         foreach (["ieps", "retencion_iva", "retencion_isr"] as $campo) {
 
@@ -1593,23 +1669,9 @@ class consultas {
             "total" => $this->importe($total),
 
             "condicion_pago" => $condicion,
-
-            "forma_pago" => $this->texto(
-                $data,
-                "forma_pago",
-                25
-            ),
-
-            "dias_credito" => $condicion === "CREDITO"
-
-                ? $this->entero(
-                    $data["dias_credito"] ?? 0,
-                    "dias_credito",
-                    0,
-                    65535
-                )
-
-                : 0,
+"tipo_pago" => $tipoPago,
+"forma_pago" => $formaPago,
+"dias_credito" => $diasCredito,
 
             "domicilio_entrega" => $this->texto(
                 $data,
@@ -1675,8 +1737,9 @@ class consultas {
                     s.rfc AS proveedor_rfc,
                     s.address AS proveedor_direccion,
                     s.contact_name AS proveedor_contacto,
-                    s.phone_number AS proveedor_telefono,
-                    s.email AS proveedor_correo,
+                   s.phone_number AS proveedor_telefono,
+s.mobile_number AS proveedor_movil,
+s.email AS proveedor_correo,
 
                     a.nombre AS almacen,
 
@@ -1830,6 +1893,21 @@ class consultas {
 
         $orden["id"] = (int)$orden["id"];
         $orden["version"] = (int)$orden["version"];
+        // INFORMACIÓN DE PAGO
+
+$formaPago = (string)($orden["forma_pago"] ?? "99");
+
+$orden["forma_pago_nombre"] =
+    self::FORMAS_PAGO[$formaPago] ?? match ($formaPago) {
+        "TARJETA" => "Tarjeta (sin especificar)",
+        "OTRA" => "Otra forma de pago",
+        default => $formaPago
+    };
+
+$orden["tipo_pago_nombre"] =
+    $orden["tipo_pago"] === "PPD"
+        ? "Pago en parcialidades o diferido"
+        : "Pago en una sola exhibición";
 
         $orden["folio"] = $orden["folio"]
             ?: $this->folioOrden($id);
@@ -1842,21 +1920,22 @@ class consultas {
         );
 
         $orden["puede_editar"] = in_array(
-            $orden["estado"],
-            ["BORRADOR", "PENDIENTE"],
-            true
-        ) && !(int)$orden["tiene_compras"];
+    $orden["estado"],
+    ["REGISTRADA", "BORRADOR", "PENDIENTE"],
+    true
+) && !(int)$orden["tiene_compras"];
 
-        $orden["puede_cancelar"] = in_array(
-            $orden["estado"],
-            [
-                "BORRADOR",
-                "PENDIENTE",
-                "AUTORIZADA",
-                "ENVIADA"
-            ],
-            true
-        ) && !(int)$orden["tiene_compras_activas"];
+       $orden["puede_cancelar"] = in_array(
+    $orden["estado"],
+    [
+        "REGISTRADA",
+        "BORRADOR",
+        "PENDIENTE",
+        "AUTORIZADA",
+        "ENVIADA"
+    ],
+    true
+) && !(int)$orden["tiene_compras_activas"];
 
         unset(
             $orden["solicitud_id"],
@@ -1900,16 +1979,17 @@ class consultas {
 
             if (!in_array($estado, [
 
-                "TODAS",
-                "BORRADOR",
-                "PENDIENTE",
-                "AUTORIZADA",
-                "ENVIADA",
-                "RECHAZADA",
-                "CERRADA",
-                "CANCELADA"
+    "TODAS",
+    "REGISTRADA",
+    "BORRADOR",
+    "PENDIENTE",
+    "AUTORIZADA",
+    "ENVIADA",
+    "RECHAZADA",
+    "CERRADA",
+    "CANCELADA"
 
-            ], true)) {
+], true)) {
 
                 throw new InvalidArgumentException(
                     "Selecciona un estado válido."
@@ -2041,7 +2121,7 @@ class consultas {
                         a.nombre AS almacen,
 
                         (
-                            o.estado IN ('BORRADOR', 'PENDIENTE')
+                           o.estado IN ('REGISTRADA','BORRADOR','PENDIENTE')
 
                             AND NOT EXISTS (
                                 SELECT 1
@@ -2256,23 +2336,21 @@ class consultas {
 
             }
 
-            $estado = $this->texto($datos, "estado", 20)
-                ?? ($anterior["estado"] ?? "BORRADOR");
+            // REGISTRAR DIRECTAMENTE LA ORDEN
 
-            if (
-                !in_array($estado, ["BORRADOR", "PENDIENTE"], true) ||
-                (
-                    $anterior &&
-                    $anterior["estado"] === "PENDIENTE" &&
-                    $estado === "BORRADOR"
-                )
-            ) {
+$estado = $this->texto(
+    $datos,
+    "estado",
+    20
+) ?? "REGISTRADA";
 
-                throw new InvalidArgumentException(
-                    "Estado de guardado inválido."
-                );
+if ($estado !== "REGISTRADA") {
 
-            }
+    throw new InvalidArgumentException(
+        "El estado de registro no es válido."
+    );
+
+}
 
             $calculo = $this->prepararOrden($datos);
 
@@ -2349,14 +2427,11 @@ class consultas {
 
                 $campos["fecha_edicion"] = $ahora;
 
-                if (
-                    $anterior["estado"] === "BORRADOR" &&
-                    $estado === "PENDIENTE"
-                ) {
+                if (empty($anterior["fecha_emision"])) {
 
-                    $campos["fecha_emision"] = $ahora;
+    $campos["fecha_emision"] = $ahora;
 
-                }
+}
 
                 $asignaciones = implode(
                     ",",
@@ -2376,7 +2451,7 @@ class consultas {
                        AND id = ?
                        AND version = ?
                        AND eliminado = 0
-                       AND estado IN ('BORRADOR','PENDIENTE')
+                       AND estado IN ('REGISTRADA','BORRADOR','PENDIENTE')
 
                        AND NOT EXISTS (
                             SELECT 1
@@ -2414,8 +2489,7 @@ class consultas {
 
                 $campos["fecha_alta"] = $ahora;
 
-                $campos["fecha_emision"] =
-                    $estado === "PENDIENTE" ? $ahora : null;
+               $campos["fecha_emision"] = $ahora;
 
                 $campos["solicitud_id"] = $token;
                 $campos["huella"] = $huella;
@@ -2537,26 +2611,30 @@ class consultas {
 
             $transiciones = [
 
-                "BORRADOR" => ["CANCELADA"],
+    "REGISTRADA" => [
+        //"ENVIADA",
+        "CANCELADA"
+    ],
 
-                "PENDIENTE" => [
-                    "AUTORIZADA",
-                    "RECHAZADA",
-                    "CANCELADA"
-                ],
+    "ENVIADA" => [
+        "CANCELADA"
+    ],
 
-                "AUTORIZADA" => [
-                    "ENVIADA",
-                    "CANCELADA"
-                ],
+    // COMPATIBILIDAD CON REGISTROS ANTERIORES
 
-                "ENVIADA" => ["CANCELADA"],
+    "BORRADOR" => ["CANCELADA"],
+    "PENDIENTE" => ["CANCELADA"],
 
-                "RECHAZADA" => [],
-                "CERRADA" => [],
-                "CANCELADA" => []
+    "AUTORIZADA" => [
+        //"ENVIADA",
+        "CANCELADA"
+    ],
 
-            ];
+    "RECHAZADA" => [],
+    "CERRADA" => [],
+    "CANCELADA" => []
+
+];
 
             if (
                 $version !== $orden["version"] ||
@@ -2594,64 +2672,32 @@ class consultas {
 
             ];
 
-            if ($estado === "AUTORIZADA") {
+            // REGISTRAR ENVÍO AL PROVEEDOR
 
-                $this->validarProveedor((int)$orden["proveedor_id"]);
-                $this->validarAlmacen((int)$orden["almacen_id"]);
-                $this->validarComprador((int)$orden["comprador_id"]);
+if ($estado === "ENVIADA") {
 
-                if (
-                    $orden["fecha_vencimiento"] &&
-                    $orden["fecha_vencimiento"] < date("Y-m-d")
-                ) {
+    $campos["usuario_envio_id"] =
+        $this->usuarioOperador;
 
-                    throw new UnexpectedValueException(
-                        "La orden de compra ha vencido."
-                    );
+    $campos["fecha_envio"] = $ahora;
 
-                }
+// CANCELAR ORDEN DE COMPRA
 
-                $campos["usuario_autorizacion_id"] =
-                    $this->usuarioOperador;
+} elseif ($estado === "CANCELADA") {
 
-                $campos["fecha_autorizacion"] = $ahora;
+    $campos["usuario_cancelacion_id"] =
+        $this->usuarioOperador;
 
-            } elseif ($estado === "ENVIADA") {
+    $campos["fecha_cancelacion"] = $ahora;
 
-                $campos["usuario_envio_id"] =
-                    $this->usuarioOperador;
+    $campos["motivo_cancelacion"] = $this->texto(
+        $data,
+        "motivo_cancelacion",
+        255,
+        true
+    );
 
-                $campos["fecha_envio"] = $ahora;
-
-            } elseif ($estado === "RECHAZADA") {
-
-                $campos["usuario_rechazo_id"] =
-                    $this->usuarioOperador;
-
-                $campos["fecha_rechazo"] = $ahora;
-
-                $campos["motivo_rechazo"] = $this->texto(
-                    $data,
-                    "motivo_rechazo",
-                    255,
-                    true
-                );
-
-            } elseif ($estado === "CANCELADA") {
-
-                $campos["usuario_cancelacion_id"] =
-                    $this->usuarioOperador;
-
-                $campos["fecha_cancelacion"] = $ahora;
-
-                $campos["motivo_cancelacion"] = $this->texto(
-                    $data,
-                    "motivo_cancelacion",
-                    255,
-                    true
-                );
-
-            }
+}
 
             $asignaciones = implode(
                 ",",

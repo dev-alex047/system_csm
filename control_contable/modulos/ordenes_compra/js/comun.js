@@ -305,6 +305,10 @@ function ocSolicitudId() {
 function ocEstado(estado) {
 
     const estados = {
+        REGISTRADA: {
+    nombre: "Registrada",
+    clase: "success"
+},
         BORRADOR: {
             nombre: "Borrador",
             clase: "secondary"

@@ -127,12 +127,111 @@ $("#ocPanelFiltros").on("shown.bs.collapse", function() {
 
     });
 
-    $("#ocAccionesEstado").on("click", "[data-estado]", function() {
+   $("#ocDetalleModal").on(
+    "click",
+    "[data-estado]",
+    function() {
 
-        ocPrepararCambioEstado($(this).attr("data-estado"));
+        ocPrepararCambioEstado(
+            $(this).attr("data-estado")
+        );
 
-    });
+    }
+);
 
+/*
+$("#ocAccionesEstado").on(
+    "click",
+    "[data-compartir-orden]",
+    ocMostrarEnvioProveedor
+);
+
+// PREPARAR ENVÍO AL PROVEEDOR
+
+function ocMostrarEnvioProveedor() {
+
+    const orden = ocListado.orden;
+
+    if (!orden || ocListado.operando) return;
+
+    if (![
+        "REGISTRADA",
+        "AUTORIZADA",
+        "ENVIADA"
+    ].includes(orden.estado)) {
+        return;
+    }
+
+    const asunto = "Orden de compra " + orden.folio;
+
+    const mensaje =
+        "Buen día.\n\n" +
+        "Compartimos nuestra orden de compra " +
+        orden.folio +
+        ".\n\nAgradecemos confirmar su recepción.";
+
+    // WHATSAPP DEL PROVEEDOR
+
+    let telefono = String(
+        orden.proveedor_movil ||
+        orden.proveedor_telefono ||
+        ""
+    ).replace(/[\s().-]/g, "");
+
+    if (/^\d{10}$/.test(telefono)) {
+
+        telefono = "52" + telefono;
+
+    }
+
+    telefono = telefono.replace(/^\+/, "");
+
+    const telefonoValido =
+        /^(?:52\d{10}|[1-9]\d{10,14})$/.test(telefono);
+
+    $("#ocEnvioWhatsApp")
+        .attr(
+            "href",
+            telefonoValido
+                ? "https://wa.me/" + telefono +
+                  "?text=" + encodeURIComponent(mensaje)
+                : null
+        )
+        .toggleClass("d-none", !telefonoValido);
+
+    // CORREO DEL PROVEEDOR
+
+    const correo = String(
+        orden.proveedor_correo || ""
+    ).trim();
+
+    const correoValido =
+        /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo);
+
+    $("#ocEnvioCorreo")
+        .attr(
+            "href",
+            correoValido
+                ? "mailto:" + encodeURIComponent(correo) +
+                  "?subject=" + encodeURIComponent(asunto) +
+                  "&body=" + encodeURIComponent(mensaje)
+                : null
+        )
+        .toggleClass("d-none", !correoValido);
+
+    $("#ocMarcarEnviada").toggleClass(
+        "d-none",
+        orden.estado === "ENVIADA"
+    );
+
+    $("#ocEnvioPanel")
+        .prop("hidden", false)
+        .removeClass("d-none");
+
+    ocConsultarPdf();
+
+}
+*/
     $("#ocConfirmarEstado").on("click", ocCambiarEstado);
 
     $("#ocNoCambiarEstado").on("click", ocCerrarConfirmacion);
@@ -719,13 +818,58 @@ function ocRenderizarDetalle(orden) {
             </div>
 
             <div class="col-6 col-md-3">
-                <small class="text-body-secondary">
-                    Condición de pago
-                </small>
-                <div class="fw-semibold">
-                    ${ocEscapar(orden.condicion_pago || "—")}
-                </div>
-            </div>
+
+    <small class="text-body-secondary">
+        Condición de pago
+    </small>
+
+    <div class="fw-semibold">
+        ${orden.condicion_pago === "CREDITO"
+            ? "A crédito"
+            : "De contado"}
+    </div>
+
+</div>
+
+<div class="col-6 col-md-3">
+
+    <small class="text-body-secondary">
+        Método de pago
+    </small>
+
+    <div class="fw-semibold">
+        ${ocEscapar(orden.tipo_pago || "—")}
+    </div>
+
+</div>
+
+<div class="col-6 col-md-3">
+
+    <small class="text-body-secondary">
+        Forma de pago
+    </small>
+
+    <div class="fw-semibold">
+        ${ocEscapar(orden.forma_pago_nombre || "—")}
+    </div>
+
+</div>
+
+${orden.condicion_pago === "CREDITO" ? `
+
+    <div class="col-6 col-md-3">
+
+        <small class="text-body-secondary">
+            Plazo de crédito
+        </small>
+
+        <div class="fw-semibold">
+            ${ocCantidad(orden.dias_credito)} días
+        </div>
+
+    </div>
+
+` : ""}
 
             <div class="col-6 col-md-3">
                 <small class="text-body-secondary">
@@ -878,78 +1022,48 @@ function ocRenderizarDetalle(orden) {
 
 }
 
-
-// ACCIONES DISPONIBLES SEGÚN EL ESTADO
+// ACCIONES DISPONIBLES DE LA ORDEN
 
 function ocRenderizarAccionesEstado(orden) {
 
     let html = "";
 
-    if (
-        orden.estado === "PENDIENTE" &&
-        ocListado.puedeAutorizar
-    ) {
+    // ENVÍO AL PROVEEDOR TEMPORALMENTE DESACTIVADO
+
+    /*
+    if ([
+        "REGISTRADA",
+        "AUTORIZADA",
+        "ENVIADA"
+    ].includes(orden.estado)) {
 
         html += `
             <button type="button"
-                    class="btn btn-success btn-sm"
-                    data-estado="AUTORIZADA">
-                <i class="bi bi-check-circle me-1"></i>
-                Autorizar
-            </button>
+                class="btn btn-oc"
+                data-compartir-orden>
 
-            <button type="button"
-                    class="btn btn-outline-danger btn-sm"
-                    data-estado="RECHAZADA">
-                Rechazar
-            </button>
-        `;
-
-    }
-
-    if (orden.estado === "AUTORIZADA") {
-
-        html += `
-            <button type="button"
-                    class="btn btn-primary btn-sm"
-                    data-estado="ENVIADA">
                 <i class="bi bi-send me-1"></i>
-                Marcar como enviada
+
+                Enviar al proveedor
+
             </button>
         `;
 
     }
+    */
 
     if (orden.puede_cancelar) {
 
         html += `
             <button type="button"
-                    class="btn btn-outline-danger btn-sm"
-                    data-estado="CANCELADA">
+                class="btn btn-outline-danger"
+                data-estado="CANCELADA">
 
                 <i class="bi bi-x-circle me-1"></i>
+
                 Cancelar orden
 
             </button>
-        `;
-
-    } else if (
-        Number(orden.tiene_compras_activas) === 1 &&
-        [
-            "BORRADOR",
-            "PENDIENTE",
-            "AUTORIZADA",
-            "ENVIADA"
-        ].includes(orden.estado)
-    ) {
-
-        html += `
-            <span class="small text-body-secondary">
-
-                <i class="bi bi-lock me-1"></i>
-                Cancelación no disponible: existen compras asociadas.
-
-            </span>
         `;
 
     }
@@ -967,35 +1081,25 @@ function ocPrepararCambioEstado(estado) {
 
     const acciones = {
 
-        AUTORIZADA: {
-            titulo: "Autorizar orden de compra",
-            mensaje: "La orden quedará autorizada para enviarse al proveedor.",
-            motivo: false,
-            clase: "success"
-        },
+    /*ENVIADA: {
 
-        ENVIADA: {
-            titulo: "Marcar como enviada",
-            mensaje: "Confirma que ya enviaste la orden al proveedor.",
-            motivo: false,
-            clase: "primary"
-        },
+        titulo: "Confirmar envío",
+        mensaje: "Confirma que ya enviaste la orden al proveedor.",
+        motivo: false,
+        clase: "primary"
 
-        RECHAZADA: {
-            titulo: "Rechazar orden de compra",
-            mensaje: "Indica por qué no se autorizará esta orden.",
-            motivo: true,
-            clase: "danger"
-        },
+    },*/
 
-        CANCELADA: {
-            titulo: "Cancelar orden de compra",
-            mensaje: "La orden dejará de estar disponible para nuevas compras.",
-            motivo: true,
-            clase: "danger"
-        }
+    CANCELADA: {
 
-    };
+        titulo: "Cancelar orden de compra",
+        mensaje: "La orden dejará de estar disponible para nuevas compras.",
+        motivo: true,
+        clase: "danger"
+
+    }
+
+};
 
     const accion = acciones[estado];
 
@@ -1083,7 +1187,6 @@ function ocCambiarEstado() {
         id: orden.id,
         version: orden.version,
         estado: estado,
-        motivo_rechazo: estado === "RECHAZADA" ? motivo : "",
         motivo_cancelacion: estado === "CANCELADA" ? motivo : ""
     },
     function(r, respuesta) {
@@ -1244,6 +1347,10 @@ function ocConsultarPdf() {
 }
 
 function ocCerrarPdf() {
+
+    $("#ocEnvioPanel")
+    .prop("hidden", true)
+    .addClass("d-none");
 
     if (ocListado.peticionPdf) {
         ocListado.peticionPdf.abort();

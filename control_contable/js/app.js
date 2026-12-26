@@ -333,7 +333,6 @@ if (!window.CSM_ES_ADMIN) {
         bindCuentas();
         bindCosteo();
         bindColaboradores();
-        bindValesMaterial();
         bindProductos();
         bindAlmacenes(data.results);
         bindComisiones();
@@ -8981,6 +8980,12 @@ datos.ventas.forEach(function(v) {
     const items = Array.isArray(v.items) ? v.items : [];
     const $tr = $('<tr class="ventas-fila"></tr>');
 
+        const entrega = v.entrega || {};
+
+    const informacionEntrega = obtenerEstadoEntregaVenta(
+        entrega.estado
+    );
+
     const $acciones = $('<div class="ventas-acciones"></div>');
     if (esNota && !cancelada) {
 
@@ -9010,6 +9015,26 @@ datos.ventas.forEach(function(v) {
         ? "bg-danger-subtle text-danger border"
         : pendiente ? "pendiente" : "pagada")
     .text(cancelada ? "CANCELADA" : pendiente ? "PENDIENTE" : "PAGADA"));
+
+        // ESTADO DE ENTREGA
+
+    if (entrega.estado && entrega.estado !== "NO_APLICA") {
+
+        $acciones.append(
+
+            $("<span>", {
+                class: "ventas-estado-entrega " +
+                    informacionEntrega.clase
+            }).append(
+
+                $("<i>", {
+                    class: "bi " + informacionEntrega.icono
+                }),
+
+                $("<span>").text(informacionEntrega.texto)
+            )
+        );
+    }
 
 
     if (v.fecha_edicion) {
@@ -9098,21 +9123,43 @@ $menu.append(
 );
 
 
-if (esNota && window.CSM_ES_ADMIN) {
-    $menu.append('<li><hr class="dropdown-divider"></li>');
+    // GESTIONAR ENTREGAS
 
-    $menu.append(
-        $('<li></li>').append(
-            $('<button type="button" class="dropdown-item js-vales-venta"></button>')
-                .attr("data-id", v.id)
-                .append(
-                    '<i class="bi bi-truck me-2 text-success"></i>',
-                    document.createTextNode("Vales de carga y descarga")
-                )
-        )
-    );
-}
+    if (
+        window.CSM_ES_ADMIN &&
+        entrega.estado &&
+        entrega.estado !== "NO_APLICA"
+    ) {
 
+        $menu.append('<li><hr class="dropdown-divider"></li>');
+
+        $menu.append(
+
+            $("<li>").append(
+
+                $("<button>", {
+                    type: "button",
+                    class: "dropdown-item js-entregas-venta"
+                })
+
+                    .attr({
+                        "data-id": v.id,
+                        "data-pagina": datos.pagina
+                    })
+
+                    .append(
+
+                        $('<i class="bi bi-truck me-2 text-success"></i>'),
+
+                        document.createTextNode(
+                            entrega.estado === "ENTREGADA"
+                                ? "Consultar entregas"
+                                : "Gestionar entregas"
+                        )
+                    )
+            )
+        );
+    }
 // EDICIÓN DE VENTAS
 
 const formaVenta = String(v.payment_method || "").toUpperCase();
@@ -9142,8 +9189,15 @@ const puedeCancelar = contadoEditable || (
     esNota && ["CREDITO","PARCIALIDADES"].includes(formaVenta)
 );
 
-if (window.CSM_ES_ADMIN && tipoEditable && inventarioEditable &&
-    sinFirma && (puedeEditar || puedeCancelar)) {
+if (
+    window.CSM_ES_ADMIN &&
+    tipoEditable &&
+    inventarioEditable &&
+    sinFirma &&
+    entrega.tiene_entregas === false &&
+    entrega.estado !== "REVISION" &&
+    (puedeEditar || puedeCancelar)
+) {
 
     $menu.append('<li><hr class="dropdown-divider"></li>');
 
@@ -13570,3 +13624,1148 @@ function prepararSelectorColorNota($selector, predeterminado) {
 
     actualizarColor();
 }
+
+// CONTROL DE ENTREGAS DE VENTAS
+
+const entregasVentaUI = {
+
+    id: null,
+    pagina: 1,
+    vista: null,
+
+    datos: null,
+
+    consulta: null,
+    secuencia: 0,
+
+    enviando: false,
+
+    intento: null
+};
+
+function obtenerEstadoEntregaVenta(estado) {
+
+    const estados = {
+
+        PENDIENTE: {
+            texto: "Pendiente de entrega",
+            clase: "entrega-pendiente",
+            icono: "bi-hourglass-split"
+        },
+
+        PARCIAL: {
+            texto: "Entrega parcial",
+            clase: "entrega-parcial",
+            icono: "bi-box-arrow-right"
+        },
+
+        ENTREGADA: {
+            texto: "Entregada",
+            clase: "entrega-completa",
+            icono: "bi-check-circle"
+        },
+
+        CANCELADA: {
+            texto: "Cancelada",
+            clase: "entrega-cancelada",
+            icono: "bi-x-circle"
+        },
+
+        REVISION: {
+            texto: "Requiere revisión",
+            clase: "entrega-cancelada",
+            icono: "bi-exclamation-circle"
+        },
+
+        NO_APLICA: {
+            texto: "No requiere entrega",
+            clase: "entrega-pendiente",
+            icono: "bi-dash-circle"
+        }
+    };
+
+    return estados[estado] || {
+        texto: "Estado no disponible",
+        clase: "entrega-pendiente",
+        icono: "bi-question-circle"
+    };
+}
+
+function escalarCantidadEntrega(valor, decimales = 4) {
+
+    const texto = String(valor ?? "")
+        .trim()
+        .replace(",", ".");
+
+    const maximo = decimales === 8 ? 12 : 10;
+
+    const patron = new RegExp(
+        "^\\d{1," + maximo +
+        "}(?:\\.\\d{1," + decimales + "})?$"
+    );
+
+    if (!patron.test(texto)) {
+        return null;
+    }
+
+    const partes = texto.split(".");
+
+    return BigInt(partes[0]) *
+        10n ** BigInt(decimales) +
+
+        BigInt(
+            (partes[1] || "").padEnd(decimales, "0")
+        );
+}
+
+function formatearCantidadEntrega(valor) {
+
+    const cantidad = typeof valor === "bigint"
+        ? valor
+        : escalarCantidadEntrega(valor);
+
+    if (cantidad === null) {
+        return "—";
+    }
+
+    const entero = cantidad / 10000n;
+
+    const decimal = String(cantidad % 10000n)
+        .padStart(4, "0")
+        .replace(/0+$/, "");
+
+    return String(entero) +
+        (decimal ? "." + decimal : "");
+}
+
+function convertirCantidadEntrega(item, presentacion, cantidad) {
+
+    if (!presentacion) {
+        return cantidad;
+    }
+
+    const eq = item.equivalencia || {};
+
+    const entero = valor => /^\d+$/.test(String(valor ?? ""))
+        ? BigInt(valor)
+        : 0n;
+
+    const a = entero(presentacion.factor_numerador);
+    const b = entero(presentacion.factor_denominador);
+
+    const c = entero(eq.numerador);
+    const d = entero(eq.denominador);
+
+    if (a <= 0n || b <= 0n) {
+        return null;
+    }
+
+    let numerador;
+    let divisor;
+
+    if (c > 0n && d > 0n) {
+
+        numerador = cantidad * a * d;
+        divisor = b * c;
+
+    } else {
+
+        // COMPATIBILIDAD CON VENTAS ANTERIORES
+
+        const vendido = escalarCantidadEntrega(
+            item.cantidad_vendida
+        );
+
+        const base = escalarCantidadEntrega(
+            eq.cantidad_base,
+            8
+        );
+
+        if (
+            vendido === null ||
+            base === null ||
+            base <= 0n
+        ) {
+            return null;
+        }
+
+        numerador = cantidad * a * vendido * 10000n;
+
+        divisor = b * base;
+    }
+
+    if (
+        divisor <= 0n ||
+        numerador % divisor !== 0n
+    ) {
+        return null;
+    }
+
+    const convertido = numerador / divisor;
+
+    return convertido > 0n &&
+        convertido <= 99999999999999n
+        ? convertido
+        : null;
+}
+
+function avisoEntregaVenta(mensaje, tipo = "info", actualizar = false) {
+
+    $("#evAviso")
+
+        .removeClass(
+            "alert-info alert-success alert-warning alert-danger"
+        )
+
+        .addClass("alert-" + tipo)
+
+        .toggleClass("d-none", !mensaje);
+
+    $("#evMensaje").text(mensaje || "");
+
+    $("#evActualizar").toggleClass(
+        "d-none",
+        !actualizar
+    );
+}
+
+$(document).on("click", ".js-entregas-venta", function () {
+
+    const id = Number($(this).attr("data-id"));
+
+    if (
+        !window.CSM_ES_ADMIN ||
+        !Number.isSafeInteger(id) ||
+        id <= 0 ||
+        entregasVentaUI.enviando
+    ) {
+        return;
+    }
+
+    entregasVentaUI.id = id;
+
+    entregasVentaUI.pagina =
+        Number($(this).attr("data-pagina")) || 1;
+
+    entregasVentaUI.vista = state.versionVista;
+
+    entregasVentaUI.intento = null;
+
+    $("#evReferencia").text("");
+
+    bootstrap.Modal.getOrCreateInstance(
+        document.getElementById("modalEntregaVenta")
+    ).show();
+
+    consultarEntregasVenta();
+});
+
+function consultarEntregasVenta(mensaje = "", tipo = "success") {
+
+    const ui = entregasVentaUI;
+
+    const secuencia = ++ui.secuencia;
+
+    if (ui.consulta) {
+
+        ui.consulta.abort();
+    }
+
+    ui.datos = null;
+
+    $("#evContenido").addClass("d-none");
+
+    $("#evGuardar").prop("disabled", true);
+
+    avisoEntregaVenta(
+        "Consultando información de la venta..."
+    );
+
+    ui.consulta = $.ajax({
+
+        url: "php/index.php",
+
+        type: "POST",
+
+        dataType: "json",
+
+        timeout: 20000,
+
+        data: {
+
+            action: "getEntregasVenta",
+
+            venta_id: ui.id
+        }
+
+    }).done(function (json) {
+
+        if (secuencia !== ui.secuencia) {
+            return;
+        }
+
+        if (
+            !json ||
+            json.status !== "ok" ||
+            !json.results ||
+            !json.results.venta ||
+            !json.results.entrega
+        ) {
+
+            avisoEntregaVenta(
+                json?.answer || "No fue posible consultar las entregas.",
+                "warning",
+                true
+            );
+
+            return;
+        }
+
+        mostrarEntregasVenta(json.results);
+
+        if (mensaje) {
+
+            avisoEntregaVenta(mensaje, tipo);
+        }
+
+    }).fail(function (xhr, estado) {
+
+        if (
+            secuencia !== ui.secuencia ||
+            estado === "abort"
+        ) {
+            return;
+        }
+
+        avisoEntregaVenta(
+            xhr.responseJSON?.answer ||
+            "No fue posible consultar la información.",
+            "danger",
+            true
+        );
+
+    }).always(function () {
+
+        if (secuencia === ui.secuencia) {
+
+            ui.consulta = null;
+        }
+    });
+}
+
+$(document).on("click", "#evActualizar", function () {
+
+    if (!entregasVentaUI.enviando) {
+
+        consultarEntregasVenta();
+    }
+});
+
+function mostrarEntregasVenta(datos) {
+
+    entregasVentaUI.datos = datos;
+
+    entregasVentaUI.intento = null;
+
+    const venta = datos.venta;
+
+    const entrega = datos.entrega;
+
+    const puedeEntregar = datos.puede_entregar === true;
+
+    const estado = obtenerEstadoEntregaVenta(
+        entrega.estado
+    );
+
+    const partidas = Number(entrega.partidas) || 0;
+
+    const completas = Number(entrega.completas) || 0;
+
+    const items = Array.isArray(entrega.items)
+        ? entrega.items
+        : [];
+
+    avisoEntregaVenta("");
+
+    $("#evReferencia").text(
+
+        (venta.folio || "#" + venta.id) +
+        " · " +
+        (venta.client_name || "Mostrador")
+    );
+
+    $("#evEstado").text(estado.texto);
+
+    $("#evContador").text(
+        completas + " de " + partidas + " partidas completas"
+    );
+
+    $("#evProgreso").val(
+
+        partidas
+            ? Math.min(100, completas / partidas * 100)
+            : 0
+    );
+
+    $("#formEntregaVenta")[0].reset();
+
+    $("#evModalidades, #evObservacionesWrap").toggleClass(
+        "d-none",
+        !puedeEntregar
+    );
+
+    const $articulos = $("#evArticulos").empty();
+
+    // MOSTRAR ARTÍCULOS
+
+    items.forEach(function (item) {
+
+        const pendiente = escalarCantidadEntrega(
+            item.cantidad_pendiente
+        );
+
+        const informacion = obtenerEstadoEntregaVenta(
+            item.estado
+        );
+
+        const $fila = $("<article>", {
+            class: "entrega-articulo"
+        }).data("item", item);
+
+        const $encabezado = $("<div>", {
+            class: "entrega-articulo-encabezado"
+        }).append(
+
+            $("<div>").append(
+
+                $("<strong>").text(item.nombre),
+
+                $("<small>", {
+                    class: "d-block text-secondary"
+                }).text(item.codigo || item.unidad || "")
+            ),
+
+            $("<span>", {
+                class: "ventas-estado-entrega " +
+                    informacion.clase
+            }).text(informacion.texto)
+        );
+
+        const $cantidades = $("<div>", {
+            class: "entrega-cantidades"
+        });
+
+        [
+
+            ["Vendidos", item.cantidad_vendida, ""],
+
+            ["Entregados", item.cantidad_entregada, "entrega-dato-completo"],
+
+            ["Pendientes", item.cantidad_pendiente, "entrega-dato-pendiente"]
+
+        ].forEach(function (dato) {
+
+            $cantidades.append(
+
+                $("<div>", {
+                    class: "entrega-dato " + dato[2]
+                }).append(
+
+                    $("<small>").text(dato[0]),
+
+                    $("<strong>").text(
+
+                        formatearCantidadEntrega(dato[1]) +
+                        " " + (item.unidad || "")
+                    )
+                )
+            );
+        });
+
+        $fila.append(
+            $encabezado,
+            $cantidades
+        );
+
+        // CAPTURAR CANTIDADES
+
+        if (
+            puedeEntregar &&
+            pendiente !== null &&
+            pendiente > 0n
+        ) {
+
+            const identificador = "evCantidad-" + item.venta_item_id;
+
+            const $unidad = $("<select>", {
+
+                class: "form-select js-ev-presentacion",
+
+                "aria-label": "Unidad de entrega de " + item.nombre
+
+            }).append(
+
+                $("<option>", {
+                    value: "0",
+                    text: item.unidad || "Unidad original"
+                })
+            );
+
+            (item.presentaciones || []).forEach(function (p) {
+
+                $unidad.append(
+
+                    $("<option>", {
+                        value: p.id,
+                        text: p.nombre + " (" + p.codigo + ")"
+                    })
+                );
+            });
+
+            const $captura = $("<div>", {
+                class: "entrega-captura"
+            }).append(
+
+                $("<div>").append(
+
+                    $("<label>", {
+                        class: "form-label small mb-1",
+                        for: identificador
+                    }).text("Cantidad a entregar"),
+
+                    $("<input>", {
+                        type: "text",
+                        id: identificador,
+                        inputmode: "decimal",
+                        maxlength: 15,
+                        autocomplete: "off",
+                        placeholder: "0",
+                        class: "form-control js-ev-cantidad"
+                    })
+                ),
+
+                $("<div>").append(
+
+                    $("<label>", {
+                        class: "form-label small mb-1"
+                    }).text("Presentación"),
+
+                    $unidad
+                )
+            );
+
+            $fila.append(
+
+                $("<div>", {
+                    class: "entrega-control"
+                }).append(
+
+                    $captura,
+
+                    $("<small>", {
+                        class: "entrega-equivalencia"
+                    })
+                ),
+
+                $("<p>", {
+                    class: "entrega-total-info d-none"
+                }).text(
+
+                    "Se entregará todo lo pendiente: " +
+
+                    formatearCantidadEntrega(pendiente) +
+                    " " + item.unidad
+                )
+            );
+        }
+
+        $articulos.append($fila);
+    });
+
+    if (!items.length) {
+
+        $articulos.append(
+
+            $('<p class="text-secondary small mb-0"></p>')
+
+                .text("Esta venta no contiene productos que requieran entrega.")
+        );
+    }
+
+    // MOSTRAR HISTORIAL
+
+    const $historial = $("#evHistorial").empty();
+
+    const historial = Array.isArray(entrega.historial)
+        ? entrega.historial.slice().reverse()
+        : [];
+
+    if (!historial.length) {
+
+        $historial.append(
+
+            $('<div class="entrega-historial-vacio"></div>')
+
+                .append(
+
+                    $('<i class="bi bi-clock-history"></i>'),
+
+                    $("<span>").text("Sin entregas registradas.")
+                )
+        );
+    }
+
+    historial.forEach(function (registro) {
+
+        const $registro = $("<article>", {
+            class: "entrega-registro"
+        });
+
+        const $detalle = $("<ul>", {
+            class: "entrega-registro-lista"
+        });
+
+        const partidasRegistro = registro.detalle?.items || [];
+
+        partidasRegistro.forEach(function (item) {
+
+            $detalle.append(
+
+                $("<li>").append(
+
+                    $("<span>").text(item.nombre || "Artículo"),
+
+                    $("<strong>").text(
+
+                        formatearCantidadEntrega(item.cantidad) +
+                        " " + (item.unidad || "")
+                    )
+                )
+            );
+        });
+
+        $registro.append(
+
+            $('<div class="d-flex align-items-center gap-2 mb-2"></div>')
+
+                .append(
+
+                    $('<i class="bi bi-check-circle-fill text-success"></i>'),
+
+                    $("<strong>").text(
+                        registro.folio || "Entrega"
+                    ),
+
+                    $('<small class="ms-auto text-secondary"></small>')
+
+                        .text(registro.fechaAlta || "")
+                ),
+
+            $detalle
+        );
+
+        if (registro.observaciones) {
+
+            $registro.append(
+
+                $('<p class="small text-secondary mb-0 mt-2"></p>')
+
+                    .text(registro.observaciones)
+            );
+        }
+
+        if (registro.usuario_id) {
+
+            $registro.append(
+
+                $('<small class="text-secondary"></small>')
+
+                    .text("Registrada por usuario #" + registro.usuario_id)
+            );
+        }
+
+        $historial.append($registro);
+    });
+
+    $("#evContenido").removeClass("d-none");
+
+    if (!puedeEntregar && entrega.estado !== "ENTREGADA") {
+
+        avisoEntregaVenta(
+            "La venta no está habilitada para registrar nuevas entregas.",
+            "warning"
+        );
+    }
+
+    actualizarCapturaEntregaVenta();
+}
+
+function actualizarCapturaEntregaVenta() {
+
+    const ui = entregasVentaUI;
+
+    const datos = ui.datos;
+
+    const permitido = datos?.puede_entregar === true;
+
+    const ocupado = ui.enviando || !!ui.intento;
+
+    const modo = $('input[name="evModo"]:checked').val();
+
+    const total = modo === "TOTAL";
+
+    const seleccion = [];
+
+    let valido = true;
+
+    $('input[name="evModo"], #evObservaciones')
+
+        .prop("disabled", !permitido || ocupado);
+
+    $("#evArticulos .entrega-articulo").each(function () {
+
+        const $fila = $(this);
+
+        const item = $fila.data("item");
+
+        const $cantidad = $fila.find(".js-ev-cantidad");
+
+        const $unidad = $fila.find(".js-ev-presentacion");
+
+        const $mensaje = $fila.find(".entrega-equivalencia");
+
+        if (!$cantidad.length) {
+            return;
+        }
+
+        $fila.find(".entrega-control").toggleClass(
+            "d-none",
+            total
+        );
+
+        $fila.find(".entrega-total-info").toggleClass(
+            "d-none",
+            !total
+        );
+
+        $cantidad.add($unidad).prop(
+            "disabled",
+            total || ocupado || !permitido
+        );
+
+        $cantidad.removeClass("is-invalid");
+
+        $mensaje.removeClass("text-danger")
+            .text("");
+
+        if (total) {
+            return;
+        }
+
+        const texto = String($cantidad.val() || "").trim();
+
+        if (!texto) {
+            return;
+        }
+
+        const cantidad = escalarCantidadEntrega(texto);
+
+        const pendiente = escalarCantidadEntrega(
+            item.cantidad_pendiente
+        );
+
+        const presentacionId = Number($unidad.val());
+
+        const presentacion = presentacionId === 0
+
+            ? null
+
+            : (item.presentaciones || []).find(
+                p => Number(p.id) === presentacionId
+            );
+
+        const cantidadEntera = presentacion
+
+            ? Number(presentacion.cantidad_entera) === 1
+
+            : Number(item.cantidad_entera) === 1;
+
+        let error = "";
+
+        let equivalente = null;
+
+        if (cantidad === null) {
+
+            error = "Ingresa una cantidad válida de hasta cuatro decimales.";
+
+        } else if (cantidad === 0n) {
+
+            return;
+
+        } else if (
+            presentacionId !== 0 &&
+            !presentacion
+        ) {
+
+            error = "Selecciona una presentación válida.";
+
+        } else if (
+            cantidadEntera &&
+            cantidad % 10000n !== 0n
+        ) {
+
+            error = "Esta presentación requiere cantidades enteras.";
+
+        } else {
+
+            equivalente = convertirCantidadEntrega(
+                item,
+                presentacion,
+                cantidad
+            );
+
+            if (equivalente === null) {
+
+                error = "La equivalencia no puede representarse exactamente.";
+
+            } else if (
+                pendiente === null ||
+                equivalente > pendiente
+            ) {
+
+                error = "La cantidad supera el material pendiente.";
+            }
+        }
+
+        if (error) {
+
+            valido = false;
+
+            $cantidad.addClass("is-invalid");
+
+            $mensaje.addClass("text-danger")
+                .text(error);
+
+            return;
+        }
+
+        seleccion.push({
+
+            venta_item_id: Number(item.venta_item_id),
+
+            cantidad: formatearCantidadEntrega(cantidad),
+
+            presentacion_id: presentacionId
+        });
+
+        $mensaje.text(
+
+            "Equivale a " +
+
+            formatearCantidadEntrega(equivalente) +
+
+            " " + item.unidad +
+
+            " de la venta."
+        );
+    });
+
+    const puedeGuardar = permitido && (
+
+        !!ui.intento ||
+
+        (valido && (total || seleccion.length > 0))
+    );
+
+    $("#evGuardar")
+
+        .toggleClass("d-none", !!datos && !permitido)
+
+        .prop("disabled", ui.enviando || !puedeGuardar);
+
+    $("#evSpinner").toggleClass(
+        "d-none",
+        !ui.enviando
+    );
+
+    $("#evGuardarTexto").text(
+
+        ui.enviando
+            ? "Registrando..."
+
+            : ui.intento
+                ? "Reintentar registro"
+
+                : total
+                    ? "Confirmar entrega total"
+
+                    : "Registrar entrega"
+    );
+
+    return {
+
+        valido: puedeGuardar,
+
+        modo: modo,
+
+        items: total ? [] : seleccion
+    };
+}
+
+$(document).on(
+
+    "input change",
+
+    "#formEntregaVenta input, #formEntregaVenta select",
+
+    function () {
+
+        actualizarCapturaEntregaVenta();
+    }
+);
+
+$(document).on("submit", "#formEntregaVenta", function (e) {
+
+    e.preventDefault();
+
+    const ui = entregasVentaUI;
+
+    if (
+        ui.enviando ||
+        !ui.datos ||
+        !ui.datos.puede_entregar
+    ) {
+        return;
+    }
+
+    if (ui.intento) {
+
+        registrarEntregaVenta();
+
+        return;
+    }
+
+    const captura = actualizarCapturaEntregaVenta();
+
+    if (!captura.valido) {
+
+        return;
+    }
+
+    const solicitud = Array.from(
+
+        crypto.getRandomValues(
+            new Uint8Array(16)
+        ),
+
+        numero => numero.toString(16).padStart(2, "0")
+
+    ).join("");
+
+    ui.intento = {
+
+        action: "registrarEntregaVenta",
+
+        venta_id: ui.id,
+
+        modo: captura.modo,
+
+        items: JSON.stringify(captura.items),
+
+        version: ui.datos.version,
+
+        solicitud_id: solicitud,
+
+        observaciones: String(
+            $("#evObservaciones").val() || ""
+        ).trim()
+    };
+
+    registrarEntregaVenta();
+});
+
+function registrarEntregaVenta() {
+
+    const ui = entregasVentaUI;
+
+    if (!ui.intento || ui.enviando) {
+        return;
+    }
+
+    ui.enviando = true;
+
+    avisoEntregaVenta("");
+
+    actualizarCapturaEntregaVenta();
+
+    $("#modalEntregaVenta [data-bs-dismiss='modal']")
+        .prop("disabled", true);
+
+    $.ajax({
+
+        url: "php/index.php",
+
+        type: "POST",
+
+        dataType: "json",
+
+        timeout: 25000,
+
+        data: ui.intento
+
+    }).done(function (json) {
+
+        if (json && json.status === "ok") {
+
+            ui.intento = null;
+
+            finalizarRegistroEntregaVenta();
+
+            // ACTUALIZAR LISTADO SIN PERDER LA PÁGINA
+
+            if (
+                ui.vista === state.versionVista &&
+                $("#tablaListadoVentas").length
+            ) {
+
+                consultarListadoVentas(ui.pagina);
+            }
+
+            // RECUPERAR EL NUEVO ESTADO Y EL HISTORIAL
+
+            consultarEntregasVenta(
+                json.answer || "Entrega registrada correctamente.",
+                "success"
+            );
+
+            return;
+        }
+
+        procesarErrorEntregaVenta(
+
+            Number(json?.code) || 500,
+
+            json?.answer ||
+            "No fue posible confirmar el registro."
+        );
+
+    }).fail(function (xhr) {
+
+        procesarErrorEntregaVenta(
+
+            Number(xhr.responseJSON?.code) ||
+                xhr.status ||
+                500,
+
+            xhr.responseJSON?.answer ||
+            "No fue posible confirmar la operación."
+        );
+    });
+}
+
+function finalizarRegistroEntregaVenta() {
+
+    entregasVentaUI.enviando = false;
+
+    $("#modalEntregaVenta [data-bs-dismiss='modal']")
+        .prop("disabled", false);
+
+    actualizarCapturaEntregaVenta();
+}
+
+function procesarErrorEntregaVenta(codigo, mensaje) {
+
+    const ui = entregasVentaUI;
+
+    if ([400, 403, 404, 409, 422].includes(codigo)) {
+
+        // SOLICITUD RECHAZADA POR EL SERVIDOR
+
+        ui.intento = null;
+
+        finalizarRegistroEntregaVenta();
+
+        if ([403, 404, 409].includes(codigo)) {
+
+            consultarEntregasVenta(mensaje, "warning");
+
+        } else {
+
+            avisoEntregaVenta(mensaje, "warning");
+        }
+
+    } else {
+
+        // RESULTADO NO CONFIRMADO
+        // CONSERVAR SOLICITUD PARA EVITAR DUPLICADOS
+
+        finalizarRegistroEntregaVenta();
+
+        avisoEntregaVenta(
+
+            mensaje +
+            " Puedes reintentar sin duplicar la entrega.",
+
+            "warning"
+        );
+    }
+}
+
+$(document).on(
+
+    "hide.bs.modal",
+
+    "#modalEntregaVenta",
+
+    function (e) {
+
+        if (entregasVentaUI.enviando) {
+
+            e.preventDefault();
+        }
+    }
+);
+
+$(document).on(
+
+    "hidden.bs.modal",
+
+    "#modalEntregaVenta",
+
+    function () {
+
+        const ui = entregasVentaUI;
+
+        ++ui.secuencia;
+
+        if (ui.consulta) {
+
+            ui.consulta.abort();
+
+            ui.consulta = null;
+        }
+
+        if (
+            ui.intento &&
+            ui.vista === state.versionVista &&
+            $("#tablaListadoVentas").length
+        ) {
+
+            consultarListadoVentas(ui.pagina);
+        }
+
+        ui.id = null;
+
+        ui.datos = null;
+
+        ui.intento = null;
+
+        ui.enviando = false;
+
+        $("#evArticulos, #evHistorial").empty();
+
+        $("#evContenido").addClass("d-none");
+
+        $("#evGuardar").prop("disabled", true);
+    }
+);

@@ -45,24 +45,19 @@
 
             <div class="oc-page-actions">
 
-                <div id="ocEstadoActual">
+    <div id="ocEstadoActual" hidden></div>
 
-                    <span class="badge rounded-pill text-bg-secondary">
-                        Borrador
-                    </span>
+    <a href="get.html"
+        target="_self"
+        class="btn btn-outline-secondary"
+        title="Regresar a órdenes"
+        aria-label="Regresar a órdenes">
 
-                </div>
+        <i class="bi bi-arrow-left"></i>
 
-                <a href="get.html"
-                   target="_self"
-                   class="btn btn-outline-secondary">
+    </a>
 
-                    <i class="bi bi-arrow-left me-1"></i>
-                    Volver al listado
-
-                </a>
-
-            </div>
+</div>
 
         </div>
 
@@ -182,7 +177,7 @@
 
                                     </div>
 
-                                    <div class="col-md-3">
+                                    <div class="col-md-6">
 
                                         <label for="ocMoneda"
                                             class="form-label">
@@ -197,98 +192,136 @@
 
                                     </div>
 
-                                    <div class="col-md-3">
+                                    <!-- CONDICIONES DE PAGO -->
 
-                                        <label for="ocCondicion"
-                                            class="form-label">
+<div class="col-12 col-xl-5">
 
-                                            Condición de pago
+    <label class="form-label"
+        id="ocCondicionEtiqueta">
 
-                                        </label>
+        Condición de pago
 
-                                        <select id="ocCondicion"
-                                            class="form-select">
+    </label>
 
-                                            <option value="CONTADO">
-                                                Contado
-                                            </option>
+    <input type="hidden"
+        id="ocCondicion"
+        value="CONTADO">
 
-                                            <option value="CREDITO">
-                                                Crédito
-                                            </option>
+    <div class="btn-group w-100"
+        role="group"
+        aria-labelledby="ocCondicionEtiqueta">
 
-                                        </select>
+        <input type="radio"
+            class="btn-check"
+            name="ocCondicionVisible"
+            id="ocCondicionContado"
+            value="CONTADO"
+            autocomplete="off"
+            checked>
 
-                                    </div>
+        <label class="btn btn-outline-success"
+            for="ocCondicionContado">
 
-                                    <div class="col-md-6">
+            De contado
 
-                                        <label for="ocFormaPago"
-                                            class="form-label">
+        </label>
 
-                                            Forma de pago
+        <input type="radio"
+            class="btn-check"
+            name="ocCondicionVisible"
+            id="ocCondicionCredito"
+            value="CREDITO"
+            autocomplete="off">
 
-                                        </label>
+        <label class="btn btn-outline-success"
+            for="ocCondicionCredito">
 
-                                        <select id="ocFormaPago"
-                                            class="form-select">
+            A crédito
 
-                                            <option value="">
-                                                Por definir
-                                            </option>
+        </label>
 
-                                            <option value="EFECTIVO">
-                                                Efectivo
-                                            </option>
+    </div>
 
-                                            <option value="TRANSFERENCIA">
-                                                Transferencia
-                                            </option>
+</div>
 
-                                            <option value="TARJETA">
-                                                Tarjeta
-                                            </option>
+<!-- FORMA DE PAGO -->
 
-                                            <option value="CHEQUE">
-                                                Cheque
-                                            </option>
+<div class="col-12 col-md-6 col-xl-4">
 
-                                            <option value="OTRA">
-                                                Otra
-                                            </option>
+    <label for="ocFormaPago"
+        class="form-label">
 
-                                        </select>
+        Forma de pago
 
-                                    </div>
+    </label>
 
-                                    <div class="col-md-6"
-                                        id="ocDiasCreditoGrupo"
-                                        hidden>
+    <select id="ocFormaPago"
+        class="form-select">
 
-                                        <label for="ocDiasCredito"
-                                            class="form-label">
+        <option value="99">
+            Por definir
+        </option>
 
-                                            Días de crédito
+    </select>
 
-                                        </label>
+</div>
 
-                                        <div class="input-group">
+<!-- MÉTODO DE PAGO -->
 
-                                            <input type="number"
-                                                id="ocDiasCredito"
-                                                class="form-control"
-                                                min="0"
-                                                max="65535"
-                                                step="1"
-                                                value="0">
+<div class="col-12 col-md-6 col-xl-3">
 
-                                            <span class="input-group-text">
-                                                días
-                                            </span>
+    <label for="ocTipoPago"
+        class="form-label">
 
-                                        </div>
+        Método de pago
 
-                                    </div>
+    </label>
+
+    <input type="text"
+        id="ocTipoPago"
+        class="form-control fw-semibold"
+        value="PUE"
+        readonly>
+
+    <div id="ocTipoPagoTexto"
+        class="form-text">
+
+        Pago en una sola exhibición
+
+    </div>
+
+</div>
+
+<!-- PLAZO DE CRÉDITO -->
+
+<div class="col-12 col-md-4 d-none"
+    id="ocDiasCreditoGrupo"
+    hidden>
+
+    <label for="ocDiasCredito"
+        class="form-label">
+
+        Plazo de crédito
+
+    </label>
+
+    <div class="input-group">
+
+        <input type="number"
+            id="ocDiasCredito"
+            class="form-control"
+            min="1"
+            max="365"
+            step="1"
+            value="0">
+
+        <span class="input-group-text">
+            días
+        </span>
+
+    </div>
+
+</div>
 
                                     <div class="col-12">
 
@@ -724,46 +757,20 @@
 
                                 </div>
 
-                                <button type="button"
-                                    class="btn btn-light border w-100 mb-3"
-                                    id="ocCalcular">
-
-                                    <i class="bi bi-calculator me-1"></i>
-
-                                    Recalcular
-
-                                </button>
-
                                 <div class="d-grid gap-2">
 
-                                    <button type="button"
-                                        id="ocGuardarPendiente"
-                                        class="btn btn-oc py-2">
+    <button type="button"
+        id="ocGuardarOrden"
+        class="btn btn-oc py-3"
+        disabled>
 
-                                        <i class="bi bi-send me-1"></i>
+        <i class="bi bi-check-circle me-1"></i>
 
-                                        Enviar a autorización
+        Crear orden de compra
 
-                                    </button>
+    </button>
 
-                                    <button type="button"
-                                        id="ocGuardarBorrador"
-                                        class="btn btn-outline-secondary py-2">
-
-                                        <i class="bi bi-floppy me-1"></i>
-
-                                        Guardar borrador
-
-                                    </button>
-
-                                    <a href="get.html"
-                                        class="btn btn-link text-secondary">
-
-                                        Volver al listado
-
-                                    </a>
-
-                                </div>
+</div>
 
                                 <hr>
 
@@ -794,82 +801,6 @@
 
     </main>
 
-    <!-- CONFIRMACIÓN DEL REGISTRO -->
-
-    <div class="modal fade"
-        id="ocGuardarModal"
-        tabindex="-1"
-        aria-labelledby="ocGuardarModalTitulo"
-        aria-hidden="true">
-
-        <div class="modal-dialog modal-dialog-centered">
-
-            <div class="modal-content">
-
-                <div class="modal-header">
-
-                    <h2 class="modal-title fs-5 fw-bold"
-                        id="ocGuardarModalTitulo">
-
-                        Confirmar orden de compra
-
-                    </h2>
-
-                    <button type="button"
-                        class="btn-close"
-                        data-bs-dismiss="modal"
-                        aria-label="Cerrar"></button>
-
-                </div>
-
-                <div class="modal-body">
-
-                    <p id="ocConfirmacionTexto" class="oc-muted"></p>
-
-                    <div class="oc-summary-total">
-
-                        <div class="small oc-muted">
-                            Total confirmado
-                        </div>
-
-                        <div id="ocConfirmacionTotal"
-                            class="oc-total-value">
-
-                            —
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-                <div class="modal-footer">
-
-                    <button type="button"
-                        class="btn btn-outline-secondary"
-                        data-bs-dismiss="modal">
-
-                        Volver
-
-                    </button>
-
-                    <button type="button"
-                        class="btn btn-oc"
-                        id="ocConfirmarGuardado">
-
-                        <i class="bi bi-check2-circle me-1"></i>
-
-                        Confirmar y guardar
-
-                    </button>
-
-                </div>
-
-            </div>
-
-        </div>
-
-    </div>
 
    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
 

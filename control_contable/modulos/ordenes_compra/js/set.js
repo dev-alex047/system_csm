@@ -3,7 +3,8 @@
 const ocCaptura = {
     id: 0,
     version: 0,
-    estado: "BORRADOR",
+    estado: "REGISTRADA",
+calculo: null,
     contexto: null,
     items: [],
     secuencia: 0,
@@ -20,7 +21,6 @@ const ocCaptura = {
     peticionCalculo: null,
     temporizadorBusqueda: null,
     temporizadorCalculo: null,
-    confirmacion: null,
     guardadoPendiente: null,
     guardando: false,
     guardadoIncierto: false
@@ -55,7 +55,10 @@ function ocEventosCaptura() {
 
     });
 
-    $("#ocCondicion").on("change", function() {
+    $("#ocCondicionContado, #ocCondicionCredito")
+    .on("change", function() {
+
+        $("#ocCondicion").val(this.value);
 
         ocActualizarCondicion();
 
@@ -268,45 +271,19 @@ function ocEventosCaptura() {
         }
     );
 
-    $("#ocCalcular").on("click", function() {
+    // REGISTRAR ORDEN DE COMPRA
 
-        ocCalcularOrden(true);
+$("#ocGuardarOrden").on(
+    "click",
+    ocPrepararGuardado
+);
 
-    });
+// REINTENTAR UNA SOLICITUD NO CONFIRMADA
 
-    $("#ocGuardarBorrador").on("click", function() {
-
-        ocPrepararGuardado("BORRADOR");
-
-    });
-
-    $("#ocGuardarPendiente").on("click", function() {
-
-        ocPrepararGuardado("PENDIENTE");
-
-    });
-
-    $("#ocConfirmarGuardado").on("click", ocConfirmarGuardado);
-
-    $("#ocReintentar").on("click", ocEnviarOrden);
-
-    $("#ocGuardarModal").on("hide.bs.modal", function(e) {
-
-        if (ocCaptura.guardando) e.preventDefault();
-
-    });
-
-    $("#ocGuardarModal").on("hidden.bs.modal", function() {
-
-        ocCaptura.confirmacion = null;
-
-        if (!ocCaptura.guardadoPendiente && !ocCaptura.guardando) {
-
-            ocBloquearCaptura(false);
-
-        }
-
-    });
+$("#ocReintentar").on(
+    "click",
+    ocEnviarOrden
+);
 
     $(window).on("beforeunload", function(e) {
 
@@ -393,15 +370,27 @@ function ocCargarContextoCaptura() {
 
             }
 
-            $("#ocMoneda").empty().append(
-                $("<option>", {
-                    value: r.moneda || "MXN",
-                    text: r.moneda || "MXN"
-                })
-            );
+            $("#ocMoneda").val(r.moneda || "MXN");
 
             $("#ocVigencia").val(r.fecha_vencimiento || "");
             $("#ocCondicion").val("CONTADO");
+
+            // CARGAR FORMAS DE PAGO
+
+$("#ocFormaPago").empty();
+
+$.each(r.formas_pago || [], function(i, forma) {
+
+    $("#ocFormaPago").append(
+        $("<option>", {
+            value: forma.id,
+            text: forma.nombre
+        })
+    );
+
+});
+
+$("#ocFormaPago").val("99");
 
             $("#ocDivisa").text(r.moneda || "MXN");
 
@@ -421,9 +410,9 @@ function ocCargarContextoCaptura() {
 
             }
 
-            $("#ocEstadoActual").html(
-                ocEstado("BORRADOR")
-            );
+            $("#ocEstadoActual")
+    .empty()
+    .prop("hidden", true);
 
             ocRenderizarPartidas();
             ocLimpiarImportes();
@@ -437,18 +426,34 @@ function ocCargarContextoCaptura() {
 
 // BLOQUEAR O DESBLOQUEAR FORMULARIO
 
+// BLOQUEAR O DESBLOQUEAR FORMULARIO
+
 function ocBloquearCaptura(bloqueado) {
 
     ocCaptura.bloqueado = bloqueado;
 
     $("#ocCampos").prop("disabled", bloqueado);
 
-    $("#ocCalcular, #ocGuardarPendiente")
-        .prop("disabled", bloqueado);
+    ocActualizarBotonGuardar();
 
-    $("#ocGuardarBorrador").prop(
+}
+
+
+// ACTUALIZAR DISPONIBILIDAD DEL REGISTRO
+
+function ocActualizarBotonGuardar() {
+
+    const calculoValido =
+        ocCaptura.calculo &&
+        ocCaptura.calculo.revision === ocCaptura.revision;
+
+    $("#ocGuardarOrden").prop(
         "disabled",
-        bloqueado || ocCaptura.estado === "PENDIENTE"
+        ocCaptura.bloqueado ||
+        ocCaptura.guardando ||
+        ocCaptura.agregando ||
+        !!ocCaptura.guardadoPendiente ||
+        !calculoValido
     );
 
 }
@@ -456,9 +461,36 @@ function ocBloquearCaptura(bloqueado) {
 
 // CONDICIÓN DE PAGO
 
+// ACTUALIZAR CONDICIONES DE PAGO
+
 function ocActualizarCondicion() {
 
-    const credito = $("#ocCondicion").val() === "CREDITO";
+    const credito =
+        $("#ocCondicion").val() === "CREDITO";
+
+    $("#ocCondicionContado").prop(
+        "checked",
+        !credito
+    );
+
+    $("#ocCondicionCredito").prop(
+        "checked",
+        credito
+    );
+
+    // MÉTODO DE PAGO
+
+    $("#ocTipoPago").val(
+        credito ? "PPD" : "PUE"
+    );
+
+    $("#ocTipoPagoTexto").text(
+        credito
+            ? "Pago en parcialidades o diferido"
+            : "Pago en una sola exhibición"
+    );
+
+    // PLAZO DE CRÉDITO
 
     $("#ocDiasCreditoGrupo")
         .prop("hidden", !credito)
@@ -788,6 +820,7 @@ function ocAgregarProducto(producto) {
     }
 
     ocCaptura.agregando = true;
+    ocActualizarBotonGuardar();
 
     $("#ocBuscarProducto").prop("disabled", true);
 
@@ -803,6 +836,13 @@ function ocAgregarProducto(producto) {
             function(mensaje) {
 
                 ocCaptura.agregando = false;
+                ocActualizarBotonGuardar();
+
+if (ocCaptura.items.length) {
+
+    ocCalcularOrden();
+
+}
 
                 $("#ocBuscarProducto").prop("disabled", false);
 
@@ -1389,29 +1429,37 @@ function ocEliminarPartida(key) {
 
 // DETECTAR CAMBIOS EN LA ORDEN
 
+// DETECTAR CAMBIOS Y RECALCULAR AUTOMÁTICAMENTE
+
 function ocMarcarCambio() {
 
     if (ocCaptura.bloqueado) return;
 
     ocCaptura.sucio = true;
     ocCaptura.revision++;
+    ocCaptura.calculo = null;
 
     clearTimeout(ocCaptura.temporizadorCalculo);
 
     if (ocCaptura.peticionCalculo) {
 
-        ocCaptura.peticionCalculo.abort();
+        const peticion = ocCaptura.peticionCalculo;
+
         ocCaptura.peticionCalculo = null;
+
+        peticion.abort();
 
     }
 
     ocLimpiarImportes();
+    ocActualizarBotonGuardar();
 
-    ocCaptura.temporizadorCalculo = setTimeout(function() {
+    if (!ocCaptura.items.length) return;
 
-        ocCalcularOrden(false);
-
-    }, 650);
+    ocCaptura.temporizadorCalculo = setTimeout(
+        ocCalcularOrden,
+        350
+    );
 
 }
 
@@ -1484,6 +1532,25 @@ function ocConstruirOrden(estado) {
     }
 
     const condicionPago = $("#ocCondicion").val() || "CONTADO";
+
+    const tipoPago = condicionPago === "CREDITO"
+    ? "PPD"
+    : "PUE";
+
+const formaPago = $("#ocFormaPago").val();
+
+if (
+    !formaPago ||
+    $("#ocFormaPago option:selected").is(
+        '[data-no-disponible="1"]'
+    )
+) {
+
+    throw new Error(
+        "Selecciona una forma de pago válida."
+    );
+
+}
 
     const diasCredito = condicionPago === "CREDITO"
         ? Number($("#ocDiasCredito").val())
@@ -1618,8 +1685,9 @@ function ocConstruirOrden(estado) {
         tipo_cambio: String(ocCaptura.contexto.tipo_cambio || "1.000000"),
 
         condicion_pago: condicionPago,
-        forma_pago: $("#ocFormaPago").val() || "",
-        dias_credito: diasCredito,
+tipo_pago: tipoPago,
+forma_pago: formaPago,
+dias_credito: diasCredito,
 
         domicilio_entrega: $("#ocDomicilio").val() || "",
         fecha_entrega_estimada: $("#ocFechaEntrega").val() || "",
@@ -1647,24 +1715,37 @@ function ocConstruirOrden(estado) {
 
 // SOLICITAR CÁLCULO AL SERVIDOR
 
-function ocCalcularOrden(manual = false) {
+// CALCULAR AUTOMÁTICAMENTE LOS IMPORTES
 
-    if (ocCaptura.bloqueado || ocCaptura.guardando) return;
+function ocCalcularOrden() {
+
+    if (
+        ocCaptura.bloqueado ||
+        ocCaptura.guardando
+    ) {
+        return;
+    }
 
     clearTimeout(ocCaptura.temporizadorCalculo);
 
     if (ocCaptura.peticionCalculo) {
 
-        ocCaptura.peticionCalculo.abort();
+        const anterior = ocCaptura.peticionCalculo;
+
         ocCaptura.peticionCalculo = null;
 
+        anterior.abort();
+
     }
+
+    ocCaptura.calculo = null;
+    ocActualizarBotonGuardar();
 
     let orden;
 
     try {
 
-        orden = ocConstruirOrden(ocCaptura.estado);
+        orden = ocConstruirOrden("REGISTRADA");
 
     } catch (e) {
 
@@ -1672,38 +1753,60 @@ function ocCalcularOrden(manual = false) {
 
         $("#ocCalculoEstado").text(e.message);
 
-        if (manual) {
-
-            ocAviso(e.message, "warning");
-
-        }
-
         return;
 
     }
 
     const revision = ocCaptura.revision;
-
-    $("#ocCalcular").prop("disabled", true);
+    const entrada = JSON.stringify(orden);
 
     $("#ocCalculoEstado")
         .removeClass("text-success text-danger")
-        .text("Calculando importes...");
+        .addClass("text-body-secondary")
+        .text("Actualizando importes...");
 
-    ocCaptura.peticionCalculo = ocAjax(
+    const peticion = ocAjax(
         "calcularOrdenCompra",
         {
-            orden: JSON.stringify(orden)
+            orden: entrada
         },
         function(r) {
 
             if (revision !== ocCaptura.revision) return;
 
+            if (
+                !r ||
+                r.total == null ||
+                !/^[a-f0-9]{64}$/i.test(r.huella_calculo || "")
+            ) {
+
+                $("#ocCalculoEstado")
+                    .addClass("text-danger")
+                    .text("El servidor devolvió un cálculo inválido.");
+
+                return;
+
+            }
+
             ocMostrarImportes(r);
 
-            if (manual) {
-                ocLimpiarAviso();
-            }
+            // CONSERVAR LOS DATOS EXACTOS VERIFICADOS
+
+            orden.total_confirmado = String(r.total);
+            orden.huella_calculo = r.huella_calculo;
+
+            ocCaptura.calculo = {
+                revision: revision,
+                entrada: entrada,
+                orden: JSON.stringify(orden)
+            };
+
+            $("#ocCalculoEstado")
+                .removeClass("text-danger text-body-secondary")
+                .addClass("text-success")
+                .text("Importes actualizados");
+
+            ocActualizarBotonGuardar();
 
         },
         function(mensaje) {
@@ -1713,26 +1816,26 @@ function ocCalcularOrden(manual = false) {
             ocLimpiarImportes();
 
             $("#ocCalculoEstado")
+                .removeClass("text-body-secondary")
                 .addClass("text-danger")
                 .text(mensaje);
 
-            if (manual) {
-                ocAviso(mensaje, "danger");
-            }
+            ocActualizarBotonGuardar();
 
         }
     );
 
-    if (ocCaptura.peticionCalculo) {
+    ocCaptura.peticionCalculo = peticion;
 
-        ocCaptura.peticionCalculo.always(function() {
+    if (peticion) {
 
-            ocCaptura.peticionCalculo = null;
+        peticion.always(function() {
 
-            $("#ocCalcular").prop(
-                "disabled",
-                ocCaptura.bloqueado
-            );
+            if (ocCaptura.peticionCalculo === peticion) {
+
+                ocCaptura.peticionCalculo = null;
+
+            }
 
         });
 
@@ -1792,30 +1895,43 @@ function ocMostrarImportes(r) {
 
 // PREPARAR GUARDADO DE LA ORDEN
 
-function ocPrepararGuardado(estado) {
+function ocPrepararGuardado() {
 
     if (
         ocCaptura.bloqueado ||
         ocCaptura.guardando ||
+        ocCaptura.agregando ||
         ocCaptura.guardadoPendiente
     ) {
         return;
     }
 
-    if (!["BORRADOR", "PENDIENTE"].includes(estado)) return;
+    const calculo = ocCaptura.calculo;
 
     if (
-        ocCaptura.estado === "PENDIENTE" &&
-        estado === "BORRADOR"
+        !calculo ||
+        calculo.revision !== ocCaptura.revision
     ) {
-        return;
-    }
 
-    let orden;
+        ocCalcularOrden();
+
+        return;
+
+    }
 
     try {
 
-        orden = ocConstruirOrden(estado);
+        const entrada = JSON.stringify(
+            ocConstruirOrden("REGISTRADA")
+        );
+
+        if (entrada !== calculo.entrada) {
+
+            ocMarcarCambio();
+
+            return;
+
+        }
 
     } catch (e) {
 
@@ -1825,105 +1941,9 @@ function ocPrepararGuardado(estado) {
 
     }
 
-    clearTimeout(ocCaptura.temporizadorCalculo);
+    // ENVIAR EXACTAMENTE LA ORDEN VERIFICADA
 
-    if (ocCaptura.peticionCalculo) {
-
-        ocCaptura.peticionCalculo.abort();
-        ocCaptura.peticionCalculo = null;
-
-    }
-
-    ocLimpiarBusqueda();
-    ocLimpiarAviso();
-
-    ocBloquearCaptura(true);
-
-    $("#ocCalculoEstado").text("Verificando importes...");
-
-    ocAjax(
-        "calcularOrdenCompra",
-        {
-            orden: JSON.stringify(orden)
-        },
-        function(r) {
-
-            if (
-                r.total == null ||
-                !/^[a-f0-9]{64}$/i.test(r.huella_calculo || "")
-            ) {
-
-                ocBloquearCaptura(false);
-
-                ocAviso(
-                    "El servidor no devolvió un cálculo válido.",
-                    "danger"
-                );
-
-                return;
-
-            }
-
-            ocMostrarImportes(r);
-
-            orden.total_confirmado = String(r.total);
-            orden.huella_calculo = r.huella_calculo;
-
-            // CONSERVAR EXACTAMENTE LOS DATOS CONFIRMADOS
-
-            ocCaptura.confirmacion = JSON.stringify(orden);
-
-            $("#ocGuardarModalTitulo").text(
-                estado === "BORRADOR"
-                    ? "Guardar borrador"
-                    : "Confirmar orden de compra"
-            );
-
-            $("#ocConfirmacionTexto").text(
-                estado === "BORRADOR"
-                    ? "La orden se guardará como borrador y podrás continuar editándola."
-                    : "La orden quedará pendiente de autorización."
-            );
-
-            $("#ocConfirmacionTotal").text(
-                ocMoneda(r.total, orden.moneda)
-            );
-
-            $("#ocConfirmarGuardado")
-                .prop("disabled", false)
-                .html(`
-                    <i class="bi bi-check-lg me-1"></i>
-                    Confirmar y guardar
-                `);
-
-            bootstrap.Modal.getOrCreateInstance(
-                document.getElementById("ocGuardarModal")
-            ).show();
-
-        },
-        function(mensaje) {
-
-            ocBloquearCaptura(false);
-
-            ocAviso(mensaje, "danger");
-
-            $("#ocCalculoEstado")
-                .addClass("text-danger")
-                .text("No fue posible verificar los importes.");
-
-        }
-    );
-
-}
-
-
-// CONFIRMAR EL GUARDADO
-
-function ocConfirmarGuardado() {
-
-    if (!ocCaptura.confirmacion || ocCaptura.guardando) return;
-
-    ocCaptura.guardadoPendiente = ocCaptura.confirmacion;
+    ocCaptura.guardadoPendiente = calculo.orden;
     ocCaptura.guardadoIncierto = false;
 
     ocEnviarOrden();
@@ -1931,7 +1951,7 @@ function ocConfirmarGuardado() {
 }
 
 
-// ENVIAR LA ORDEN AL SERVIDOR
+// REGISTRAR ORDEN DE COMPRA
 
 function ocEnviarOrden() {
 
@@ -1945,35 +1965,33 @@ function ocEnviarOrden() {
     ocCaptura.guardando = true;
 
     ocBloquearCaptura(true);
+    ocLimpiarAviso();
+    ocLimpiarBusqueda();
 
     $("#ocReintentar")
         .prop("hidden", true)
         .addClass("d-none");
 
-    $("#ocConfirmarGuardado")
-        .prop("disabled", true)
-        .html(`
-            <span class="spinner-border spinner-border-sm me-1"></span>
-            Guardando...
-        `);
-
-    ocLimpiarAviso();
+    $("#ocGuardarOrden").html(`
+        <span class="spinner-border spinner-border-sm me-1"></span>
+        Guardando orden...
+    `);
 
     ocAjax(
         "guardarOrdenCompra",
         {
             orden: ocCaptura.guardadoPendiente
         },
-        function(r, respuesta) {
+        function(r) {
 
             const id = Number(
-                r.id || (r.orden && r.orden.id)
-            );
+    r?.id || r?.orden?.id || 0
+);
 
-            if (!id) {
+            if (!Number.isInteger(id) || id <= 0) {
 
                 ocErrorGuardado(
-                    "No fue posible verificar el identificador de la orden.",
+                    "No fue posible verificar la orden registrada.",
                     0
                 );
 
@@ -1985,16 +2003,9 @@ function ocEnviarOrden() {
             ocCaptura.guardadoIncierto = false;
             ocCaptura.sucio = false;
             ocCaptura.guardadoPendiente = null;
-            ocCaptura.confirmacion = null;
+            ocCaptura.calculo = null;
 
-            bootstrap.Modal.getOrCreateInstance(
-                document.getElementById("ocGuardarModal")
-            ).hide();
-
-            ocAviso(
-                respuesta.answer || "Orden guardada correctamente.",
-                "success"
-            );
+            // REGRESAR AL LISTADO Y ABRIR LA ORDEN CREADA
 
             window.location.replace(
                 "get.html?id=" + id
@@ -2008,11 +2019,17 @@ function ocEnviarOrden() {
 }
 
 
-// CONTROLAR ERRORES DE GUARDADO
+// CONTROLAR ERRORES DURANTE EL REGISTRO
 
 function ocErrorGuardado(mensaje, codigo) {
 
     ocCaptura.guardando = false;
+
+    $("#ocGuardarOrden").html(
+        ocCaptura.id
+            ? '<i class="bi bi-check-circle me-1"></i> Guardar cambios'
+            : '<i class="bi bi-check-circle me-1"></i> Crear orden de compra'
+    );
 
     const errorConfirmado = [
         400,
@@ -2022,41 +2039,27 @@ function ocErrorGuardado(mensaje, codigo) {
         422
     ].includes(Number(codigo));
 
-    $("#ocConfirmarGuardado")
-        .prop("disabled", false)
-        .html(`
-            <i class="bi bi-check-lg me-1"></i>
-            Confirmar y guardar
-        `);
-
-    // SI EL SERVIDOR RECHAZÓ CLARAMENTE LA OPERACIÓN,
-    // PERMITIR CORREGIR LOS DATOS
-
-    if (errorConfirmado && !ocCaptura.guardadoIncierto) {
+    if (
+        errorConfirmado &&
+        !ocCaptura.guardadoIncierto
+    ) {
 
         ocCaptura.guardadoPendiente = null;
-        ocCaptura.confirmacion = null;
-
-        bootstrap.Modal.getOrCreateInstance(
-            document.getElementById("ocGuardarModal")
-        ).hide();
+        ocCaptura.calculo = null;
 
         ocBloquearCaptura(false);
 
         ocAviso(mensaje, "danger");
 
+        ocCalcularOrden();
+
         return;
 
     }
 
-    // SI NO SABEMOS SI MYSQL GUARDÓ LA ORDEN,
-    // CONSERVAR EXACTAMENTE LA MISMA SOLICITUD
+    // EVITAR DUPLICAR ÓRDENES SI SE PIERDE LA CONEXIÓN
 
     ocCaptura.guardadoIncierto = true;
-
-    bootstrap.Modal.getOrCreateInstance(
-        document.getElementById("ocGuardarModal")
-    ).hide();
 
     if (errorConfirmado) {
 
@@ -2065,8 +2068,7 @@ function ocErrorGuardado(mensaje, codigo) {
             .addClass("d-none");
 
         ocAviso(
-            mensaje +
-            " Verifica primero el listado de órdenes antes de volver a registrar la operación.",
+            mensaje + " Verifica la orden en el listado.",
             "warning"
         );
 
@@ -2080,8 +2082,7 @@ function ocErrorGuardado(mensaje, codigo) {
 
     ocAviso(
         mensaje +
-        " No se pudo confirmar si la orden se guardó. " +
-        "Reintenta la misma solicitud o verifica el listado antes de crear otra.",
+        " No se pudo confirmar el registro. Reintenta la misma solicitud.",
         "warning"
     );
 
@@ -2107,7 +2108,7 @@ function ocCargarEdicion(id) {
 
             if (
                 !orden.puede_editar ||
-                !["BORRADOR", "PENDIENTE"].includes(orden.estado)
+                !["REGISTRADA", "BORRADOR", "PENDIENTE"].includes(orden.estado)
             ) {
 
                 ocAviso(
@@ -2129,9 +2130,14 @@ function ocCargarEdicion(id) {
                 "Editar orden " + (orden.folio || orden.id)
             );
 
-            $("#ocEstadoActual").html(
-                ocEstado(orden.estado)
-            );
+            $("#ocEstadoActual")
+    .prop("hidden", false)
+    .html(ocEstado(orden.estado));
+
+$("#ocGuardarOrden").html(`
+    <i class="bi bi-check-circle me-1"></i>
+    Guardar cambios
+`);
 
             ocSeleccionar(
                 "#ocProveedor",
@@ -2158,7 +2164,6 @@ function ocCargarEdicion(id) {
                 ocReferenciaProveedor: orden.referencia_proveedor,
                 ocMoneda: orden.moneda,
                 ocCondicion: orden.condicion_pago,
-                ocFormaPago: orden.forma_pago,
                 ocDiasCredito: orden.dias_credito,
                 ocDomicilio: orden.domicilio_entrega,
                 ocFechaEntrega: orden.fecha_entrega_estimada,
@@ -2169,13 +2174,19 @@ function ocCargarEdicion(id) {
 
             };
 
-            $.each(campos, function(campo, valor) {
+           $.each(campos, function(campo, valor) {
 
-                $("#" + campo).val(valor ?? "");
+    $("#" + campo).val(valor ?? "");
 
-            });
+});
 
-            ocActualizarCondicion();
+ocSeleccionar(
+    "#ocFormaPago",
+    orden.forma_pago || "99",
+    orden.forma_pago_nombre || "Forma de pago no disponible"
+);
+
+ocActualizarCondicion();
 
             ocRestaurarPartidas(orden);
 
@@ -2342,6 +2353,8 @@ function ocRestaurarPartidas(orden) {
             ocCaptura.sucio = false;
 
             ocBloquearCaptura(false);
+
+            ocCalcularOrden();
 
         }
     );

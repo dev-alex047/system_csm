@@ -1666,9 +1666,7 @@ public function getVentas($data = []) {
 
             if ($ids) {
 
-                $bloqueoEntregas = $this->valeBloquear(
-                    $this->corpClientes()
-                );
+                $bloqueoEntregas = $this->bloquearAlmacen();
 
                 try {
 
@@ -2252,13 +2250,6 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
 
     $validaciones = [
     [
-        "SELECT id FROM vales_material
-         WHERE corp_id=? AND venta_id=?".
-        ($cancelacion ? " AND estado<>'ANULADO'" : "")." LIMIT 1",
-        [$corp, $id],
-        "La venta tiene vales de material asociados."
-    ],
-    [
         "SELECT id FROM refund_requests
          WHERE corp_id = ? AND sale_id=?".
         ($cancelacion ? " AND status<>'RECHAZADO'" : "")." LIMIT 1",
@@ -2412,7 +2403,6 @@ public function getVentaEdicion(array $data = []): array {
 
 public function cancelarVenta(array $data = []): array {
     $bloqueoAlmacen = null;
-    $bloqueoVales = null;
     $transaccion = false;
 
     try {
@@ -2426,7 +2416,6 @@ public function cancelarVenta(array $data = []): array {
         $id = $this->idCosteo($data,"id");
 
         $bloqueoAlmacen = $this->bloquearAlmacen(true);
-        $bloqueoVales = $this->valeBloquear($corp);
 
         // VALIDAR EXISTENCIA Y CANCELACIÓN PREVIA
 
@@ -2850,7 +2839,6 @@ public function cancelarVenta(array $data = []): array {
         ];
 
     } finally {
-        $this->valeLiberar($bloqueoVales);
         $this->valeLiberar($bloqueoAlmacen);
     }
 }
@@ -3416,7 +3404,6 @@ public function guardarVentaNota($data, bool $rapidaEdicion = false) {
     $etapa = "validaciones";
     $idVentaAnterior = null;
     $originalEdicion = null;
-    $bloqueo = null;
     $bloqueoAlmacen = null;
  
     if (!$this->conn) {
@@ -3663,8 +3650,6 @@ if ($esEdicion) {
             );
         }
     }
-
-    $bloqueo = $this->valeBloquear($corpId);
 
     if (!$this->conn->begin_transaction()) {
         throw new RuntimeException("No fue posible iniciar la transacción.");
@@ -4358,7 +4343,6 @@ $etapa = "registrar_cobro";
                 }
             }
         } finally {
-            $this->valeLiberar($bloqueo);
             $this->valeLiberar($bloqueoAlmacen);
         }
     }
@@ -24807,12 +24791,13 @@ public function cambiarEstadoCotizacion(array $data = []): array {
         return $this->valeCantidad4($cantidad, true);
     }
 
-    private function entregasDirectasVentas(
+    private function cargarEntregasVentas(
         string $corp,
         array $ids
     ): array {
 
         $resultados = [];
+        $cantidades = [];
 
         if (!$ids) {
             return $resultados;
@@ -24820,11 +24805,19 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
         foreach ($ids as $id) {
 
-            $resultados[(int)$id] = [
+            $id = (int)$id;
+
+            $resultados[$id] = [
+                "estado" => "NO_APLICA",
+                "partidas" => 0,
+                "completas" => 0,
                 "items" => [],
                 "historial" => [],
-                "inconsistente" => false
+                "inconsistente" => false,
+                "tiene_entregas" => false
             ];
+
+            $cantidades[$id] = [];
         }
 
         $marcas = implode(
@@ -24832,27 +24825,38 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             array_fill(0, count($ids), "?")
         );
 
-        $registros = $this->filasCosteo(
-            "SELECT id,
-                    origen_id,
-                    detalle,
-                    observaciones,
-                    usuario_id,
-                    fechaAlta
+        $parametros = array_merge([$corp], $ids);
+
+        // CONSULTAR ENTREGAS REGISTRADAS
+
+        $entregas = $this->filasCosteo(
+            "SELECT
+                id,
+                origen_id,
+                detalle,
+                observaciones,
+                usuario_id,
+                fechaAlta
+
              FROM entregas
+
              WHERE corp_id = ?
                AND origen_tipo = 'VENTA'
                AND origen_id IN ($marcas)
+
              ORDER BY origen_id, id",
-            array_merge([$corp], $ids)
+
+            $parametros
         );
 
-        foreach ($registros as $registro) {
+        foreach ($entregas as $entrega) {
 
-            $ventaId = (int)$registro["origen_id"];
+            $ventaId = (int)$entrega["origen_id"];
+
+            $resultados[$ventaId]["tiene_entregas"] = true;
 
             $detalle = json_decode(
-                $registro["detalle"],
+                $entrega["detalle"],
                 true
             );
 
@@ -24874,26 +24878,38 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
                 foreach ($detalle["items"] as $item) {
 
+                    if (!is_array($item)) {
+
+                        throw new InvalidArgumentException(
+                            "Partida de entrega inválida."
+                        );
+                    }
+
                     $itemId = $this->idCosteo([
-                        "id" => $item["origen_item_id"]
-                            ?? $item["venta_item_id"]
-                            ?? null
+                        "id" => $item["origen_item_id"] ?? null
                     ], "id");
 
                     $cantidad = $this->valeCantidad4(
-                        $item["cantidad_origen"]
-                            ?? $item["cantidad_venta"]
-                            ?? ""
+                        $item["cantidad_origen"] ?? ""
                     );
 
                     if (isset($partidas[$itemId])) {
 
                         throw new InvalidArgumentException(
-                            "Partida de entrega duplicada."
+                            "Partida duplicada."
                         );
                     }
 
-                    $partidas[$itemId] = $cantidad;
+                    $anterior = $cantidades[$ventaId][$itemId] ?? 0;
+
+                    if ($anterior > PHP_INT_MAX - $cantidad) {
+
+                        throw new InvalidArgumentException(
+                            "Cantidad fuera del rango permitido."
+                        );
+                    }
+
+                    $partidas[$itemId] = $anterior + $cantidad;
                 }
 
             } catch (InvalidArgumentException $e) {
@@ -24905,65 +24921,24 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
             foreach ($partidas as $itemId => $cantidad) {
 
-                $resultados[$ventaId]["items"][$itemId] =
-                    ($resultados[$ventaId]["items"][$itemId] ?? 0)
-                    + $cantidad;
+                $cantidades[$ventaId][$itemId] = $cantidad;
             }
 
-            $registro["id"] = (int)$registro["id"];
+            $entrega["id"] = (int)$entrega["id"];
 
-            $registro["folio"] = "EN-" . str_pad(
-                (string)$registro["id"],
+            $entrega["folio"] = "EN-" . str_pad(
+                (string)$entrega["id"],
                 6,
                 "0",
                 STR_PAD_LEFT
             );
 
-            $registro["detalle"] = $detalle;
+            $entrega["detalle"] = $detalle;
 
-            $resultados[$ventaId]["historial"][] = $registro;
+            $resultados[$ventaId]["historial"][] = $entrega;
         }
 
-        return $resultados;
-    }
-
-    private function cargarEntregasVentas(
-        string $corp,
-        array $ids
-    ): array {
-
-        $resultados = [];
-
-        if (!$ids) {
-            return $resultados;
-        }
-
-        $directas = $this->entregasDirectasVentas(
-            $corp,
-            $ids
-        );
-
-        foreach ($ids as $id) {
-
-            $id = (int)$id;
-
-            $resultados[$id] = [
-                "estado" => "NO_APLICA",
-                "partidas" => 0,
-                "completas" => 0,
-                "items" => [],
-                "historial" => $directas[$id]["historial"],
-                "inconsistente" => $directas[$id]["inconsistente"],
-                "tiene_entregas" => !empty($directas[$id]["historial"])
-            ];
-        }
-
-        $marcas = implode(
-            ",",
-            array_fill(0, count($ids), "?")
-        );
-
-        // CONSULTAR PRODUCTOS DE LAS VENTAS
+        // CONSULTAR ARTÍCULOS VENDIDOS
 
         $items = $this->filasCosteo(
             "SELECT
@@ -25004,53 +24979,11 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                AND si.es_flete = 0
 
              ORDER BY si.sale_id, si.id",
-            array_merge([$corp], $ids)
+
+            $parametros
         );
 
-        // CONSULTAR MATERIAL ASIGNADO Y DESCARGADO
-
-        $vales = $this->filasCosteo(
-            "SELECT
-                venta_id,
-                venta_item_id,
-
-                SUM(
-                    CASE
-                        WHEN tipo = 'CARGA'
-                             AND estado <> 'ANULADO'
-                        THEN cantidad
-                        ELSE 0
-                    END
-                ) AS cantidad_cargada,
-
-                SUM(
-                    CASE
-                        WHEN tipo = 'DESCARGA'
-                             AND estado = 'REALIZADO'
-                        THEN cantidad
-                        ELSE 0
-                    END
-                ) AS cantidad_descargada
-
-             FROM vales_material
-
-             WHERE corp_id = ?
-               AND venta_id IN ($marcas)
-               AND eliminado = 0
-
-             GROUP BY venta_id, venta_item_id",
-            array_merge([$corp], $ids)
-        );
-
-        $asignaciones = [];
-
-        foreach ($vales as $vale) {
-
-            $asignaciones[(int)$vale["venta_id"]]
-                [(int)$vale["venta_item_id"]] = $vale;
-        }
-
-        // CALCULAR ESTADO INDIVIDUAL DE LAS PARTIDAS
+        // CALCULAR CANTIDADES ENTREGADAS Y PENDIENTES
 
         foreach ($items as $item) {
 
@@ -25081,6 +25014,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                     true
                 )
             ) {
+
                 continue;
             }
 
@@ -25088,44 +25022,16 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                 $item["quantity"]
             );
 
-            $directo = $directas[$ventaId]["items"][$itemId]
-                ?? 0;
-
-            $vale = $asignaciones[$ventaId][$itemId]
-                ?? [];
-
-            $cargado = $this->cantidadEntregaBD(
-                $vale["cantidad_cargada"] ?? "0"
-            );
-
-            $descargado = $this->cantidadEntregaBD(
-                $vale["cantidad_descargada"] ?? "0"
-            );
-
-            $entregado = $directo + $descargado;
+            $entregado = $cantidades[$ventaId][$itemId] ?? 0;
 
             $pendiente = max(
                 0,
                 $vendido - $entregado
             );
 
-            $reservado = max(
-                0,
-                $cargado - $descargado
-            );
-
-            $disponible = max(
-                0,
-                $vendido - $directo - $cargado
-            );
-
             $estado = "PENDIENTE";
 
-            if (
-                $vendido <= 0 ||
-                $descargado > $cargado ||
-                $directo + $cargado > $vendido
-            ) {
+            if ($vendido <= 0 || $entregado > $vendido) {
 
                 $estado = "REVISION";
 
@@ -25143,11 +25049,6 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             }
 
             $resultados[$ventaId]["partidas"]++;
-
-            if ($entregado > 0) {
-
-                $resultados[$ventaId]["tiene_entregas"] = true;
-            }
 
             $resultados[$ventaId]["items"][$itemId] = [
 
@@ -25170,47 +25071,19 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                 "cantidad_pendiente" =>
                     $this->textoCantidadEntrega($pendiente),
 
-                "cantidad_directa" =>
-                    $this->textoCantidadEntrega($directo),
-
-                "cantidad_descargada" =>
-                    $this->textoCantidadEntrega($descargado),
-
-                "cantidad_reservada" =>
-                    $this->textoCantidadEntrega($reservado),
-
-                "cantidad_disponible" =>
-                    $this->textoCantidadEntrega($disponible),
-
                 "estado" => $estado,
 
                 "detalle_comercial" => $detalle
             ];
         }
 
-        // CALCULAR ESTADO GENERAL DE CADA VENTA
+        // CALCULAR ESTADO GENERAL DE LA VENTA
 
         foreach ($resultados as $ventaId => &$resultado) {
 
-            // DETECTAR ENTREGAS DE PARTIDAS INEXISTENTES
-
-            foreach ($directas[$ventaId]["items"] as $itemId => $cantidad) {
+            foreach ($cantidades[$ventaId] as $itemId => $cantidad) {
 
                 if (!isset($resultado["items"][$itemId])) {
-
-                    $resultado["inconsistente"] = true;
-                }
-            }
-
-            foreach ($asignaciones[$ventaId] ?? [] as $itemId => $vale) {
-
-                if (
-                    !isset($resultado["items"][$itemId]) &&
-                    (
-                        $this->cantidadEntregaBD($vale["cantidad_cargada"]) > 0 ||
-                        $this->cantidadEntregaBD($vale["cantidad_descargada"]) > 0
-                    )
-                ) {
 
                     $resultado["inconsistente"] = true;
                 }
@@ -25345,10 +25218,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
         $presentacion = null;
 
-        foreach (
-            $this->presentacionesEntrega($corp, $item)
-            as $opcion
-        ) {
+                foreach ($item["presentaciones"] as $opcion) {
 
             if ((int)$opcion["id"] === $presentacionId) {
 
@@ -25537,6 +25407,14 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
         $entrega = $resultados[$id];
 
+        foreach ($entrega["items"] as &$item) {
+
+            $item["presentaciones"] =
+                $this->presentacionesEntrega($corp, $item);
+        }
+
+        unset($item);
+
         if ((int)$venta["cancelado"] === 1) {
 
             $entrega["estado"] = "CANCELADA";
@@ -25571,22 +25449,6 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             [$corp, $id]
         );
 
-        $disponible = false;
-
-        foreach ($entrega["items"] as $item) {
-
-            if (
-                $this->cantidadEntregaBD(
-                    $item["cantidad_disponible"]
-                ) > 0
-            ) {
-
-                $disponible = true;
-
-                break;
-            }
-        }
-
         $puedeEntregar =
 
             in_array(
@@ -25602,8 +25464,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             ) &&
 
             !$tieneDevoluciones &&
-            !$tieneSolicitudes &&
-            $disponible;
+            !$tieneSolicitudes;
 
         // GENERAR VERSIÓN PARA EVITAR OPERACIONES OBSOLETAS
 
@@ -25700,7 +25561,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                 "venta_id"
             );
 
-            $bloqueo = $this->valeBloquear($corp);
+            $bloqueo = $this->bloquearAlmacen();
 
             $resultado = $this->cargarVentaEntrega(
                 $corp,
@@ -25709,13 +25570,29 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
             // RECUPERAR PRESENTACIONES POR ARTÍCULO
 
+                        // PREPARAR INFORMACIÓN PARA LA INTERFAZ
+
             foreach ($resultado["entrega"]["items"] as &$item) {
 
-                $item["presentaciones"] =
-                    $this->presentacionesEntrega(
-                        $corp,
-                        $item
-                    );
+                $detalle = $item["detalle_comercial"];
+
+                $item["cantidad_entera"] = (int)(
+                    $detalle["cantidad_entera"] ?? 0
+                );
+
+                $item["equivalencia"] = [
+
+                    "numerador" => (string)(
+                        $detalle["factor_numerador"] ?? 0
+                    ),
+
+                    "denominador" => (string)(
+                        $detalle["factor_denominador"] ?? 0
+                    ),
+
+                    "cantidad_base" =>
+                        $detalle["cantidad_base_inventario"] ?? null
+                ];
 
                 unset($item["detalle_comercial"]);
             }
@@ -25727,29 +25604,6 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             );
 
             // CONSULTAR DESCARGAS CONFIRMADAS
-
-            $resultado["vales_entregados"] = $this->filasCosteo(
-                "SELECT
-                    id,
-                    venta_item_id,
-                    descripcion_producto,
-                    cantidad,
-                    unidad,
-                    realizado_por,
-                    fechaRealizado
-
-                 FROM vales_material
-
-                 WHERE corp_id = ?
-                   AND venta_id = ?
-                   AND tipo = 'DESCARGA'
-                   AND estado = 'REALIZADO'
-                   AND eliminado = 0
-
-                 ORDER BY fechaRealizado DESC, id DESC",
-
-                [$corp, $id]
-            );
 
             $json = [
                 "status" => "ok",
@@ -25942,7 +25796,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                 )
             );
 
-            $bloqueo = $this->valeBloquear($corp);
+            $bloqueo = $this->bloquearAlmacen();
 
             // EVITAR REGISTROS DUPLICADOS
 
@@ -26014,7 +25868,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
             if (!$resultado["puede_entregar"]) {
 
                 throw new InvalidArgumentException(
-                    "La venta no dispone de material para entrega directa.",
+                    "La venta no está disponible para registrar entregas.",
                     409
                 );
             }
@@ -26037,17 +25891,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                         continue;
                     }
 
-                    if (
-                        $this->cantidadEntregaBD(
-                            $item["cantidad_reservada"]
-                        ) > 0
-                    ) {
-
-                        throw new InvalidArgumentException(
-                            "Existe material asignado a vales de carga.",
-                            409
-                        );
-                    }
+                    
 
                     $partidas[] = [
 
@@ -26092,18 +25936,18 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                         $entrada
                     );
 
-                    $disponible = $this->cantidadEntregaBD(
-                        $item["cantidad_disponible"]
+                                        $pendiente = $this->cantidadEntregaBD(
+                        $item["cantidad_pendiente"]
                     );
 
                     if (
                         $normalizado["cantidad_origen"] >
-                        $disponible
+                        $pendiente
                     ) {
 
                         throw new InvalidArgumentException(
                             "La cantidad de " . $item["nombre"] .
-                            " supera el material disponible para entregar.",
+                            " supera el material pendiente de entregar.",
                             409
                         );
                     }
@@ -26222,6 +26066,8 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
         return $json;
     }
+
+    
 
 }
 ?>
