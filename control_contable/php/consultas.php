@@ -881,12 +881,22 @@ public function consultarPreciosPublicos(array $data = []): array {
                 $fila["public_price"]
             );
 
-            $precioFijo =
-                $fila["modo_precio"] === "NORMAL" &&
-                (int)$fila["precio_variable"] === 0 &&
+            // VALIDAR EL PRECIO REGISTRADO EN EL CATÁLOGO
+
+            $precio = $this->centavosVenta(
+                $fila["public_price"]
+            );
+
+            $precioValido =
                 $precio !== null &&
                 $precio > 0 &&
                 $precio <= 100000000;
+
+            // DETERMINAR SI EL PRECIO REQUIERE CONFIRMACIÓN
+
+            $requiereConfirmacion =
+                $fila["modo_precio"] !== "NORMAL" ||
+                (int)$fila["precio_variable"] !== 0;
 
             $disponibilidad = "";
 
@@ -920,7 +930,8 @@ public function consultarPreciosPublicos(array $data = []): array {
                 "marca" => (string)$fila["marca"],
                 "image_path" => (string)$fila["image_path"],
                 "descripcion" => $detalle ? (string)$fila["descripcion"] : "",
-                "precio" => $precioFijo ? number_format($precio / 100, 2, ".", "") : null,
+                "precio" => $precioValido ? number_format($precio / 100, 2, ".", "") : null,
+                "requiere_confirmacion" => $requiereConfirmacion,
                 "moneda" => $moneda,
                 "disponibilidad" => $disponibilidad,
                 "fecha_consulta" => date("d/m/Y H:i")
@@ -984,8 +995,13 @@ public function generarPdfCotizacionPublica(array $data = []): array {
 
         // NO GENERAR COTIZACIONES CON PRECIOS VARIABLES
 
-        if ($producto["precio"] === null) {
+        // NO GENERAR COTIZACIONES CON PRECIOS
+        // QUE REQUIERAN CONFIRMACIÓN EN MOSTRADOR
 
+        if (
+            $producto["precio"] === null ||
+            $producto["requiere_confirmacion"]
+        ) {
             return [
                 "status" => "warning",
                 "answer" => "Este producto requiere una cotización en mostrador.",
@@ -10345,6 +10361,8 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
             $r["cantidad_entera"] = (int)$p["cantidad_entera"];
             $r["material_id"] = (int)$m["id"];
             $r["grupo_flete"] = $m["grupo_flete"];
+            $r["factor_numerador"] = (int)$p["factor_numerador"];
+            $r["factor_denominador"] = (int)$p["factor_denominador"];
 
             if (!$ctx["lista_costeo_id"]) {
                 throw new InvalidArgumentException(
@@ -25144,5 +25162,6 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
         return $resultados;
     }
+
 }
 ?>

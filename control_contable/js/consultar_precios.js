@@ -304,9 +304,26 @@ function renderListaPrecios(productos) {
 
         $fila.append($informacion);
 
+        var $precio = $("<div>", {
+            class: "text-end flex-shrink-0"
+        });
+
         $("<div>", {
-            class: "fw-bold text-success text-end flex-shrink-0"
-        }).text(monedaPrecio(p)).appendTo($fila);
+            class: "fw-bold text-success"
+        }).text(monedaPrecio(p)).appendTo($precio);
+
+        if (
+            tieneImportePrecio(p) &&
+            p.requiere_confirmacion === true
+        ) {
+
+            $("<div>", {
+                class: "small text-warning-emphasis"
+            }).text("Precio de referencia").appendTo($precio);
+
+        }
+
+        $fila.append($precio);
 
         $item.append($fila).appendTo($lista);
 
@@ -328,12 +345,39 @@ function mostrarResultadoPrecio(p) {
     $("#barcodePrecio").text(p.barcode || "No registrado");
     $("#presentacionPrecio").text(p.unidad || "No especificada");
 
-    $("#importePrecio").text(monedaPrecio(p));
+    // DETERMINAR LAS CONDICIONES DEL PRECIO
+
+    var tienePrecio = tieneImportePrecio(p);
+
+    var precioReferencial =
+        tienePrecio &&
+        p.requiere_confirmacion === true;
+
+    // ETIQUETA DEL PRECIO
+
+    $("#etiquetaPrecio").text(
+        precioReferencial
+            ? "Precio de referencia"
+            : "Precio al público"
+    );
+
+    // MOSTRAR IMPORTE
+
+    $("#importePrecio")
+        .text(monedaPrecio(p))
+        .toggleClass("fs-3", !tienePrecio);
 
     $("#unidadPrecio").text(
-        p.precio !== null
+        tienePrecio
             ? p.moneda + " / " + p.unidad
-            : "Solicita información en mostrador"
+            : "Consulta el precio vigente en mostrador."
+    );
+
+    // MOSTRAR AVISO ÚNICAMENTE CUANDO CORRESPONDA
+
+    $("#avisoPrecioVariable").toggleClass(
+        "d-none",
+        !precioReferencial
     );
 
     $("#disponibilidadPrecio")
@@ -369,7 +413,11 @@ function mostrarResultadoPrecio(p) {
 
     }
 
-    $("#btnPdfPrecio").prop("disabled", p.precio === null || estadoPrecio.generandoPdf);
+    $("#btnPdfPrecio").prop(
+        "disabled",
+        !puedeCotizarPrecio(p) ||
+        estadoPrecio.generandoPdf
+    );
 
     $("#resultadoVacio").addClass("d-none");
     $("#resultadoPrecio").removeClass("d-none");
@@ -400,10 +448,30 @@ function limpiarResultadoPrecio() {
 
 }
 
+function tieneImportePrecio(p) {
+
+    return Boolean(
+        p &&
+        p.precio !== null &&
+        p.precio !== undefined &&
+        p.precio !== "" &&
+        Number.isFinite(Number(p.precio)) &&
+        Number(p.precio) > 0
+    );
+
+}
+
+function puedeCotizarPrecio(p) {
+
+    return tieneImportePrecio(p) &&
+        p.requiere_confirmacion === false;
+
+}
+
 function monedaPrecio(p) {
 
-    if (p.precio === null || p.precio === "") {
-        return "Consultar precio";
+    if (!tieneImportePrecio(p)) {
+        return "Por confirmar";
     }
 
     return new Intl.NumberFormat("es-MX", {
@@ -797,8 +865,7 @@ function generarPdfPrecio() {
     var p = estadoPrecio.producto;
 
     if (
-        !p ||
-        p.precio === null ||
+        !puedeCotizarPrecio(p) ||
         estadoPrecio.generandoPdf
     ) return;
 
@@ -926,7 +993,7 @@ function generarPdfPrecio() {
         var actual = estadoPrecio.producto;
 
         $boton
-            .prop("disabled", !actual || actual.precio === null)
+            .prop("disabled", !puedeCotizarPrecio(actual))
             .html('<i class="bi bi-file-earmark-pdf me-2"></i>Descargar cotización');
 
     });
