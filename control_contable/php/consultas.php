@@ -299,6 +299,32 @@ private function centavosVenta($valor) {
     return (int)$partes[0] * 100 + (int)str_pad(isset($partes[1]) ? $partes[1] : '', 2, '0');
 }
 
+private function cantidadMilesimasVenta($valor) {
+
+    if (!is_string($valor) && !is_numeric($valor)) {
+        return null;
+    }
+
+    $valor = trim((string)$valor);
+
+    if (!preg_match(
+        '/^(?:\d{1,8}(?:\.\d{1,3}0*)?|\.\d{1,3}0*)$/D',
+        $valor
+    )) {
+        return null;
+    }
+
+    $partes = explode('.', $valor, 2);
+
+    $decimal = str_pad(
+        substr($partes[1] ?? '', 0, 3),
+        3,
+        '0'
+    );
+
+    return (int)$partes[0] * 1000 + (int)$decimal;
+
+}
 
 private function unidadCatalogoCodigo($codigo) {
     if ($codigo === '') return null;
@@ -1232,7 +1258,7 @@ if ($destinoId > 0) {
 private function precioCatalogoVenta(
     array $producto,
     int $tipoPrecio,
-    int $cantidad100,
+    int $cantidad1000,
     bool $porCantidad
 ): array {
     $campo = $tipoPrecio === 1
@@ -1243,10 +1269,11 @@ private function precioCatalogoVenta(
 
     if ($porCantidad) {
         for ($i = 2; $i <= 10; $i++) {
-            $desde = $this->centavosVenta($producto["desde".$i] ?? "");
+            //$desde = $this->centavosVenta($producto["desde".$i] ?? "");
+            $desde = $this->cantidadMilesimasVenta($producto["desde".$i] ?? "");
             $especial = $this->centavosVenta($producto["precio".$i] ?? "");
 
-            if ($desde > 0 && $cantidad100 >= $desde && $especial > 0) {
+            if ($desde > 0 && $cantidad1000 >= $desde && $especial > 0) {
                 $precio = $especial;
                 $aplicado = $i;
             }
@@ -10228,7 +10255,17 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
     ];
 
     try {
-        $cantidad100 = $this->centavosVenta($item["cantidad"] ?? "");
+        //$cantidad100 = $this->centavosVenta($item["cantidad"] ?? "");
+
+        $cantidad1000 = $this->cantidadMilesimasVenta(
+            $item["cantidad"] ?? ""
+        );
+
+        $cantidad100 =
+            $cantidad1000 !== null &&
+            $cantidad1000 % 10 === 0
+                ? intdiv($cantidad1000, 10)
+                : null;
 
         if ($especial) {
             $m = $this->filaCosteo(
@@ -10392,8 +10429,10 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
             $r["avisos"] = $calculo["avisos"];
 
         } else {
-            if (!$cantidad100 || $cantidad100 > 10000000) {
-                throw new InvalidArgumentException("Indica una cantidad válida.");
+            if (!$cantidad1000 || $cantidad1000 > 100000000) {
+                throw new InvalidArgumentException(
+                    "Indica una cantidad válida."
+                );
             }
 
             if ($variable) {
@@ -10409,7 +10448,7 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
                 $resultado = $this->precioCatalogoVenta(
                     $producto,
                     $ctx["tipo_precio_id"],
-                    $cantidad100,
+                    $cantidad1000,
                     $ctx["precio_por_cantidad"]
                 );
 
@@ -10474,7 +10513,7 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
                 throw new InvalidArgumentException("El producto no tiene unidad configurada.");
             }
 
-            $importe = intdiv($cantidad100 * $precio + 50,100);
+            $importe = intdiv($cantidad1000 * $precio + 500, 1000);
 
             $r["precio"] = $mxn($precio);
             $r["subtotal"] = $mxn($importe);
@@ -10560,10 +10599,14 @@ private function prepararArticulosVenta(array $venta, array $ctx): array {
             throw new InvalidArgumentException("Artículo inválido.");
         }
 
-        $cantidad100 = $this->centavosVenta($item["cantidad"] ?? "");
+        $cantidad1000 = $this->cantidadMilesimasVenta(
+            $item["cantidad"] ?? ""
+        );
 
-        if (!$cantidad100 || $cantidad100 > 10000000) {
-            throw new InvalidArgumentException("Revisa la cantidad del artículo ".($i+1).".");
+        if (!$cantidad1000 || $cantidad1000 > 100000000) {
+            throw new InvalidArgumentException(
+                "Revisa la cantidad del artículo ".($i+1)."."
+            );
         }
 
         $productoId = $this->idCosteo([
@@ -10675,7 +10718,7 @@ private function prepararArticulosVenta(array $venta, array $ctx): array {
 
             }
 
-            $detalle["cantidad"] = $mxn($cantidad100);
+           $detalle["cantidad"] = number_format($cantidad1000 / 1000, 3, ".", "");
 
         } else {
             if (($item["origen"] ?? "") !== "MANUAL") {
@@ -10708,7 +10751,10 @@ private function prepararArticulosVenta(array $venta, array $ctx): array {
                 throw new InvalidArgumentException("Revisa el artículo ".($i+1).".");
             }
 
-            $importe = intdiv($cantidad100 * $precio + 50,100);
+            $importe = intdiv(
+                $cantidad1000 * $precio + 500,
+                1000
+            );
         }
 
         $totalCentavos += $importe + $flete;
@@ -10722,7 +10768,7 @@ private function prepararArticulosVenta(array $venta, array $ctx): array {
             "nombre" => $nombre,
             "codigo" => $codigo,
             "unidad" => $unidad,
-            "cantidad" => $mxn($cantidad100),
+            "cantidad" => number_format($cantidad1000 / 1000, 3, ".", ""),
             "precio" => $mxn($precio),
             "importe" => $mxn($importe),
             "detalle_comercial" => $detalle,
@@ -21973,9 +22019,11 @@ private function prepararInventarioVenta(
         }
 
         $cantidad = !empty($detalle["especial"])
-            ? $this->decimalAlmacen($detalle["cantidad_base_inventario"] ?? "")
-            : $this->cantidadBaseAlmacen(
-                $this->centavosVenta($item["cantidad"]) ?? 0,1,1
+            ? $this->decimalAlmacen(
+                $detalle["cantidad_base_inventario"] ?? ""
+            )
+            : $this->decimalAlmacen(
+                $item["cantidad"]
             );
 
         if ($cantidad === $cero || substr($cantidad,0,1) === "-") {
@@ -23048,10 +23096,10 @@ private function prepararCotizacion(string $corp, array $datos): array {
         }
 
         $bruto = $this->centavosVenta($articulo["importe"]);
-        $cantidad100 = $this->centavosVenta($articulo["cantidad"]);
+        $cantidad1000 = $this->cantidadMilesimasVenta($articulo["cantidad"]);
         $descuento = $flete ? 0 : $this->centavosVenta($entrada["descuento"] ?? "0");
 
-        if ($bruto === null || !$cantidad100 ||
+        if ($bruto === null || !$cantidad1000 ||
             $descuento === null || $descuento > $bruto) {
             throw new InvalidArgumentException(
                 "Revisa el descuento de " . $articulo["nombre"] . "."
@@ -23061,7 +23109,7 @@ private function prepararCotizacion(string $corp, array $datos): array {
         if ($producto && !$especial && $descuento > 0) {
             $minimo = $this->centavosVenta($producto["min_price"] ?? "0") ?? 0;
 
-            if (($bruto - $descuento) * 100 < $cantidad100 * $minimo) {
+            if (($bruto - $descuento) * 1000 < $cantidad1000 * $minimo) {
                 throw new InvalidArgumentException(
                     "El descuento deja el producto por debajo de su precio mínimo."
                 );
@@ -23128,7 +23176,7 @@ private function prepararCotizacion(string $corp, array $datos): array {
 
         $cantidadBase = $flete ? "1.00000000" :
             ($detalle["cantidad_base_inventario"] ??
-                $this->cantidadBaseAlmacen($cantidad100, 1, 1));
+                $this->decimalAlmacen($articulo["cantidad"]));
 
         // CONSERVAR LA INFORMACIÓN NECESARIA PARA VOLVER A EDITAR
 

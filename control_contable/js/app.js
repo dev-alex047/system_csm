@@ -2584,15 +2584,7 @@ const variable =
 
     if (existente) {
 
-        const actual = numeroNotaValido(
-
-            existente.cantidad,
-
-            0.01,
-
-            100000
-
-        );
+        const actual = cantidadVentaValida(existente.cantidad);
 
         if (actual === null || actual + 1 > 100000) {
 
@@ -2609,7 +2601,7 @@ const variable =
 
         existente.cantidad = String(
 
-            (Math.round(actual * 100) + 100) / 100
+            (Math.round(actual * 1000) + 1000) / 1000
 
         );
 
@@ -3553,6 +3545,24 @@ function numeroNotaValido(texto,minimo,maximo) {
     return Number.isFinite(numero) && numero >= minimo && numero <= maximo ? numero : null;
 }
 
+function cantidadVentaValida(texto) {
+
+    const valor = String(texto).trim();
+
+    if (!/^(?:\d+(?:\.\d{1,3}0*)?|\.\d{1,3}0*)$/.test(valor)) {
+        return null;
+    }
+
+    const numero = Number(valor);
+
+    return Number.isFinite(numero) &&
+        numero >= 0.001 &&
+        numero <= 100000
+            ? numero
+            : null;
+
+}
+
 function importeItemVentaNota(item) {
 
     if (item.product_id) {
@@ -3567,10 +3577,8 @@ function importeItemVentaNota(item) {
     return Math.round(Number(r.total) * 100);
 }
 
-    const cantidad = numeroNotaValido(
-        item.cantidad,
-        0.01,
-        100000
+    const cantidad = cantidadVentaValida(
+        item.cantidad
     );
 
     const precio = numeroNotaValido(
@@ -3583,12 +3591,13 @@ function importeItemVentaNota(item) {
         return null;
     }
 
-    const cantidad100 = Math.round(cantidad * 100);
+    const cantidad1000 = Math.round(cantidad * 1000);
     const precioCentavos = Math.round(precio * 100);
 
-    return Math.floor(
-        (cantidad100 * precioCentavos + 50) / 100
-    );
+    return Math.floor(cantidad1000 / 1000) * precioCentavos +
+        Math.floor(
+            ((cantidad1000 % 1000) * precioCentavos + 500) / 1000
+        );
 
 }
 
@@ -4218,7 +4227,7 @@ if (esNota) {
             );
         }
 
-        if (numeroNotaValido(item.cantidad, 0.01, 100000) === null) {
+        if (cantidadVentaValida(item.cantidad) === null) {
             return errorVentaNota(
                 "Revisa la cantidad del artículo " + (i + 1) + ".",
                 fila + ' [data-item-campo="cantidad"]'
@@ -8953,7 +8962,7 @@ const $descripcion = $('<div class="ventas-descripcion"></div>');
 
 $("<td>").text(
     (Number.isFinite(cantidad)
-        ? cantidad.toLocaleString("es-MX", {maximumFractionDigits:2})
+        ? cantidad.toLocaleString("es-MX", {maximumFractionDigits:3})
         : "—") +
     (item.unidad ? " " + item.unidad : "")
 ),
@@ -10378,9 +10387,15 @@ function pintarArticuloComercialVenta(item) {
 
     const entera = item.especial && Number(r?.cantidad_entera) === 1;
 
- $fila.find('[data-item-campo="cantidad"]')
-    .attr("min", entera ? "1" : "0.01")
-    .attr("step", entera ? "1" : "0.01");
+    const pasoCantidad = entera
+        ? "1"
+        : item.especial
+            ? "0.01"
+            : "0.001";
+
+    $fila.find('[data-item-campo="cantidad"]')
+        .attr("min", pasoCantidad)
+        .attr("step", pasoCantidad);
 
     $unidad.toggleClass("d-none", item.especial);
 
