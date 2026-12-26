@@ -14134,14 +14134,13 @@ function mostrarEntregasVenta(datos) {
                     }).text("Cantidad a entregar"),
 
                     $("<input>", {
-                        type: "text",
-                        id: identificador,
-                        inputmode: "decimal",
-                        maxlength: 15,
-                        autocomplete: "off",
-                        placeholder: "0",
-                        class: "form-control js-ev-cantidad"
-                    })
+    type: "text",
+    id: identificador,
+    inputmode: "decimal",
+    maxlength: 15,
+    placeholder: "0",
+    class: "form-control js-ev-cantidad"
+}).attr("autocomplete", "off")
                 ),
 
                 $("<div>").append(
