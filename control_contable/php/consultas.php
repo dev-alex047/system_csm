@@ -24679,5 +24679,470 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
         return self::URL_CONSULTA_QR . '?ticket=' . rawurlencode($token);
     }
+
+    //entregas
+    private function textoCantidadEntrega(int $cantidad): string {
+
+        return intdiv($cantidad, 10000) . "." .
+            str_pad(
+                (string)($cantidad % 10000),
+                4,
+                "0",
+                STR_PAD_LEFT
+            );
+    }
+
+    private function cantidadEntregaBD($cantidad): int {
+
+        $cantidad = trim((string)$cantidad);
+
+        if (strpos($cantidad, ".") !== false) {
+
+            $cantidad = rtrim(
+                rtrim($cantidad, "0"),
+                "."
+            );
+        }
+
+        return $this->valeCantidad4($cantidad, true);
+    }
+
+    private function entregasDirectasVentas(
+        string $corp,
+        array $ids
+    ): array {
+
+        $resultados = [];
+
+        if (!$ids) {
+            return $resultados;
+        }
+
+        foreach ($ids as $id) {
+
+            $resultados[(int)$id] = [
+                "items" => [],
+                "historial" => [],
+                "inconsistente" => false
+            ];
+        }
+
+        $marcas = implode(
+            ",",
+            array_fill(0, count($ids), "?")
+        );
+
+        $registros = $this->filasCosteo(
+            "SELECT id,
+                    origen_id,
+                    detalle,
+                    observaciones,
+                    usuario_id,
+                    fechaAlta
+             FROM entregas
+             WHERE corp_id = ?
+               AND origen_tipo = 'VENTA'
+               AND origen_id IN ($marcas)
+             ORDER BY origen_id, id",
+            array_merge([$corp], $ids)
+        );
+
+        foreach ($registros as $registro) {
+
+            $ventaId = (int)$registro["origen_id"];
+
+            $detalle = json_decode(
+                $registro["detalle"],
+                true
+            );
+
+            if (
+                !is_array($detalle) ||
+                ($detalle["version"] ?? 0) !== 1 ||
+                empty($detalle["items"]) ||
+                !is_array($detalle["items"])
+            ) {
+
+                $resultados[$ventaId]["inconsistente"] = true;
+
+                continue;
+            }
+
+            $partidas = [];
+
+            try {
+
+                foreach ($detalle["items"] as $item) {
+
+                    $itemId = $this->idCosteo([
+                        "id" => $item["origen_item_id"]
+                            ?? $item["venta_item_id"]
+                            ?? null
+                    ], "id");
+
+                    $cantidad = $this->valeCantidad4(
+                        $item["cantidad_origen"]
+                            ?? $item["cantidad_venta"]
+                            ?? ""
+                    );
+
+                    if (isset($partidas[$itemId])) {
+
+                        throw new InvalidArgumentException(
+                            "Partida de entrega duplicada."
+                        );
+                    }
+
+                    $partidas[$itemId] = $cantidad;
+                }
+
+            } catch (InvalidArgumentException $e) {
+
+                $resultados[$ventaId]["inconsistente"] = true;
+
+                continue;
+            }
+
+            foreach ($partidas as $itemId => $cantidad) {
+
+                $resultados[$ventaId]["items"][$itemId] =
+                    ($resultados[$ventaId]["items"][$itemId] ?? 0)
+                    + $cantidad;
+            }
+
+            $registro["id"] = (int)$registro["id"];
+
+            $registro["folio"] = "EN-" . str_pad(
+                (string)$registro["id"],
+                6,
+                "0",
+                STR_PAD_LEFT
+            );
+
+            $registro["detalle"] = $detalle;
+
+            $resultados[$ventaId]["historial"][] = $registro;
+        }
+
+        return $resultados;
+    }
+
+    private function cargarEntregasVentas(
+        string $corp,
+        array $ids
+    ): array {
+
+        $resultados = [];
+
+        if (!$ids) {
+            return $resultados;
+        }
+
+        $directas = $this->entregasDirectasVentas(
+            $corp,
+            $ids
+        );
+
+        foreach ($ids as $id) {
+
+            $id = (int)$id;
+
+            $resultados[$id] = [
+                "estado" => "NO_APLICA",
+                "partidas" => 0,
+                "completas" => 0,
+                "items" => [],
+                "historial" => $directas[$id]["historial"],
+                "inconsistente" => $directas[$id]["inconsistente"],
+                "tiene_entregas" => !empty($directas[$id]["historial"])
+            ];
+        }
+
+        $marcas = implode(
+            ",",
+            array_fill(0, count($ids), "?")
+        );
+
+        // CONSULTAR PRODUCTOS DE LAS VENTAS
+
+        $items = $this->filasCosteo(
+            "SELECT
+                si.id,
+                si.sale_id,
+                si.product_id,
+                si.quantity,
+                si.detalle_comercial,
+
+                COALESCE(
+                    NULLIF(si.manual_name, ''),
+                    p.name,
+                    'Artículo'
+                ) AS nombre,
+
+                COALESCE(
+                    NULLIF(si.manual_code, ''),
+                    p.code,
+                    ''
+                ) AS codigo,
+
+                COALESCE(
+                    NULLIF(si.unit_code, ''),
+                    p.unit,
+                    ''
+                ) AS unidad,
+
+                p.tipo_producto
+
+             FROM sale_items si
+
+             LEFT JOIN products p
+                ON p.corp_id = si.corp_id
+               AND p.id = si.product_id
+
+             WHERE si.corp_id = ?
+               AND si.sale_id IN ($marcas)
+               AND si.es_flete = 0
+
+             ORDER BY si.sale_id, si.id",
+            array_merge([$corp], $ids)
+        );
+
+        // CONSULTAR MATERIAL ASIGNADO Y DESCARGADO
+
+        $vales = $this->filasCosteo(
+            "SELECT
+                venta_id,
+                venta_item_id,
+
+                SUM(
+                    CASE
+                        WHEN tipo = 'CARGA'
+                             AND estado <> 'ANULADO'
+                        THEN cantidad
+                        ELSE 0
+                    END
+                ) AS cantidad_cargada,
+
+                SUM(
+                    CASE
+                        WHEN tipo = 'DESCARGA'
+                             AND estado = 'REALIZADO'
+                        THEN cantidad
+                        ELSE 0
+                    END
+                ) AS cantidad_descargada
+
+             FROM vales_material
+
+             WHERE corp_id = ?
+               AND venta_id IN ($marcas)
+               AND eliminado = 0
+
+             GROUP BY venta_id, venta_item_id",
+            array_merge([$corp], $ids)
+        );
+
+        $asignaciones = [];
+
+        foreach ($vales as $vale) {
+
+            $asignaciones[(int)$vale["venta_id"]]
+                [(int)$vale["venta_item_id"]] = $vale;
+        }
+
+        // CALCULAR ESTADO INDIVIDUAL DE LAS PARTIDAS
+
+        foreach ($items as $item) {
+
+            $ventaId = (int)$item["sale_id"];
+            $itemId = (int)$item["id"];
+
+            $detalle = json_decode(
+                $item["detalle_comercial"] ?? "",
+                true
+            );
+
+            $detalle = is_array($detalle)
+                ? $detalle
+                : [];
+
+            $tipo = $detalle["tipo_producto"]
+                ?? $detalle["entrada"]["tipo_producto"]
+                ?? $item["tipo_producto"]
+                ?? "";
+
+            // EXCLUIR SERVICIOS
+
+            if (
+                strtoupper($tipo) === "SERVICIO" ||
+                in_array(
+                    strtoupper($item["unidad"]),
+                    ["SERV", "SERVICIO"],
+                    true
+                )
+            ) {
+                continue;
+            }
+
+            $vendido = $this->cantidadEntregaBD(
+                $item["quantity"]
+            );
+
+            $directo = $directas[$ventaId]["items"][$itemId]
+                ?? 0;
+
+            $vale = $asignaciones[$ventaId][$itemId]
+                ?? [];
+
+            $cargado = $this->cantidadEntregaBD(
+                $vale["cantidad_cargada"] ?? "0"
+            );
+
+            $descargado = $this->cantidadEntregaBD(
+                $vale["cantidad_descargada"] ?? "0"
+            );
+
+            $entregado = $directo + $descargado;
+
+            $pendiente = max(
+                0,
+                $vendido - $entregado
+            );
+
+            $reservado = max(
+                0,
+                $cargado - $descargado
+            );
+
+            $disponible = max(
+                0,
+                $vendido - $directo - $cargado
+            );
+
+            $estado = "PENDIENTE";
+
+            if (
+                $vendido <= 0 ||
+                $descargado > $cargado ||
+                $directo + $cargado > $vendido
+            ) {
+
+                $estado = "REVISION";
+
+                $resultados[$ventaId]["inconsistente"] = true;
+
+            } elseif ($pendiente === 0) {
+
+                $estado = "ENTREGADA";
+
+                $resultados[$ventaId]["completas"]++;
+
+            } elseif ($entregado > 0) {
+
+                $estado = "PARCIAL";
+            }
+
+            $resultados[$ventaId]["partidas"]++;
+
+            if ($entregado > 0) {
+
+                $resultados[$ventaId]["tiene_entregas"] = true;
+            }
+
+            $resultados[$ventaId]["items"][$itemId] = [
+
+                "venta_item_id" => $itemId,
+
+                "producto_id" => (int)$item["product_id"],
+
+                "nombre" => $item["nombre"],
+
+                "codigo" => $item["codigo"],
+
+                "unidad" => $item["unidad"],
+
+                "cantidad_vendida" =>
+                    $this->textoCantidadEntrega($vendido),
+
+                "cantidad_entregada" =>
+                    $this->textoCantidadEntrega($entregado),
+
+                "cantidad_pendiente" =>
+                    $this->textoCantidadEntrega($pendiente),
+
+                "cantidad_directa" =>
+                    $this->textoCantidadEntrega($directo),
+
+                "cantidad_descargada" =>
+                    $this->textoCantidadEntrega($descargado),
+
+                "cantidad_reservada" =>
+                    $this->textoCantidadEntrega($reservado),
+
+                "cantidad_disponible" =>
+                    $this->textoCantidadEntrega($disponible),
+
+                "estado" => $estado,
+
+                "detalle_comercial" => $detalle
+            ];
+        }
+
+        // CALCULAR ESTADO GENERAL DE CADA VENTA
+
+        foreach ($resultados as $ventaId => &$resultado) {
+
+            // DETECTAR ENTREGAS DE PARTIDAS INEXISTENTES
+
+            foreach ($directas[$ventaId]["items"] as $itemId => $cantidad) {
+
+                if (!isset($resultado["items"][$itemId])) {
+
+                    $resultado["inconsistente"] = true;
+                }
+            }
+
+            foreach ($asignaciones[$ventaId] ?? [] as $itemId => $vale) {
+
+                if (
+                    !isset($resultado["items"][$itemId]) &&
+                    (
+                        $this->cantidadEntregaBD($vale["cantidad_cargada"]) > 0 ||
+                        $this->cantidadEntregaBD($vale["cantidad_descargada"]) > 0
+                    )
+                ) {
+
+                    $resultado["inconsistente"] = true;
+                }
+            }
+
+            if ($resultado["inconsistente"]) {
+
+                $resultado["estado"] = "REVISION";
+
+            } elseif ($resultado["partidas"] === 0) {
+
+                $resultado["estado"] = "NO_APLICA";
+
+            } elseif (
+                $resultado["completas"] === $resultado["partidas"]
+            ) {
+
+                $resultado["estado"] = "ENTREGADA";
+
+            } elseif ($resultado["tiene_entregas"]) {
+
+                $resultado["estado"] = "PARCIAL";
+
+            } else {
+
+                $resultado["estado"] = "PENDIENTE";
+            }
+        }
+
+        unset($resultado);
+
+        return $resultados;
+    }
 }
 ?>

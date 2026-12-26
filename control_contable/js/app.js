@@ -9431,7 +9431,7 @@ async function solicitarPdfTicket(idVenta, ancho) {
     );
 }
 
-function mostrarPdfTicket(ticket, impresionDirecta = false) {
+function mostrarPdfTicket(ticket) {
 
     const $contenido = $('<div class="text-start"></div>');
 
@@ -9511,26 +9511,9 @@ function mostrarPdfTicket(ticket, impresionDirecta = false) {
             iframe.addEventListener("load", function() {
 
                 $estado.text(
-                    "Ticket disponible · " + ticket.ancho + " mm"
+                    "Ticket disponible · " +
+                    ticket.ancho + " mm"
                 );
-
-                if (!impresionDirecta) return;
-
-                try {
-
-                    iframe.contentWindow.focus();
-                    iframe.contentWindow.print();
-
-                    $estado.text(
-                        "Si no aparece el diálogo de impresión, utiliza el visor del PDF."
-                    );
-
-                } catch (error) {
-
-                    $estado.text(
-                        "Utiliza la opción Abrir para imprimir."
-                    );
-                }
 
             }, {once: true});
 
@@ -9549,6 +9532,110 @@ function mostrarPdfTicket(ticket, impresionDirecta = false) {
 
             $vista.append(iframe);
         }
+    });
+}
+
+function imprimirPdfTicket(ticket) {
+
+    return new Promise(function(resolve, reject) {
+
+        // ELIMINAR DOCUMENTO DE IMPRESIÓN ANTERIOR
+
+        $("#iframeImpresionTicket").remove();
+
+        const iframe = document.createElement("iframe");
+
+        iframe.id = "iframeImpresionTicket";
+
+        iframe.title = "Impresión de ticket";
+
+        iframe.setAttribute("aria-hidden", "true");
+
+        iframe.tabIndex = -1;
+
+        Object.assign(iframe.style, {
+            position: "fixed",
+            left: "-10000px",
+            top: "0",
+            width: "800px",
+            height: "900px",
+            opacity: "0",
+            pointerEvents: "none",
+            border: "0"
+        });
+
+        let terminado = false;
+
+        function finalizarError(error) {
+
+            if (terminado) return;
+
+            terminado = true;
+
+            clearTimeout(tiempo);
+
+            iframe.remove();
+
+            reject(error);
+        }
+
+        const tiempo = setTimeout(function() {
+
+            finalizarError(
+                new Error(
+                    "No fue posible cargar el ticket para imprimir."
+                )
+            );
+
+        }, 15000);
+
+        // IMPRIMIR CUANDO EL VISOR CARGUE EL PDF
+
+        iframe.addEventListener("load", function() {
+
+            if (terminado) return;
+
+            clearTimeout(tiempo);
+
+            try {
+
+                const ventana = iframe.contentWindow;
+
+                if (!ventana) {
+
+                    throw new Error(
+                        "La ventana de impresión no está disponible."
+                    );
+                }
+
+                ventana.focus();
+
+                ventana.print();
+
+                terminado = true;
+
+                resolve(true);
+
+            } catch (error) {
+
+                finalizarError(error);
+            }
+
+        }, {once: true});
+
+        iframe.addEventListener("error", function() {
+
+            finalizarError(
+                new Error(
+                    "No fue posible abrir el documento PDF."
+                )
+            );
+
+        }, {once: true});
+
+        iframe.src = ticket.url;
+
+        document.body.appendChild(iframe);
     });
 }
 
@@ -9624,14 +9711,35 @@ async function imprimirTicketDirecto(
             );
         }
 
-        // EVITAR IMPRESIONES AUTOMÁTICAS DUPLICADAS
+        // VERIFICAR IMPRESIONES DE VENTAS DUPLICADAS
 
-        const automatica = resultadoVenta?.duplicada !== true;
+        if (resultadoVenta?.duplicada === true) {
 
-        await mostrarPdfTicket(
-            ticket,
-            automatica
-        );
+            const respuesta = await Swal.fire({
+
+                icon: "info",
+
+                title: "Venta ya registrada",
+
+                text: "¿Deseas volver a imprimir el ticket?",
+
+                showCancelButton: true,
+
+                confirmButtonText: "Imprimir ticket",
+
+                cancelButtonText: "Cerrar",
+
+                confirmButtonColor: "#086b47"
+            });
+
+            if (!respuesta.isConfirmed) {
+                return false;
+            }
+        }
+
+        // IMPRIMIR PDF SIN VISTA PREVIA
+
+        await imprimirPdfTicket(ticket);
 
         return true;
 

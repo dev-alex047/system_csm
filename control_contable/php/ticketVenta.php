@@ -7,21 +7,43 @@ class ticketVentaTermico extends FPDF {
     private $venta;
     private $items;
     private $anchoPapel;
+    private $anchoPagina;
     private $margen;
     private $util;
     private $yTicket = 0;
     private $medir = true;
 
     public function __construct($venta, $items, $ancho) {
-        parent::__construct("P", "mm", [$ancho, 200]);
+
+        $this->anchoPapel = (int)$ancho;
+
+        // ANCHO REAL IMPRIMIBLE
+
+        $this->anchoPagina = $this->anchoPapel === 58
+            ? 48
+            : 72;
+
+        parent::__construct(
+            "P",
+            "mm",
+            [$this->anchoPagina, 200]
+        );
+
         $this->venta = $venta;
         $this->items = $items;
-        $this->anchoPapel = (int)$ancho;
-        //$this->margen = $ancho === 58 ? 6 : 8;
-        $this->margen = 3;
+
+        $this->margen = 1;
         $this->cMargin = 0.5;
-        $this->util = $ancho - (2 * $this->margen);
-        $this->SetMargins($this->margen, 3, $this->margen);
+
+        $this->util = $this->anchoPagina -
+            (2 * $this->margen);
+
+        $this->SetMargins(
+            $this->margen,
+            3,
+            $this->margen
+        );
+
         $this->SetAutoPageBreak(false);
     }
 
@@ -165,19 +187,18 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
             $this->SetDrawColor(0, 0, 0);
             $this->SetLineWidth(0.2);
 
+            $limite = $this->anchoPagina - $this->margen;
+
             for (
                 $x = $this->margen;
-                $x < $this->anchoPapel - $this->margen;
+                $x < $limite;
                 $x += 2
             ) {
 
                 $this->Line(
                     $x,
                     $this->yTicket + 1,
-                    min(
-                        $x + 1.2,
-                        $this->anchoPapel - $this->margen
-                    ),
+                    min($x + 1.2, $limite),
                     $this->yTicket + 1
                 );
             }
@@ -216,7 +237,7 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
 
                 $this->Image(
                     $archivo,
-                    ($this->anchoPapel - $tamano) / 2,
+                    ($this->anchoPagina - $tamano) / 2,
                     $this->yTicket,
                     $tamano,
                     $tamano,
@@ -256,7 +277,14 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
 
         if (is_file($logo)) {
             if (!$soloMedir) {
-                $this->Image($logo, ($this->anchoPapel - 14) / 2, $this->yTicket, 14, 14, "PNG");
+                $this->Image(
+                    $logo,
+                    ($this->anchoPagina - 14) / 2,
+                    $this->yTicket,
+                    14,
+                    14,
+                    "PNG"
+                );
             }
             $this->yTicket += 15.5;
         }
@@ -328,7 +356,19 @@ $folio = strpos($folioBase, "DIG-") === 0 ? $folioBase : "DIG-" . $folioBase;
 
             $this->bloque($nombre, $pequeno ? 7.5 : 8.5, $linea, "B");
 
-            $cant = rtrim(rtrim(number_format((float)$item["quantity"], 2, ".", ""), "0"), ".");
+            //$cant = rtrim(rtrim(number_format((float)$item["quantity"], 2, ".", ""), "0"), ".");
+            $cant = rtrim(
+                rtrim(
+                    number_format(
+                        (float)$item["quantity"],
+                        4,
+                        ".",
+                        ""
+                    ),
+                    "0"
+                ),
+                "."
+            );
             $unidad = trim((string)$item["unidad"]);
 
             $detalle = $cant .
@@ -420,7 +460,10 @@ $folio = strpos($folioBase, "DIG-") === 0 ? $folioBase : "DIG-" . $folioBase;
         }
 
         // Segunda pasada: crear el ticket con la altura calculada.
-        $this->AddPage("P", [$this->anchoPapel, $alto]);
+        $this->AddPage(
+            "P",
+            [$this->anchoPagina, $alto]
+        );
         $this->dibujar(false);
 
         $carpeta = __DIR__ . "/../pdf_generados/tickets/";
