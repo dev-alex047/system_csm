@@ -5000,7 +5000,7 @@ async function finalizarVentaMostrador(resultado, venta, modo) {
     // IMPRESIÓN DIRECTA PARA VENTAS RÁPIDAS
 
     if (modo === "IMPRIMIR") {
-        await imprimirTicketDirecto(id);
+        await imprimirTicketDirecto(id, resultado);
     }
 
 }
@@ -5075,9 +5075,11 @@ actualizarModoVenta();
     $.ajax({
         type:"POST",
         url:"php/index.php",
-        data:{
-            action:"guardarVentaRapida",
-            venta:JSON.stringify(datos)
+        data: {
+            action: "guardarVentaRapida",
+            venta: JSON.stringify(datos),
+            preparar_ticket: modo === "IMPRIMIR" ? "1" : "0",
+            ancho_ticket: anchoTicketVenta()
         },
         dataType:"json"
     }).done(function(data) {
@@ -9323,7 +9325,228 @@ venta.items.forEach(function(item, indice) {
 
 }
 
-async function imprimirTicketDirecto(idVenta) {
+function validarPdfTicket(datos, idVenta, ancho) {
+
+    idVenta = Number(idVenta);
+    ancho = Number(ancho);
+
+    if (
+        !datos ||
+        Number(datos.id) !== idVenta ||
+        Number(datos.ancho) !== ancho ||
+        ![58, 80].includes(ancho) ||
+        typeof datos.archivo !== "string" ||
+        typeof datos.nombre !== "string"
+    ) {
+
+        throw new Error(
+            "Los datos del ticket no son válidos."
+        );
+    }
+
+    const carpeta = new URL(
+        "pdf_generados/tickets/",
+        document.baseURI
+    );
+
+    const url = new URL(
+        datos.archivo,
+        document.baseURI
+    );
+
+    const patron = new RegExp(
+        "^ticket_" + idVenta + "_" +
+        ancho + "mm_[a-f0-9]{12}\\.pdf$"
+    );
+
+    if (
+        !patron.test(datos.nombre) ||
+        url.origin !== carpeta.origin ||
+        url.href !== new URL(datos.nombre, carpeta).href
+    ) {
+
+        throw new Error(
+            "La ruta del ticket no es válida."
+        );
+    }
+
+    return {
+        id: idVenta,
+        ancho: ancho,
+        nombre: datos.nombre,
+        url: url.href
+    };
+}
+
+async function solicitarPdfTicket(idVenta, ancho) {
+
+    idVenta = Number(idVenta);
+    ancho = Number(ancho);
+
+    if (
+        !Number.isSafeInteger(idVenta) ||
+        idVenta <= 0 ||
+        ![58, 80].includes(ancho)
+    ) {
+
+        throw new Error(
+            "Selecciona una venta y un ancho de papel válidos."
+        );
+    }
+
+    const r = await $.ajax({
+
+        url: "php/index.php",
+        type: "POST",
+        dataType: "json",
+        timeout: 30000,
+
+        data: {
+            action: "generarTicketVenta",
+            id: idVenta,
+            ancho: ancho
+        }
+    });
+
+    if (!r || r.status !== "ok") {
+
+        throw new Error(
+            r?.answer || "No fue posible generar el ticket."
+        );
+    }
+
+    return validarPdfTicket(
+        r.results,
+        idVenta,
+        ancho
+    );
+}
+
+function mostrarPdfTicket(ticket, impresionDirecta = false) {
+
+    const $contenido = $('<div class="text-start"></div>');
+
+    const $estado = $('<p class="small text-secondary text-center mb-3"></p>');
+
+    const $vista = $('<div class="border rounded-3 overflow-hidden mb-3"></div>');
+
+    const $acciones = $('<div class="d-flex flex-wrap justify-content-end gap-2"></div>');
+
+    $estado.text(
+        "Preparando ticket de " + ticket.ancho + " mm..."
+    );
+
+    const $descargar = $(`
+        <a class="btn btn-outline-success">
+
+            <i class="bi bi-download me-2"></i>
+            Descargar PDF
+
+        </a>
+    `).attr({
+        href: ticket.url,
+        download: ticket.nombre
+    });
+
+    const $imprimir = $(`
+        <a class="btn btn-success"
+           target="_blank"
+           rel="noopener noreferrer">
+
+            <i class="bi bi-printer me-2"></i>
+            Abrir para imprimir
+
+        </a>
+    `).attr("href", ticket.url);
+
+    $acciones.append($descargar, $imprimir);
+
+    $contenido.append(
+        $estado,
+        $vista,
+        $acciones
+    );
+
+    return Swal.fire({
+
+        title: "Ticket de venta",
+
+        width: "620px",
+
+        html: $contenido[0],
+
+        showConfirmButton: false,
+
+        showCancelButton: true,
+
+        cancelButtonText: "Cerrar",
+
+        showCloseButton: true,
+
+        allowOutsideClick: false,
+
+        didOpen: function() {
+
+            const iframe = document.createElement("iframe");
+
+            iframe.title = "Ticket de venta";
+
+            Object.assign(iframe.style, {
+                display: "block",
+                width: "100%",
+                height: "58vh",
+                border: "0",
+                background: "#f4f5f6"
+            });
+
+            iframe.addEventListener("load", function() {
+
+                $estado.text(
+                    "Ticket disponible · " + ticket.ancho + " mm"
+                );
+
+                if (!impresionDirecta) return;
+
+                try {
+
+                    iframe.contentWindow.focus();
+                    iframe.contentWindow.print();
+
+                    $estado.text(
+                        "Si no aparece el diálogo de impresión, utiliza el visor del PDF."
+                    );
+
+                } catch (error) {
+
+                    $estado.text(
+                        "Utiliza la opción Abrir para imprimir."
+                    );
+                }
+
+            }, {once: true});
+
+            iframe.addEventListener("error", function() {
+
+                $estado
+                    .removeClass("text-secondary")
+                    .addClass("text-danger")
+                    .text(
+                        "No fue posible cargar la vista previa."
+                    );
+
+            }, {once: true});
+
+            iframe.src = ticket.url;
+
+            $vista.append(iframe);
+        }
+    });
+}
+
+async function imprimirTicketDirecto(
+    idVenta,
+    resultadoVenta = null
+) {
 
     idVenta = Number(idVenta);
 
@@ -9342,231 +9565,81 @@ async function imprimirTicketDirecto(idVenta) {
 
     state.imprimiendoTicket = true;
 
-    const ancho = Number(anchoTicketVenta());
-
-    let iframe = null;
-
     try {
 
-        // CONSULTAR LA VENTA REGISTRADA, SIN GENERAR PDF
+        let ticket = null;
 
-        const r = await $.ajax({
-            url:"php/index.php",
-            type:"POST",
-            dataType:"json",
-            timeout:15000,
-            data:{
-                action:"generarTicketVenta",
-                id:idVenta,
-                ancho:ancho,
-                formato:"DATOS"
+        // REUTILIZAR EL PDF GENERADO AL REGISTRAR LA VENTA
+
+        if (resultadoVenta?.ticket_pdf) {
+
+            ticket = validarPdfTicket(
+                resultadoVenta.ticket_pdf,
+                idVenta,
+                resultadoVenta.ticket_pdf.ancho
+            );
+
+        } else {
+
+            // SI FALLÓ EL PDF, NO VOLVER A REGISTRAR LA VENTA
+
+            if (resultadoVenta?.ticket_error) {
+
+                const respuesta = await Swal.fire({
+
+                    icon: "warning",
+
+                    title: "Venta registrada",
+
+                    text: resultadoVenta.ticket_error,
+
+                    showCancelButton: true,
+
+                    confirmButtonText: "Reintentar ticket",
+
+                    cancelButtonText: "Cerrar",
+
+                    confirmButtonColor: "#086b47"
+                });
+
+                if (!respuesta.isConfirmed) {
+                    return false;
+                }
             }
-        });
 
-        if (r.status !== "ok" ||
-            !r.results?.venta ||
-            !Array.isArray(r.results?.articulos)) {
+            // GENERAR PDF PARA REIMPRESIONES
 
-            throw new Error(
-                r.answer || "No fue posible consultar el ticket."
+            ticket = await solicitarPdfTicket(
+                idVenta,
+                anchoTicketVenta()
             );
         }
 
-        const contenido = htmlTicketVenta(
-            r.results.venta,
-            r.results.articulos
+        // EVITAR IMPRESIONES AUTOMÁTICAS DUPLICADAS
+
+        const automatica = resultadoVenta?.duplicada !== true;
+
+        await mostrarPdfTicket(
+            ticket,
+            automatica
         );
-
-        // CREAR DOCUMENTO HTML TEMPORAL
-
-        $("#iframeImpresionTicket").remove();
-
-        iframe = document.createElement("iframe");
-
-        iframe.id = "iframeImpresionTicket";
-        iframe.title = "Impresión de ticket";
-        iframe.setAttribute("aria-hidden","true");
-
-        Object.assign(iframe.style,{
-            position:"fixed",
-            left:"-10000px",
-            top:"0",
-            width:ancho+"mm",
-            height:"1px",
-            border:"0"
-        });
-
-        // ESPERAR A QUE EL DOCUMENTO ESTÉ LISTO
-
-        await new Promise(function(resolve,reject) {
-
-            const tiempo = setTimeout(function() {
-
-                reject(new Error(
-                    "No fue posible preparar el documento de impresión."
-                ));
-
-            },10000);
-
-            iframe.onload = function() {
-                clearTimeout(tiempo);
-                resolve();
-            };
-
-            iframe.onerror = function() {
-                clearTimeout(tiempo);
-                reject(new Error("No se pudo cargar el ticket."));
-            };
-
-            iframe.srcdoc = `
-                <!DOCTYPE html>
-                <html lang="es">
-                <head>
-                    <meta charset="UTF-8">
-                    <title>Ticket de venta</title>
-
-                    <style>
-
-                        @page {
-                            margin: 0;
-                        }
-
-                        * {
-                            box-sizing: border-box;
-                        }
-
-                        html, body {
-                            margin: 0;
-                            padding: 0;
-                            background: white;
-                            color: black;
-                        }
-
-                        body {
-                            width: ${ancho - 6}mm;
-                            max-width: 100%;
-                            margin: 0 auto;
-                            padding: 2mm 0 3mm;
-                            font-family: Arial, sans-serif;
-                            font-size: ${ancho === 58 ? 10 : 11}px;
-                            overflow-wrap: anywhere;
-                        }
-
-                        .ticket-cabecera {
-                            text-align: center;
-                        }
-
-                        .ticket-cabecera img {
-                            width: 14mm;
-                            height: 14mm;
-                            object-fit: contain;
-                            margin-bottom: 2mm;
-                        }
-
-                        .ticket-separador {
-                            border-top: 1px dashed black;
-                            margin: 2mm 0;
-                        }
-
-                        .ticket-linea {
-                            display: flex;
-                            justify-content: space-between;
-                            align-items: flex-start;
-                            gap: 5px;
-                            margin: 2px 0;
-                        }
-
-                        .ticket-linea > :last-child {
-                            flex-shrink: 0;
-                            text-align: right;
-                        }
-
-                        .ticket-qr {
-                            text-align: center;
-                            margin: 2mm 0 3mm;
-                            break-inside: avoid;
-                            page-break-inside: avoid;
-                        }
-
-                        .ticket-qr img {
-                            display: block;
-                            width: ${ancho === 58 ? 25 : 28}mm;
-                            height: ${ancho === 58 ? 25 : 28}mm;
-                            object-fit: contain;
-                            margin: 0 auto 1mm;
-                            image-rendering: pixelated;
-                        }
-
-                        .ticket-qr strong {
-                            display: block;
-                            font-size: 10px;
-                        }
-
-                        .ticket-articulo {
-                            margin-bottom: 2mm;
-                            break-inside: avoid;
-                            page-break-inside: avoid;
-                        }
-
-                        .ticket-total {
-                            font-size: 1.4em;
-                            font-weight: bold;
-                            break-inside: avoid;
-                        }
-
-                    </style>
-                </head>
-
-                <body>${contenido}</body>
-                </html>
-            `;
-
-            document.body.appendChild(iframe);
-
-        });
-
-        // COMPROBAR QUE EL CÓDIGO QR ESTÉ DISPONIBLE
-
-        const imagenQR = iframe.contentDocument
-            ?.querySelector(".ticket-qr img");
-
-        if (
-            !imagenQR ||
-            !imagenQR.complete ||
-            imagenQR.naturalWidth === 0
-        ) {
-
-            throw new Error(
-                "No fue posible cargar el código QR para imprimir."
-            );
-        }
-
-        // ABRIR DIRECTAMENTE LA IMPRESIÓN
-
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
 
         return true;
 
     } catch (error) {
 
-        if (iframe) iframe.remove();
+        await Swal.fire({
 
-        const respuesta = await Swal.fire({
-            icon:"warning",
-            title:"No se pudo abrir la impresión",
-            text:error.responseJSON?.answer ||
+            icon: "warning",
+
+            title: "No se pudo preparar el ticket",
+
+            text: error.responseJSON?.answer ||
                 error.message ||
-                "La impresión no está disponible.",
-            showCancelButton:true,
-            confirmButtonText:"Obtener ticket PDF",
-            cancelButtonText:"Cerrar",
-            confirmButtonColor:"#086b47"
-        });
+                "Consulta la venta desde el historial.",
 
-        if (respuesta.isConfirmed) {
-            await abrirTicketVenta(idVenta);
-        }
+            confirmButtonColor: "#086b47"
+        });
 
         return false;
 
@@ -9576,84 +9649,75 @@ async function imprimirTicketDirecto(idVenta) {
     }
 }
 
-function abrirTicketVenta(idVenta) {
-    if (!Number.isInteger(Number(idVenta)) || Number(idVenta) <= 0) return;
+async function abrirTicketVenta(idVenta) {
 
-    return Swal.fire({
+    idVenta = Number(idVenta);
+
+    if (!Number.isSafeInteger(idVenta) || idVenta <= 0) {
+        return;
+    }
+
+    const eleccion = await Swal.fire({
+
         title: "Obtener ticket PDF",
-        html: `
-            <p class="text-secondary mb-3">Selecciona el ancho del papel.</p>
-            <div class="text-start p-2">
-                <label class="border rounded-3 p-3 d-block mb-2">
-                    <input type="radio" name="anchoTicket" value="58" class="form-check-input me-2">
-                    <strong>58 mm</strong>
-                    <small class="d-block ms-4 text-secondary">Ticket compacto</small>
-                </label>
-                <label class="border rounded-3 p-3 d-block">
-                    <input type="radio" name="anchoTicket" value="80" class="form-check-input me-2" checked>
-                    <strong>80 mm</strong>
-                    <small class="d-block ms-4 text-secondary">Más espacio para los artículos</small>
-                </label>
-            </div>
-        `,
+
+        text: "Selecciona el ancho del papel.",
+
+        input: "radio",
+
+        inputOptions: {
+            "58": "58 mm · Ticket compacto",
+            "80": "80 mm · Mayor espacio"
+        },
+
+        inputValue: anchoTicketVenta(),
+
         showCancelButton: true,
+
         confirmButtonText: "Generar PDF",
+
         cancelButtonText: "Cancelar",
+
         confirmButtonColor: "#086b47",
-        preConfirm: function() {
-            return document.querySelector('input[name="anchoTicket"]:checked').value;
+
+        showLoaderOnConfirm: true,
+
+        allowOutsideClick: () => !Swal.isLoading(),
+
+        preConfirm: async function(ancho) {
+
+            try {
+
+                return await solicitarPdfTicket(
+                    idVenta,
+                    ancho
+                );
+
+            } catch (error) {
+
+                Swal.showValidationMessage(
+                    error.responseJSON?.answer ||
+                    error.message ||
+                    "No fue posible generar el ticket."
+                );
+
+                return false;
+            }
         }
-    }).then(function(eleccion) {
-        if (!eleccion.isConfirmed) return;
-
-        return $.ajax({
-            url: "php/index.php",
-            type: "POST",
-            dataType: "json",
-            data: {
-                action: "generarTicketVenta",
-                id: idVenta,
-                ancho: eleccion.value
-            }
-        }).then(function(r) {
-            if (!r || r.status !== "ok") {
-                return Swal.fire("Aviso", (r && r.answer) || "No se pudo generar el ticket.", "warning");
-            }
-
-            const url = new URL(r.results.archivo, window.location.href);
-            const carpeta = new URL("pdf_generados/tickets/", window.location.href);
-
-            if (url.origin !== carpeta.origin || !url.pathname.startsWith(carpeta.pathname)) {
-                return Swal.fire("Error", "Ruta de ticket no válida.", "error");
-            }
-
-            const $a = $('<a class="btn btn-success d-block" target="_blank" rel="noopener noreferrer"><i class="bi bi-file-earmark-pdf me-2"></i>Abrir ticket PDF</a>')
-    .attr("href",url.href);
-
-const $descargar = $('<a class="btn btn-outline-success d-block mt-2"><i class="bi bi-download me-2"></i>Descargar PDF</a>')
-    .attr({
-        href:url.href,
-        download:r.results.nombre || "ticket.pdf"
     });
 
-            return Swal.fire({
-    icon:"success",
-    title:"Ticket PDF listo",
-    html:$("<div>").append($a,$descargar)[0],
-    confirmButtonText:"Cerrar",
-    confirmButtonColor:"#086b47"
-});
-        }, function(xhr) {
-    return Swal.fire(
-        "Error",
-        (xhr.responseJSON && xhr.responseJSON.answer) ||
-            "Error de comunicación.",
-        "error"
+    if (!eleccion.isConfirmed) return;
+
+    const ticket = eleccion.value;
+
+    cambiarAnchoTicketVenta(ticket.ancho);
+
+    $("#ventaAnchoTicket").val(
+        String(ticket.ancho)
     );
-});
-    });
-}
 
+    return mostrarPdfTicket(ticket);
+}
 
 function cerrarSesion() {
     Swal.fire({

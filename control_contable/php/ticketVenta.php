@@ -17,8 +17,9 @@ class ticketVentaTermico extends FPDF {
         $this->venta = $venta;
         $this->items = $items;
         $this->anchoPapel = (int)$ancho;
-        //$this->margen = $ancho === 58 ? 5 : 4;
-        $this->margen = $ancho === 58 ? 6 : 8;
+        //$this->margen = $ancho === 58 ? 6 : 8;
+        $this->margen = 3;
+        $this->cMargin = 0.5;
         $this->util = $ancho - (2 * $this->margen);
         $this->SetMargins($this->margen, 3, $this->margen);
         $this->SetAutoPageBreak(false);
@@ -157,16 +158,26 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
     }
 }
 
-
     private function separador() {
-        if (!$this->medir) {
-            $this->SetDrawColor(90, 90, 90);
 
-            for ($x = $this->margen; $x < $this->anchoPapel - $this->margen; $x += 2.8) {
+        if (!$this->medir) {
+
+            $this->SetDrawColor(0, 0, 0);
+            $this->SetLineWidth(0.2);
+
+            for (
+                $x = $this->margen;
+                $x < $this->anchoPapel - $this->margen;
+                $x += 2
+            ) {
+
                 $this->Line(
                     $x,
                     $this->yTicket + 1,
-                    min($x + 1.3, $this->anchoPapel - $this->margen),
+                    min(
+                        $x + 1.2,
+                        $this->anchoPapel - $this->margen
+                    ),
                     $this->yTicket + 1
                 );
             }
@@ -175,7 +186,7 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
         $this->yTicket += 3;
     }
 
-        // DIBUJAR CÓDIGO QR DEL TICKET
+    // DIBUJAR CÓDIGO QR DEL TICKET
 
     private function dibujarQR() {
 
@@ -337,23 +348,44 @@ $folio = strpos($folioBase, "DIG-") === 0 ? $folioBase : "DIG-" . $folioBase;
         $this->separador();
 
         // TOTALES
-        $this->columnas("TOTAL", $this->dinero($this->venta["total_amount"]), $pequeno ? 10 : 11, 5.5, "B");
+        $this->columnas(
+            "TOTAL",
+            $this->dinero($this->venta["total_amount"]),
+            $pequeno ? 10 : 12,
+            5.5,
+            "B"
+        );
 
         $saldo = (float)$this->venta["saldo_ticket"];
 
-        if ($this->venta["sale_kind"] === "NOTA" && $saldo > 0) {
-            $this->columnas("Anticipo inicial", $this->dinero($this->venta["initial_paid"]), $cuerpo, $linea);
-            $this->columnas("Saldo actual", $this->dinero($saldo), $cuerpo, $linea, "B");
-        } elseif ($saldo <= 0) {
-            $this->bloque("PAGADO", $pequeno ? 8.5 : 9.5, 4.5, "B", "C");
-        }
+        $this->columnas(
+            "Pago inicial",
+            $this->dinero($this->venta["initial_paid"]),
+            $cuerpo,
+            $linea
+        );
 
-        /*$this->yTicket += 2;
+        $this->columnas(
+            "Saldo pendiente",
+            $this->dinero($saldo),
+            $cuerpo,
+            $linea,
+            "B"
+        );
 
-        // PIE DE TICKET
-        $this->bloque("Gracias por su preferencia", $cuerpo, 4.1, "I", "C");*/
-        $this->yTicket += 2;
+        $this->yTicket += 1;
 
+        $this->bloque(
+            $saldo <= 0 ? "PAGADO" : "PENDIENTE DE PAGO",
+            $pequeno ? 8.5 : 9.5,
+            4.5,
+            "B",
+            "C"
+        );
+
+        $this->separador();
+
+        $this->yTicket += 1;
         // CÓDIGO QR DE CONSULTA
 
         $this->dibujarQR();

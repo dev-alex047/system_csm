@@ -135,8 +135,53 @@ switch ($action) {
         $response = $consultas->guardarVentaNota($_POST);
         break;
         
-    case "guardarVentaRapida":
+    case "guardarVentaRapida_funcional":
         $response = $consultas->guardarVentaRapida($_POST);
+        break;
+
+    case "guardarVentaRapida":
+
+        $response = $consultas->guardarVentaRapida($_POST);
+
+        // PREPARAR TICKET DE LA VENTA REGISTRADA
+
+        if (
+            ($response["status"] ?? "") === "ok" &&
+            !empty($response["results"]["id"]) &&
+            empty($response["results"]["inventario_pendiente"]) &&
+            ($_POST["preparar_ticket"] ?? "") === "1"
+        ) {
+
+            try {
+
+                $ticket = $consultas->generarTicketVenta([
+                    "id" => $response["results"]["id"],
+                    "ancho" => $_POST["ancho_ticket"] ?? ""
+                ]);
+
+                if (($ticket["status"] ?? "") === "ok") {
+
+                    $response["results"]["ticket_pdf"] =
+                        $ticket["results"];
+
+                } else {
+
+                    $response["results"]["ticket_pdf"] = null;
+
+                    $response["results"]["ticket_error"] =
+                        $ticket["answer"] ??
+                        "No fue posible preparar el ticket.";
+                }
+
+            } catch (Throwable $e) {
+
+                $response["results"]["ticket_pdf"] = null;
+
+                $response["results"]["ticket_error"] =
+                    "No fue posible preparar el ticket.";
+            }
+        }
+
         break;
 
     case "getCatalogosCosteo":

@@ -8619,10 +8619,11 @@ public function generarTicketVenta($data) {
             $ancho = (int)$anchoTexto;
 
             $corp = $this->corpClientes();
-            $formato = $data["formato"] ?? "PDF";
-            
-            if (!in_array($formato, ["PDF", "DATOS"], true)) {
-                throw new InvalidArgumentException("El formato del ticket no es válido.");
+            if (($data["formato"] ?? "PDF") !== "PDF") {
+
+                throw new InvalidArgumentException(
+                    "El formato del ticket no es válido."
+                );
             }
 
             $stmt = $this->ejecutarSqlVenta(
@@ -8701,30 +8702,6 @@ INNER JOIN sales s
             $venta["qr_url"] = $this->obtenerUrlQRVenta($venta, $corp);
 
             unset($venta["qr_token"]);
-
-            // IMPRESIÓN DIRECTA SIN GENERAR PDF
-
-            if ($formato === "DATOS") {
-
-                require_once __DIR__ . '/qr.php';
-
-                $qr = new QR();
-
-                //$venta["qr_data_uri"] = $qr->generarDataUri($venta["qr_url"]);
-
-                $venta["qr_data_uri"] = $qr->generarDataUri($venta["qr_url"], 600, true);
-                $json["status"] = "ok";
-                $json["answer"] = "Ticket consultado correctamente.";
-                $json["results"] = [
-                    "id"=>$id,
-                    "ancho"=>$ancho,
-                    "venta"=>$venta,
-                    "articulos"=>$articulos
-                ];
-                $json["code"] = 200;
-                
-                return $json;
-              }
 
             $pdf = new ticketVentaTermico($venta, $articulos, $ancho);
             $archivo = $pdf->generarArchivo();
