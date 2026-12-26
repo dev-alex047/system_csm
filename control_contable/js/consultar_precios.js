@@ -1279,7 +1279,7 @@ function enlaceWhatsAppPrecio(p) {
 
     // AGREGAR ENLACE DE LA FOTOGRAFÍA
 
-    var ruta = rutaImagenPrecio(p.image_path);
+    /*var ruta = rutaImagenPrecio(p.image_path);
 
     if (ruta) {
 
@@ -1294,7 +1294,7 @@ function enlaceWhatsAppPrecio(p) {
             urlImagen
         );
 
-    }
+    }*/
 
     mensaje.push("", "¡Gracias!");
 
