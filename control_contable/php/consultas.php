@@ -724,7 +724,7 @@ public function consultarPreciosPublicos(array $data = []): array {
         $corp = "1";
 
         $empresa = $this->filaCosteo(
-            "SELECT moneda_principal
+            "SELECT moneda_principal, whatsapp
              FROM corporativos
              WHERE corp_id = ?
                AND id = 1
@@ -746,6 +746,26 @@ public function consultarPreciosPublicos(array $data = []): array {
 
         if (!preg_match('/^[A-Z]{3}$/D', $moneda)) {
             throw new RuntimeException("Moneda del corporativo no válida.");
+        }
+
+        // OBTENER WHATSAPP COMERCIAL DEL CORPORATIVO
+
+        $whatsapp = preg_replace(
+            '/[\s()+.-]+/',
+            '',
+            (string)($empresa["whatsapp"] ?? "")
+        );
+
+        // AGREGAR CLAVE INTERNACIONAL DE MÉXICO
+
+        if (preg_match('/\A[0-9]{10}\z/', $whatsapp)) {
+            $whatsapp = "52" . $whatsapp;
+        }
+
+        // VALIDAR NÚMERO COMERCIAL
+
+        if (!preg_match('/\A52[1-9][0-9]{9}\z/', $whatsapp)) {
+            $whatsapp = "";
         }
 
         $modo = $data["modo"] ?? "TEXTO";
@@ -932,6 +952,8 @@ public function consultarPreciosPublicos(array $data = []): array {
                 "descripcion" => $detalle ? (string)$fila["descripcion"] : "",
                 "precio" => $precioValido ? number_format($precio / 100, 2, ".", "") : null,
                 "requiere_confirmacion" => $requiereConfirmacion,
+                "precio_variable" => (int)$fila["precio_variable"] === 1,
+                "whatsapp" => $whatsapp,
                 "moneda" => $moneda,
                 "disponibilidad" => $disponibilidad,
                 "fecha_consulta" => date("d/m/Y H:i")
@@ -1004,7 +1026,7 @@ public function generarPdfCotizacionPublica(array $data = []): array {
         ) {
             return [
                 "status" => "warning",
-                "answer" => "Este producto requiere una cotización en mostrador.",
+                "answer" => "Confirma el precio vigente con nuestro equipo de ventas.",
                 "code" => 422
             ];
 

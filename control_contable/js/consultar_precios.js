@@ -370,15 +370,31 @@ function mostrarResultadoPrecio(p) {
     $("#unidadPrecio").text(
         tienePrecio
             ? p.moneda + " / " + p.unidad
-            : "Consulta el precio vigente en mostrador."
+            : "Consulta el precio vigente con nuestro equipo de ventas."
     );
 
-    // MOSTRAR AVISO ÚNICAMENTE CUANDO CORRESPONDA
+        // DETERMINAR TIPO DE AVISO COMERCIAL
+
+    $("#tituloAvisoPrecioVariable").text(
+        p.precio_variable === true
+            ? "Precio variable · Alta volatilidad"
+            : "Precio sujeto a confirmación"
+    );
+
+    $("#textoAvisoPrecioVariable").text(
+        p.precio_variable === true
+            ? "El importe mostrado es de referencia y puede cambiar con frecuencia. Confirma el precio vigente con nuestro equipo de ventas."
+            : "El importe mostrado es de referencia. Confirma el precio vigente con nuestro equipo de ventas."
+    );
 
     $("#avisoPrecioVariable").toggleClass(
         "d-none",
         !precioReferencial
     );
+
+    // ACTUALIZAR CONTACTO POR WHATSAPP
+
+    actualizarWhatsAppPrecio(p);
 
     $("#disponibilidadPrecio")
         .text(p.disponibilidad || "")
@@ -435,6 +451,7 @@ function mostrarResultadoPrecio(p) {
 function limpiarResultadoPrecio() {
 
     estadoPrecio.producto = null;
+    actualizarWhatsAppPrecio(null);
 
     $("#resultadoPrecio").addClass("d-none");
     $("#resultadoVacio").removeClass("d-none");
@@ -1200,5 +1217,130 @@ function sonidoEscanerPrecio() {
     } catch (error) {
         console.warn("No fue posible reproducir el pitido:", error);
     }
+
+}
+
+function enlaceWhatsAppPrecio(p) {
+
+    if (!p) return "";
+
+    var numero = String(p.whatsapp || "");
+
+    // VALIDAR NÚMERO DE WHATSAPP
+
+    if (!/^52[1-9][0-9]{9}$/.test(numero)) {
+        return "";
+    }
+
+    var mensaje = [
+        "Hola, me interesa el siguiente producto:",
+        "",
+        "*Producto:* " + p.nombre,
+        "*Código:* " + (p.codigo || "Sin código")
+    ];
+
+    // AGREGAR PRECIO CUANDO ESTÉ DISPONIBLE
+
+    if (tieneImportePrecio(p)) {
+
+        var etiqueta = p.requiere_confirmacion === true
+            ? "*Precio de referencia:* "
+            : "*Precio al público:* ";
+
+        mensaje.push(
+            etiqueta +
+            monedaPrecio(p) +
+            " " + (p.moneda || "MXN") +
+            (p.unidad ? " / " + p.unidad : "")
+        );
+
+    }
+
+    mensaje.push("");
+
+    // PERSONALIZAR LA CONSULTA DEL CLIENTE
+
+    if (
+        p.requiere_confirmacion === true ||
+        !tieneImportePrecio(p)
+    ) {
+
+        mensaje.push(
+            "¿Podrían confirmarme el precio vigente y su disponibilidad?"
+        );
+
+    } else {
+
+        mensaje.push(
+            "¿Podrían brindarme más información sobre este producto y su disponibilidad?"
+        );
+
+    }
+
+    // AGREGAR ENLACE DE LA FOTOGRAFÍA
+
+    var ruta = rutaImagenPrecio(p.image_path);
+
+    if (ruta) {
+
+        var urlImagen = new URL(
+            ruta,
+            window.location.href
+        ).href;
+
+        mensaje.push(
+            "",
+            "*Fotografía del producto:*",
+            urlImagen
+        );
+
+    }
+
+    mensaje.push("", "¡Gracias!");
+
+    return "https://wa.me/" +
+        numero +
+        "?text=" +
+        encodeURIComponent(mensaje.join("\n"));
+
+}
+
+function actualizarWhatsAppPrecio(p) {
+
+    var $boton = $("#btnWhatsAppPrecio");
+
+    var enlace = enlaceWhatsAppPrecio(p);
+
+    // OCULTAR SI NO EXISTE CONTACTO CONFIGURADO
+
+    if (!enlace) {
+
+        $boton
+            .addClass("d-none")
+            .removeAttr("href");
+
+        return;
+
+    }
+
+    // PERSONALIZAR TEXTO DEL BOTÓN
+
+    var texto = "Consultar por WhatsApp";
+
+    if (!tieneImportePrecio(p)) {
+
+        texto = "Consultar precio por WhatsApp";
+
+    } else if (p.requiere_confirmacion === true) {
+
+        texto = "Confirmar precio por WhatsApp";
+
+    }
+
+    $("#textoWhatsAppPrecio").text(texto);
+
+    $boton
+        .attr("href", enlace)
+        .removeClass("d-none");
 
 }
