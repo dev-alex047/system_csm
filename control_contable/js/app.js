@@ -2121,22 +2121,55 @@ if (modulo === "ventas" && submodulo === "cotizador") {
 
 // ÓRDENES DE COMPRA
 
+// ÓRDENES DE COMPRA
+
 function renderOrdenesCompra() {
 
     if (!window.CSM_ES_ADMIN) return;
 
-    $("#vistaModulo").addClass("compras-integradas");
+    $(".contenedor-principal")
+        .addClass("contenedor-compras");
+
+    $("#vistaModulo")
+        .addClass("compras-integradas");
 
     $("#contenidoModulo").html(`
 
         <iframe id="iframeOrdenesCompra"
-                class="iframe-modulo"
                 src="modulos/ordenes_compra/get.html"
-                title="Órdenes de compra"
-                loading="eager">
+                title="Órdenes de compra">
         </iframe>
 
     `);
+
+    $(window)
+        .off("resize.ocCompras")
+        .on("resize.ocCompras", ajustarIframeOrdenesCompra);
+
+    requestAnimationFrame(ajustarIframeOrdenesCompra);
+
+}
+
+// AJUSTAR ALTURA DISPONIBLE DEL MÓDULO
+
+function ajustarIframeOrdenesCompra() {
+
+    const iframe = document.getElementById(
+        "iframeOrdenesCompra"
+    );
+
+    if (!iframe) return;
+
+    const posicion = iframe.getBoundingClientRect();
+
+    const superior = posicion.top + window.scrollY;
+
+    const altura = Math.max(
+        360,
+        Math.floor(window.innerHeight - superior - 16)
+    );
+
+    iframe.style.height = altura + "px";
 
 }
 
@@ -2252,9 +2285,15 @@ function salirVistaCompras() {
 
     iframe.remove();
 
-    $("#vistaModulo").removeClass("compras-integradas");
+$("#vistaModulo")
+    .removeClass("compras-integradas");
 
-    return true;
+$(".contenedor-principal")
+    .removeClass("contenedor-compras");
+
+$(window).off("resize.ocCompras");
+
+return true;
 
 }
 

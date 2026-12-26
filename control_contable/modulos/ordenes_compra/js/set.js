@@ -30,8 +30,6 @@ const ocCaptura = {
 // INICIALIZACIÓN
 
 $(document).ready(function() {
-
-    ocInicializarTema();
     ocEventosCaptura();
 
     ocCaptura.solicitud = ocSolicitudId();
@@ -79,6 +77,54 @@ function ocEventosCaptura() {
 
         }
     );
+
+    $('a[href="get.html"]').on("click", function(e) {
+
+    e.preventDefault();
+
+    const estado = ocEstadoSalida();
+
+    if (estado === "OPERANDO") {
+
+        ocAviso(
+            "Espera a que termine la operación antes de salir.",
+            "warning"
+        );
+
+        return;
+
+    }
+
+    if (estado === "CAMBIOS") {
+
+        if (!window.confirm(
+            "Tienes cambios sin guardar. ¿Deseas descartarlos?"
+        )) {
+
+            return;
+
+        }
+
+    }
+
+    if (estado === "INCIERTO") {
+
+        if (!window.confirm(
+            "No se pudo confirmar el guardado. " +
+            "¿Deseas regresar al listado para verificarlo?"
+        )) {
+
+            return;
+
+        }
+
+    }
+
+    ocConfirmarSalida();
+
+    window.location.href = "get.html";
+
+});
 
     $("#ocBuscarProducto").on("input", function() {
 
@@ -358,14 +404,6 @@ function ocCargarContextoCaptura() {
             $("#ocCondicion").val("CONTADO");
 
             $("#ocDivisa").text(r.moneda || "MXN");
-
-            if (r.empresa) {
-
-                $("#ocEmpresa").text(
-    r.empresa || "SM Corp"
-);
-
-            }
 
             ocActualizarCondicion();
 
@@ -2090,8 +2128,6 @@ function ocCargarEdicion(id) {
             $("#ocTituloPagina").text(
                 "Editar orden " + (orden.folio || orden.id)
             );
-
-            $("#ocRutaActual").text("Editar orden");
 
             $("#ocEstadoActual").html(
                 ocEstado(orden.estado)

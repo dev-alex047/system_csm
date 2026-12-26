@@ -541,3 +541,253 @@ html.oc-integrado .oc-solo-independiente {
 html.oc-integrado .oc-cabecera-independiente {
     display: none !important;
 }
+
+/* =========================================
+   ÓRDENES DE COMPRA - VISTA INTEGRADA
+========================================= */
+
+body.oc-modulo {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    background: #f4f7f5;
+    color: #24312a;
+}
+
+body.oc-modulo .oc-shell {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 4px 6px 18px;
+    box-sizing: border-box;
+}
+
+
+/* ENCABEZADO DE LA PANTALLA */
+
+.oc-page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 4px 0;
+    margin-bottom: 16px;
+}
+
+.oc-page-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    border-radius: 13px;
+    background: #e7f3ec;
+    color: #086b47;
+    font-size: 21px;
+}
+
+body.oc-modulo .oc-heading {
+    color: #24312a;
+    font-size: 1.45rem;
+    font-weight: 750;
+    letter-spacing: -.025em;
+    line-height: 1.3;
+    margin: 0;
+}
+
+.oc-page-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.oc-page-actions .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 42px;
+    border-radius: 10px;
+    font-weight: 600;
+    padding: 9px 14px;
+}
+
+
+/* COLORES INSTITUCIONALES */
+
+body.oc-modulo .btn-oc {
+    --bs-btn-color: #fff;
+    --bs-btn-bg: #086b47;
+    --bs-btn-border-color: #086b47;
+    --bs-btn-hover-color: #fff;
+    --bs-btn-hover-bg: #07563a;
+    --bs-btn-hover-border-color: #07563a;
+    --bs-btn-active-color: #fff;
+    --bs-btn-active-bg: #06472f;
+    --bs-btn-active-border-color: #06472f;
+    --bs-btn-disabled-color: #fff;
+    --bs-btn-disabled-bg: #086b47;
+    --bs-btn-disabled-border-color: #086b47;
+    --bs-btn-focus-shadow-rgb: 8, 107, 71;
+}
+
+
+/* ACORDEÓN DE BÚSQUEDA */
+
+.oc-btn-filtros {
+    border-color: #c9ddd2;
+    color: #086b47;
+    background: #fff;
+}
+
+.oc-btn-filtros[aria-expanded="true"] {
+    background: #e7f3ec;
+    color: #086b47;
+    border-color: #a6c9b5;
+}
+
+.oc-chevron {
+    font-size: .75rem;
+    transition: transform .2s ease;
+}
+
+.oc-btn-filtros[aria-expanded="true"] .oc-chevron {
+    transform: rotate(180deg);
+}
+
+body.oc-modulo .oc-filters {
+    background: #f9fbfa;
+    border-bottom: 1px solid #e2e8e4;
+    padding: 18px;
+    margin: 0;
+}
+
+.oc-filters .form-label {
+    font-size: .84rem;
+    font-weight: 600;
+    margin-bottom: 6px;
+}
+
+.oc-filters .form-control,
+.oc-filters .form-select,
+.oc-filters .input-group-text {
+    min-height: 40px;
+    font-size: .9rem;
+}
+
+
+/* PANELES Y LISTADOS */
+
+body.oc-modulo .oc-panel {
+    width: 100%;
+    border: 1px solid #dfe7e1;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 2px 8px rgba(29, 58, 43, .035);
+}
+
+body.oc-modulo .oc-table-listado {
+    width: 100%;
+    margin: 0;
+    font-size: .9rem;
+}
+
+.oc-table-listado thead th {
+    background: #f3f7f4;
+    color: #53675b;
+    font-size: .8rem;
+    font-weight: 650;
+    white-space: nowrap;
+}
+
+.oc-table-listado td {
+    vertical-align: middle;
+}
+
+.oc-table-listado .btn-link {
+    color: #086b47;
+}
+
+body.oc-modulo .oc-paginacion {
+    padding: 12px 16px;
+}
+
+@media (min-width: 768px) {
+
+    .oc-table-listado thead th,
+    .oc-table-listado tbody td {
+        padding: 13px 14px;
+    }
+
+}
+
+
+/* CAMPOS Y FORMULARIOS */
+
+body.oc-modulo .form-control,
+body.oc-modulo .form-select {
+    border-color: #dce3de;
+    border-radius: 9px;
+}
+
+body.oc-modulo .form-control:focus,
+body.oc-modulo .form-select:focus {
+    border-color: #80b89e;
+    box-shadow: 0 0 0 .2rem rgba(8, 107, 71, .10);
+}
+
+
+/* VISTA MÓVIL */
+
+@media (max-width: 767.98px) {
+
+    body.oc-modulo .oc-shell {
+        padding: 3px 2px 16px;
+    }
+
+    .oc-page-header {
+        gap: 12px;
+        margin-bottom: 12px;
+    }
+
+    body.oc-modulo .oc-heading {
+        font-size: 1.2rem;
+    }
+
+    .oc-page-icon {
+        width: 38px;
+        height: 38px;
+        flex-basis: 38px;
+        font-size: 18px;
+    }
+
+    .oc-page-actions {
+        width: 100%;
+    }
+
+    .oc-page-actions > .btn {
+        flex: 1 1 auto;
+        min-height: 40px;
+        font-size: .85rem;
+    }
+
+    body.oc-modulo .oc-filters {
+        padding: 12px;
+    }
+
+    body.oc-modulo .oc-panel {
+        border-radius: 12px;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .oc-chevron {
+        transition: none;
+    }
+
+}

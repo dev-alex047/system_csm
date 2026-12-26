@@ -9,7 +9,13 @@ const ocListado = {
     peticion: null,
     peticionDetalle: null,
     peticionPdf: null,
-    temporizador: null,
+    filtros: {
+    buscar: "",
+    estado: "TODAS",
+    proveedor_id: "",
+    inicio: "",
+    fin: ""
+},
     versionDetalle: 0,
     pdf: null,
     operando: false
@@ -19,8 +25,6 @@ const ocListado = {
 // INICIALIZACIÓN
 
 $(document).ready(function() {
-
-    ocInicializarTema();
     ocEventosListado();
 
     $("#ocFiltros").prop("disabled", true);
@@ -38,40 +42,27 @@ $(document).ready(function() {
 
 function ocEventosListado() {
 
-    $("#ocFormularioFiltros").on("submit", function(e) {
+   $("#ocFormularioFiltros").on("submit", function(e) {
 
-        e.preventDefault();
+    e.preventDefault();
 
-        clearTimeout(ocListado.temporizador);
+    ocAplicarFiltros();
 
-        ocListado.pagina = 1;
+});
 
-        ocConsultarOrdenes();
+$("#ocLimite").on("change", function() {
 
-    });
+    ocListado.pagina = 1;
 
-    $("#ocBuscar").on("input", function() {
+    ocConsultarOrdenes();
 
-        clearTimeout(ocListado.temporizador);
+});
 
-        ocListado.temporizador = setTimeout(function() {
+$("#ocPanelFiltros").on("shown.bs.collapse", function() {
 
-            ocListado.pagina = 1;
+    $("#ocBuscar").trigger("focus");
 
-            ocConsultarOrdenes();
-
-        }, 350);
-
-    });
-
-    $("#ocEstado, #ocProveedor, #ocInicio, #ocFin, #ocLimite")
-        .on("change", function() {
-
-            ocListado.pagina = 1;
-
-            ocConsultarOrdenes();
-
-        });
+});
 
     $("#ocEditar").on("click", function(e) {
 
@@ -99,16 +90,14 @@ function ocEventosListado() {
 
     $("#ocLimpiar").on("click", function() {
 
-        clearTimeout(ocListado.temporizador);
+    $("#ocBuscar, #ocProveedor, #ocInicio, #ocFin")
+        .val("");
 
-        $("#ocBuscar, #ocEstado, #ocProveedor, #ocInicio, #ocFin")
-            .val("");
+    $("#ocEstado").val("TODAS");
 
-        ocListado.pagina = 1;
+    ocAplicarFiltros();
 
-        ocConsultarOrdenes();
-
-    });
+});
 
     $("#ocAnterior").on("click", function() {
 
@@ -208,14 +197,6 @@ function ocCargarContextoListado() {
                 }
             );
 
-            if (r.empresa) {
-
-                $("#ocEmpresa").text(
-    r.empresa || "SM Corp"
-);
-
-            }
-
             ocListado.puedeAutorizar =
                 !!r.puede_autorizar;
 
@@ -256,17 +237,33 @@ function ocCargarContextoListado() {
 
 }
 
+// APLICAR FILTROS DE ÓRDENES DE COMPRA
 
-// CONSULTAR ÓRDENES DE COMPRA
-
-function ocConsultarOrdenes() {
+function ocAplicarFiltros() {
 
     if ($("#ocFiltros").prop("disabled")) return;
 
-    const inicio = $("#ocInicio").val() || "";
-    const fin = $("#ocFin").val() || "";
+    const filtros = {
 
-    if (inicio && fin && inicio > fin) {
+        buscar: String(
+            $("#ocBuscar").val() || ""
+        ).trim(),
+
+        estado: $("#ocEstado").val() || "TODAS",
+
+        proveedor_id: $("#ocProveedor").val() || "",
+
+        inicio: $("#ocInicio").val() || "",
+
+        fin: $("#ocFin").val() || ""
+
+    };
+
+    if (
+        filtros.inicio &&
+        filtros.fin &&
+        filtros.inicio > filtros.fin
+    ) {
 
         ocAviso(
             "La fecha inicial no puede ser mayor que la fecha final.",
@@ -276,6 +273,36 @@ function ocConsultarOrdenes() {
         return;
 
     }
+
+    ocListado.filtros = filtros;
+    ocListado.pagina = 1;
+
+    const cantidad =
+        Number(!!filtros.buscar) +
+        Number(filtros.estado !== "TODAS") +
+        Number(!!filtros.proveedor_id) +
+        Number(!!filtros.inicio || !!filtros.fin);
+
+    $("#ocCantidadFiltros")
+        .text(cantidad)
+        .toggleClass("d-none", cantidad === 0);
+
+    bootstrap.Collapse.getOrCreateInstance(
+        document.getElementById("ocPanelFiltros"),
+        {
+            toggle: false
+        }
+    ).hide();
+
+    ocConsultarOrdenes();
+
+}
+
+// CONSULTAR ÓRDENES DE COMPRA
+
+function ocConsultarOrdenes() {
+
+    if ($("#ocFiltros").prop("disabled")) return;
 
     if (ocListado.peticion) {
         ocListado.peticion.abort();
@@ -300,15 +327,14 @@ function ocConsultarOrdenes() {
     $("#ocAnterior, #ocSiguiente, #ocActualizar")
         .prop("disabled", true);
 
-    const datos = {
-        buscar: String($("#ocBuscar").val() || "").trim(),
-        estado: $("#ocEstado").val() || "",
-        proveedor_id: $("#ocProveedor").val() || "",
-        inicio: inicio,
-        fin: fin,
+    const datos = $.extend(
+    {},
+    ocListado.filtros,
+    {
         pagina: ocListado.pagina,
         limite: Number($("#ocLimite").val()) || 25
-    };
+    }
+);
 
     ocListado.peticion = ocAjax(
         "getOrdenesCompra",
@@ -417,10 +443,6 @@ function ocRenderizarOrdenes(ordenes) {
             orden.supplier_name ||
             "—";
 
-        const almacen = orden.almacen_nombre ||
-            orden.almacen ||
-            "—";
-
         html += `
             <tr>
                 <td data-label="Folio">
@@ -439,15 +461,17 @@ function ocRenderizarOrdenes(ordenes) {
                     ${ocEscapar(proveedor)}
                 </td>
 
-                <td data-label="Almacén">
-                    ${ocEscapar(almacen)}
-                </td>
+               <td data-label="Fecha">
+    ${ocEscapar(
+        ocFecha(orden.fecha_emision || orden.fecha_alta)
+    )}
+</td>
 
-                <td data-label="Fecha">
-                    ${ocEscapar(
-                        ocFecha(orden.fecha_emision || orden.fecha_alta)
-                    )}
-                </td>
+<td data-label="Entrega estimada">
+    ${ocEscapar(
+        ocFecha(orden.fecha_entrega_estimada)
+    )}
+</td>
 
                 <td data-label="Estado">
                     ${ocEstado(orden.estado)}

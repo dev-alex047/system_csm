@@ -20,96 +20,47 @@
 
 </head>
 
-<body>
-
-    <header class="oc-topbar">
-
-        <div class="oc-topbar-inner">
-
-            <a href="../../index.html" class="oc-brand">
-
-                <span class="oc-brand-icon">
-
-                    <i class="bi bi-grid-1x2-fill"></i>
-
-                </span>
-
-                <span id="ocEmpresa">SM Corp</span>
-
-            </a>
-
-            <div class="d-flex gap-2">
-
-                <a href="get.html" class="btn btn-outline-secondary">
-
-                    <i class="bi bi-arrow-left me-1"></i>
-
-                    <span class="d-none d-sm-inline">
-                        Órdenes de compra
-                    </span>
-
-                    <span class="d-inline d-sm-none">
-                        Volver
-                    </span>
-
-                </a>
-
-                <button type="button"
-                    class="btn btn-outline-secondary btn-icon"
-                    id="ocTema"
-                    aria-label="Cambiar tema">
-
-                    <i class="bi bi-moon-stars"></i>
-
-                </button>
-
-            </div>
-
-        </div>
-
-    </header>
+<body class="oc-modulo">
 
     <main class="oc-shell">
 
-        <nav class="oc-breadcrumb" aria-label="Ruta de navegación">
+        <div class="oc-page-header">
 
-            <a href="../../index.html">Inicio</a>
+            <div class="d-flex align-items-center gap-3">
 
-            <i class="bi bi-chevron-right mx-1"></i>
+                <span class="oc-page-icon">
 
-            <a href="get.html">Órdenes de compra</a>
+                    <i class="bi bi-clipboard-plus"></i>
 
-            <i class="bi bi-chevron-right mx-1"></i>
+                </span>
 
-            <span id="ocRutaActual">Nueva orden</span>
-
-        </nav>
-
-        <div class="d-flex flex-wrap justify-content-between
-            align-items-center gap-3 mb-4">
-
-            <div>
-
-                <h1 class="oc-heading" id="ocTituloPagina">
+                <h1 class="oc-heading mb-0"
+                    id="ocTituloPagina">
 
                     Nueva orden de compra
 
                 </h1>
 
-                <p class="oc-muted mb-0">
-
-                    Selecciona un proveedor y agrega los productos
-                    que deseas adquirir.
-
-                </p>
-
             </div>
 
-            <div id="ocEstadoActual">
+            <div class="oc-page-actions">
 
-                <span class="badge rounded-pill text-bg-secondary">
-                    Borrador
-                </span>
+                <div id="ocEstadoActual">
+
+                    <span class="badge rounded-pill text-bg-secondary">
+                        Borrador
+                    </span>
+
+                </div>
+
+                <a href="get.html"
+                   target="_self"
+                   class="btn btn-outline-secondary">
+
+                    <i class="bi bi-arrow-left me-1"></i>
+                    Volver al listado
+
+                </a>
 
             </div>
 

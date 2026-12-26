@@ -462,68 +462,6 @@ function ocDescargarPdf(pdf) {
 
 }
 
-
-// TEMA CLARO Y OSCURO
-
-function ocAplicarTema(tema) {
-
-    tema = tema === "dark" ? "dark" : "light";
-
-    $("html").attr("data-bs-theme", tema);
-
-    $("#ocTema").html(
-        tema === "dark"
-            ? '<i class="bi bi-sun"></i>'
-            : '<i class="bi bi-moon-stars"></i>'
-    ).attr(
-        "title",
-        tema === "dark"
-            ? "Activar tema claro"
-            : "Activar tema oscuro"
-    );
-
-}
-
-function ocInicializarTema() {
-    if (window.self !== window.top) {
-
-        $("html").addClass("oc-integrado");
-
-    }
-
-    let tema = "light";
-
-    try {
-
-        tema = localStorage.getItem("oc-tema") ||
-            (
-                window.matchMedia("(prefers-color-scheme: dark)")
-                    .matches
-                ? "dark"
-                : "light"
-            );
-
-    } catch (e) {}
-
-    ocAplicarTema(tema);
-
-    $("#ocTema").off("click.oc").on("click.oc", function() {
-
-        const nuevoTema =
-            $("html").attr("data-bs-theme") === "dark"
-                ? "light"
-                : "dark";
-
-        ocAplicarTema(nuevoTema);
-
-        try {
-            localStorage.setItem("oc-tema", nuevoTema);
-        } catch (e) {}
-
-    });
-
-}
-
 // REDIRIGIR AL LOGIN DEL SISTEMA PRINCIPAL
 
 function ocRedirigirLogin() {

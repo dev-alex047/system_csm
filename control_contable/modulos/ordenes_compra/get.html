@@ -22,81 +22,57 @@
 
 <body>
 
-    <header class="oc-topbar">
-
-        <div class="oc-topbar-inner">
-
-            <a href="../../index.html" class="oc-brand">
-
-                <span class="oc-brand-icon">
-                    <i class="bi bi-grid-1x2-fill"></i>
-                </span>
-
-                <span id="ocEmpresa">SM Corp</span>
-
-            </a>
-
-            <div class="d-flex gap-2 align-items-center">
-
-                <a href="../../index.html"
-                    class="btn btn-outline-secondary">
-
-                    <i class="bi bi-house"></i>
-                    <span class="d-none d-sm-inline">Inicio</span>
-
-                </a>
-
-                <button type="button"
-                    class="btn btn-outline-secondary btn-icon"
-                    id="ocTema"
-                    aria-label="Cambiar tema">
-
-                    <i class="bi bi-moon-stars"></i>
-
-                </button>
-
-            </div>
-
-        </div>
-
-    </header>
+   <body class="oc-modulo">
 
     <main class="oc-shell">
 
-        <nav class="oc-breadcrumb" aria-label="Ruta de navegación">
+        <div class="oc-page-header">
 
-            <a href="../../index.html">Inicio</a>
+            <div class="d-flex align-items-center gap-3">
 
-            <i class="bi bi-chevron-right mx-1"></i>
+                <span class="oc-page-icon">
+                    <i class="bi bi-clipboard-check"></i>
+                </span>
 
-            <span class="oc-muted">Compras</span>
-
-            <i class="bi bi-chevron-right mx-1"></i>
-
-            <span>Órdenes de compra</span>
-
-        </nav>
-
-        <div class="d-flex flex-wrap
-            justify-content-between align-items-center gap-3 mb-4">
-
-            <div>
-
-                <h1 class="oc-heading">Órdenes de compra</h1>
-
-                <p class="oc-muted mb-0">
-                    Consulta, administra y autoriza tus órdenes a proveedores.
-                </p>
+                <h1 class="oc-heading mb-0">
+                    Órdenes de compra
+                </h1>
 
             </div>
 
-            <a href="set.html" class="btn btn-oc px-3 py-2">
+            <div class="oc-page-actions">
 
-                <i class="bi bi-plus-lg me-1"></i>
+                <button type="button"
+                        id="ocToggleFiltros"
+                        class="btn btn-outline-success oc-btn-filtros"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#ocPanelFiltros"
+                        aria-expanded="false"
+                        aria-controls="ocPanelFiltros">
 
-                Nueva orden
+                    <i class="bi bi-search me-1"></i>
 
-            </a>
+                    Buscar y filtrar
+
+                    <span id="ocCantidadFiltros"
+      class="badge rounded-pill text-bg-success d-none">
+    0
+</span>
+
+                    <i class="bi bi-chevron-down oc-chevron ms-1"></i>
+
+                </button>
+
+                <a href="set.html"
+                   class="btn btn-oc"
+                   target="_self">
+
+                    <i class="bi bi-plus-lg me-1"></i>
+                    Nueva orden
+
+                </a>
+
+            </div>
 
         </div>
 
@@ -104,116 +80,119 @@
 
         <section class="oc-panel">
 
-            <form id="ocFormularioFiltros" class="oc-filters">
+            <div class="collapse" id="ocPanelFiltros">
 
-                <fieldset id="ocFiltros" disabled>
+    <form id="ocFormularioFiltros" class="oc-filters">
 
-                    <div class="row g-3 align-items-end">
+        <fieldset id="ocFiltros" disabled>
 
-                        <div class="col-12 col-xl-4">
+            <div class="row g-3 align-items-end">
 
-                            <label for="ocBuscar" class="form-label">
-                                Buscar orden
-                            </label>
+                <div class="col-12 col-lg-4">
 
-                            <div class="input-group">
+                    <label for="ocBuscar" class="form-label">
+                        Buscar orden
+                    </label>
 
-                                <span class="input-group-text">
-                                    <i class="bi bi-search"></i>
-                                </span>
+                    <div class="input-group">
 
-                                <input type="search"
-                                    class="form-control"
-                                    id="ocBuscar"
-                                    placeholder="Folio, proveedor o referencia">
+                        <span class="input-group-text">
+                            <i class="bi bi-search"></i>
+                        </span>
 
-                            </div>
-
-                        </div>
-
-                        <div class="col-6 col-xl-2">
-
-                            <label for="ocEstado" class="form-label">
-                                Estado
-                            </label>
-
-                            <select class="form-select" id="ocEstado">
-
-                                <option value="TODAS">Todos</option>
-                                <option value="BORRADOR">Borradores</option>
-                                <option value="PENDIENTE">Por autorizar</option>
-                                <option value="AUTORIZADA">Autorizadas</option>
-                                <option value="ENVIADA">Enviadas</option>
-                                <option value="RECHAZADA">Rechazadas</option>
-                                <option value="CERRADA">Cerradas</option>
-                                <option value="CANCELADA">Canceladas</option>
-
-                            </select>
-
-                        </div>
-
-                        <div class="col-6 col-xl-2">
-
-                            <label for="ocProveedor" class="form-label">
-                                Proveedor
-                            </label>
-
-                            <select id="ocProveedor" class="form-select">
-
-                                <option value="">Todos</option>
-
-                            </select>
-
-                        </div>
-
-                        <div class="col-6 col-xl-2">
-
-                            <label for="ocInicio" class="form-label">
-                                Desde
-                            </label>
-
-                            <input type="date"
-                                id="ocInicio"
-                                class="form-control">
-
-                        </div>
-
-                        <div class="col-6 col-xl-2">
-
-                            <label for="ocFin" class="form-label">
-                                Hasta
-                            </label>
-
-                            <input type="date"
-                                id="ocFin"
-                                class="form-control">
-
-                        </div>
+                        <input type="search"
+                               class="form-control"
+                               id="ocBuscar"
+                               maxlength="100"
+                               placeholder="Folio, proveedor o referencia">
 
                     </div>
 
-                    <div class="d-flex flex-wrap gap-2 mt-3">
+                </div>
 
-                        <button type="submit" class="btn btn-oc">
+                <div class="col-6 col-lg-2">
 
-                            <i class="bi bi-funnel me-1"></i>
-                            Aplicar filtros
+                    <label for="ocEstado" class="form-label">
+                        Estado
+                    </label>
 
-                        </button>
+                    <select id="ocEstado" class="form-select">
 
-                        <button type="button"
-                            id="ocLimpiar"
-                            class="btn btn-outline-secondary">
+                        <option value="TODAS">Todos</option>
+                        <option value="BORRADOR">Borradores</option>
+                        <option value="PENDIENTE">Por autorizar</option>
+                        <option value="AUTORIZADA">Autorizadas</option>
+                        <option value="ENVIADA">Enviadas</option>
+                        <option value="RECHAZADA">Rechazadas</option>
+                        <option value="CERRADA">Cerradas</option>
+                        <option value="CANCELADA">Canceladas</option>
 
-                            Limpiar
+                    </select>
 
-                        </button>
+                </div>
 
-                    </div>
+                <div class="col-6 col-lg-2">
 
-                </fieldset>
+                    <label for="ocProveedor" class="form-label">
+                        Proveedor
+                    </label>
 
-            </form>
+                    <select id="ocProveedor" class="form-select">
+                        <option value="">Todos los proveedores</option>
+                    </select>
+
+                </div>
+
+                <div class="col-6 col-lg-2">
+
+                    <label for="ocInicio" class="form-label">
+                        Desde
+                    </label>
+
+                    <input type="date"
+                           id="ocInicio"
+                           class="form-control">
+
+                </div>
+
+                <div class="col-6 col-lg-2">
+
+                    <label for="ocFin" class="form-label">
+                        Hasta
+                    </label>
+
+                    <input type="date"
+                           id="ocFin"
+                           class="form-control">
+
+                </div>
+
+            </div>
+
+            <div class="d-flex justify-content-end flex-wrap gap-2 mt-3">
+
+                <button type="button"
+                        id="ocLimpiar"
+                        class="btn btn-outline-secondary">
+
+                    Limpiar filtros
+
+                </button>
+
+                <button type="submit" class="btn btn-oc">
+
+                    <i class="bi bi-search me-1"></i>
+                    Buscar
+
+                </button>
+
+            </div>
+
+        </fieldset>
+
+    </form>
+
+</div>
 
             <div class="d-flex justify-content-between
                 align-items-center flex-wrap gap-3 px-3 py-3">
@@ -278,19 +257,6 @@
                     <tbody id="ocFilas"></tbody>
 
                 </table>
-
-            </div>
-
-            <div id="ocListadoMensaje" class="oc-empty">
-
-                <div class="spinner-border text-success"
-                    role="status">
-
-                    <span class="visually-hidden">Cargando...</span>
-
-                </div>
-
-                <p class="mt-3 mb-0">Consultando órdenes...</p>
 
             </div>
 

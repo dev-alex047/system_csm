@@ -3697,3 +3697,54 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     }
 
 }
+
+/* =========================================
+   MÓDULO INTEGRADO DE COMPRAS
+========================================= */
+
+.contenedor-principal.contenedor-compras {
+    width: 100%;
+    max-width: none;
+    padding-inline: clamp(8px, 1.2vw, 20px);
+    padding-bottom: 0;
+    box-sizing: border-box;
+}
+
+#vistaModulo.compras-integradas {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+}
+
+#vistaModulo.compras-integradas > .encabezado-modulo {
+    display: none;
+}
+
+#vistaModulo.compras-integradas > .contenido-modulo {
+    width: 100%;
+    max-width: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#iframeOrdenesCompra {
+    display: block;
+    width: 100%;
+    height: calc(100dvh - 130px);
+    min-height: 360px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+}
+
+@media (max-width: 767.98px) {
+
+    .contenedor-principal.contenedor-compras {
+        padding-inline: 8px;
+    }
+
+}
