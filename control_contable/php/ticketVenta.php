@@ -336,7 +336,30 @@ $folio = strpos($folioBase, "DIG-") === 0 ? $folioBase : "DIG-" . $folioBase;
             $this->bloque("ATENDIÓ: " . $this->venta["seller_name"], $cuerpo, $linea);
         }
 
-        $this->bloque("TIPO DE PAGO: " . $this->venta["payment_method"], $cuerpo, $linea);
+        //$this->bloque("TIPO DE PAGO: " . $this->venta["payment_method"], $cuerpo, $linea);
+
+        // INFORMACIÓN DEL PAGO
+
+$this->bloque(
+    "CONDICIÓN: " .
+    ($this->venta["pago_condicion"] ?? "No registrada"),
+    $cuerpo,
+    $linea
+);
+
+$this->bloque(
+    "FORMA DE PAGO: " .
+    ($this->venta["pago_forma"] ?? "No registrada"),
+    $cuerpo,
+    $linea
+);
+
+$this->bloque(
+    "MÉTODO DE PAGO: " .
+    ($this->venta["pago_tipo"] ?? "No registrado"),
+    $cuerpo,
+    $linea
+);
 
         if (!empty($this->venta["bank_reference"])) {
             $this->bloque("REFERENCIA: " . $this->venta["bank_reference"], $cuerpo, $linea);
@@ -398,12 +421,20 @@ $folio = strpos($folioBase, "DIG-") === 0 ? $folioBase : "DIG-" . $folioBase;
 
         $saldo = (float)$this->venta["saldo_ticket"];
 
-        $this->columnas(
-            "Pago inicial",
-            $this->dinero($this->venta["initial_paid"]),
-            $cuerpo,
-            $linea
-        );
+        $pagadoTotal = $this->venta["pagado_total"] ?? null;
+
+$this->columnas(
+    $pagadoTotal !== null
+        ? "Total abonado"
+        : "Pago inicial",
+
+    $this->dinero(
+        $pagadoTotal ?? $this->venta["initial_paid"]
+    ),
+
+    $cuerpo,
+    $linea
+);
 
         $this->columnas(
             "Saldo pendiente",

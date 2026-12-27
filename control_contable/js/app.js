@@ -2346,6 +2346,7 @@ function crearBorradorVentaNota(tipo = "rapida") {
         vendedor: "",
         observaciones: "",
         forma_pago: "EFECTIVO",
+        metodo_pago: "EFECTIVO",
         comision_id: "0",
         comisionesVenta: null,
         contextoSolicitud: 0,
@@ -2413,6 +2414,7 @@ function abrirEdicionVenta(id) {
             direccion: String(original.direccion || ""),
             observaciones: String(original.observaciones || ""),
             forma_pago: original.forma_pago,
+            metodo_pago: original.metodo_pago || (["EFECTIVO", "TRANSFERENCIA"].includes(original.forma_pago) ? original.forma_pago : "POR_DEFINIR"),
             referencia: String(original.referencia || ""),
             caja_id: String(original.caja_id || ""),
             fecha_operacion: fecha[0] || "",
@@ -3203,7 +3205,6 @@ async function escanearProductosVenta() {
         }
 
     }
-
 }
 
 function bindVentaNota() {
@@ -3225,6 +3226,16 @@ function bindVentaNota() {
         if (!item || !item.product_id) return;
 
         verDetalleProductoVenta(item);
+
+    }
+);
+
+$(document).on(
+    "change",
+    "input[name='notaCondicionPago'], #notaMedioPago",
+    function() {
+
+        actualizarModalidadPagoNota();
 
     }
 );
@@ -3286,8 +3297,10 @@ $(document).on(
             if (state.ventaNota !== venta) return;
 
             venta.forma_pago = "EFECTIVO";
-            venta.abono = "";
-            venta.referencia_abono = "";
+venta.metodo_pago = "EFECTIVO";
+venta.metodo_abono = "EFECTIVO";
+venta.abono = "";
+venta.referencia_abono = "";
 
             $("#notaAbono").val("");
             $("#notaRefAbono").val("");
@@ -3378,14 +3391,26 @@ $(document).on(
 
         $(this).removeClass("is-invalid");
 
-        if (
-            campo === "forma_pago" ||
-            campo === "metodo_abono"
-        ) {
-            alternarCamposPagoNota();
-        }
+// ACTUALIZAR AUTOMÁTICAMENTE LA MODALIDAD
+// CUANDO CAMBIE EL ABONO INICIAL
 
-        actualizarTotalesVentaNota();
+if (campo === "abono") {
+
+    actualizarModalidadPagoNota();
+    return;
+
+}
+
+if (
+    campo === "forma_pago" ||
+    campo === "metodo_abono"
+) {
+
+    alternarCamposPagoNota();
+
+}
+
+actualizarTotalesVentaNota();
 
     }
 );
@@ -3666,18 +3691,7 @@ function actualizarModoVenta() {
     "Modifícalas únicamente si necesitas registrar otra fecha."
 );*/
 
-    $("#notaFormaPago option").each(function() {
-
-        const requiereNota = [
-            "CREDITO",
-            "PARCIALIDADES"
-        ].includes(this.value);
-
-        $(this)
-            .prop("disabled", requiereNota && !esNota)
-            .prop("hidden", requiereNota && !esNota);
-
-    });
+    
 
     $("#notaFormaPago").val(venta.forma_pago).prop("disabled", Boolean(venta.edicion));
 
@@ -4080,47 +4094,188 @@ function actualizarSelectorComisionVenta() {
 
 }
 
+function obtenerTipoPagoVentaNota() {
+
+    const venta = state.ventaNota;
+
+    return [
+        "CREDITO",
+        "PARCIALIDADES"
+    ].includes(venta.forma_pago)
+
+        ? "PPD"
+        : "PUE";
+
+}
+
+function actualizarModalidadPagoNota() {
+
+    const venta = state.ventaNota;
+
+    if (
+        venta.edicion ||
+        venta.tipoBloqueado ||
+        state.guardandoVentaNota ||
+        state.guardandoVentaRapida
+    ) return;
+
+    const credito =
+        venta.tipo === "nota" &&
+        $("#notaCondicionCredito").prop("checked");
+
+    const metodo = String(
+        $("#notaMedioPago").val() || "EFECTIVO"
+    );
+
+    if (
+        !["EFECTIVO", "TRANSFERENCIA"].includes(metodo)
+    ) return;
+
+    venta.metodo_pago = metodo;
+    venta.metodo_abono = metodo;
+
+    if (credito) {
+
+        const abono = numeroNotaValido(
+            venta.abono,
+            0,
+            99999999.99
+        );
+
+        venta.forma_pago =
+            abono !== null && abono > 0
+
+                ? "PARCIALIDADES"
+                : "CREDITO";
+
+    } else {
+
+        venta.forma_pago = metodo;
+        venta.abono = "";
+        venta.referencia_abono = "";
+
+        $("#notaAbono").val("");
+        $("#notaRefAbono").val("");
+
+    }
+
+    $("#notaFormaPago").val(venta.forma_pago);
+    $("#notaMetodoAbono").val(venta.metodo_abono);
+
+    alternarCamposPagoNota();
+    actualizarTotalesVentaNota();
+
+}
+
 function alternarCamposPagoNota() {
 
     const venta = state.ventaNota;
 
-    const parcial = venta.forma_pago === "PARCIALIDADES";
+    const parcial =
+        venta.forma_pago === "PARCIALIDADES";
+
+    const credito =
+        venta.forma_pago === "CREDITO" || parcial;
 
     const transferencia =
         venta.forma_pago === "TRANSFERENCIA";
 
-    const credito = venta.forma_pago === "CREDITO";
-
     const pagaEfectivo =
         venta.forma_pago === "EFECTIVO" ||
-        (parcial && venta.metodo_abono === "EFECTIVO");
+        (
+            parcial &&
+            venta.metodo_abono === "EFECTIVO"
+        );
+
+    const bloqueado = Boolean(
+        venta.edicion ||
+        venta.tipoBloqueado ||
+        state.guardandoVentaNota ||
+        state.guardandoVentaRapida
+    );
+
+    // CONDICIÓN DE PAGO
+
+    $("#notaCondicionContado")
+        .prop("checked", !credito)
+        .prop("disabled", bloqueado);
+
+    $("#notaCondicionCredito")
+        .prop("checked", credito)
+        .prop(
+            "disabled",
+            bloqueado || venta.tipo !== "nota"
+        );
+
+    // FORMA DE PAGO
+
+    $("#notaMedioPago option[value='POR_DEFINIR']")
+        .prop(
+            "hidden",
+            venta.metodo_pago !== "POR_DEFINIR"
+        );
+
+    $("#notaMedioPago")
+        .val(venta.metodo_pago)
+        .prop("disabled", bloqueado);
+
+    // MÉTODO DE PAGO PUE O PPD
+
+    $("#notaTipoPago").val(
+        obtenerTipoPagoVentaNota()
+    );
+
+    $("#notaDescripcionTipoPago").text(
+        credito
+            ? "Pago en parcialidades o diferido"
+            : "Pago en una sola exhibición"
+    );
+
+    // REFERENCIA DE TRANSFERENCIA
 
     $("#notaReferenciaBox")
         .toggleClass("d-none", !transferencia);
 
+    // ABONO INICIAL
+
     $("#notaParcialidadBox")
-        .toggleClass("d-none", !parcial);
+        .toggleClass(
+            "d-none",
+            !credito || Boolean(venta.edicion)
+        );
+
+    $("#notaAbono")
+        .prop(
+            "disabled",
+            !credito || bloqueado
+        );
 
     $("#notaRefAbonoBox").toggleClass(
         "d-none",
-        !parcial || venta.metodo_abono !== "TRANSFERENCIA"
+        !parcial ||
+        venta.metodo_abono !== "TRANSFERENCIA"
     );
+
+    // CAJA DE EFECTIVO
 
     $("#notaCajaBox")
         .toggleClass("d-none", !pagaEfectivo);
 
+    // CLIENTE OBLIGATORIO EN VENTAS A CRÉDITO
+
     $("#ventaEtiquetaCliente").text(
-        credito || parcial
+        credito
             ? "Cliente *"
             : "Cliente (opcional)"
     );
 
     $("#notaCliente").attr(
         "aria-required",
-        credito || parcial ? "true" : "false"
+        credito ? "true" : "false"
     );
 
     actualizarSelectorComisionVenta();
+
 }
 
 function actualizarTotalesVentaNota() {
@@ -4218,9 +4373,17 @@ function actualizarTotalesVentaNota() {
 
     $("#ventaCantidadArticulos").text(conceptos);
 
-    $("#ventaMetodoResumen").text(
-        nombresPago[venta.forma_pago] || "Sin definir"
-    );
+    const tipoPago = obtenerTipoPagoVentaNota();
+
+const condicionPago = tipoPago === "PPD"
+    ? "A crédito"
+    : "De contado";
+
+$("#ventaMetodoResumen").text(
+    condicionPago + " · " +
+    (nombresPago[venta.metodo_pago] || "Por definir") +
+    " · " + tipoPago
+);
 
     $("#notaSaldo").toggleClass(
         "venta-saldo-pendiente",
@@ -4377,7 +4540,7 @@ if (esNota) {
     if (!formasPermitidas.includes(venta.forma_pago)) {
         return errorVentaNota(
             "Selecciona una forma de pago válida.",
-            "#notaFormaPago"
+            "#notaMedioPago"
         );
     }
 
@@ -4545,34 +4708,96 @@ if (
 
 }
 
-    // VALIDAR PARCIALIDADES
+    // VALIDAR FORMA DE PAGO
 
-    if (venta.forma_pago === "PARCIALIDADES") {
+if (
+    !venta.edicion &&
+    !["EFECTIVO", "TRANSFERENCIA"]
+        .includes(venta.metodo_pago)
+) {
 
-        const abono = numeroNotaValido(
-            venta.abono,
-            0.01,
-            99999999.99
+    return errorVentaNota(
+        "Selecciona una forma de pago válida.",
+        "#notaMedioPago"
+    );
+
+}
+
+// VALIDAR ABONO INICIAL
+
+const esCredito = [
+    "CREDITO",
+    "PARCIALIDADES"
+].includes(venta.forma_pago);
+
+if (esCredito && !venta.edicion) {
+
+    const textoAbono = String(
+        venta.abono ?? ""
+    ).trim();
+
+    const abono = numeroNotaValido(
+        textoAbono === "" ? "0" : textoAbono,
+        0,
+        99999999.99
+    );
+
+    if (abono === null) {
+
+        return errorVentaNota(
+            "Introduce un importe válido para el abono.",
+            "#notaAbono"
         );
 
-        if (
-            abono === null ||
-            Math.round(abono * 100) >= importes.totalCentavos
-        ) {
-            return errorVentaNota(
-                "El abono debe ser mayor que cero y menor que el total.",
-                "#notaAbono"
-            );
-        }
+    }
 
-        if (!["EFECTIVO", "TRANSFERENCIA"].includes(venta.metodo_abono)) {
-            return errorVentaNota(
-                "Selecciona el método del abono.",
-                "#notaMetodoAbono"
-            );
-        }
+    if (
+        Math.round(abono * 100) >=
+        importes.totalCentavos
+    ) {
+
+        return errorVentaNota(
+            "El abono debe ser menor que el total. " +
+            "Si se pagará completamente, selecciona De contado.",
+            "#notaAbono"
+        );
 
     }
+
+    if (
+        abono > 0 &&
+        venta.forma_pago !== "PARCIALIDADES"
+    ) {
+
+        return errorVentaNota(
+            "Revisa el importe del abono inicial.",
+            "#notaAbono"
+        );
+
+    }
+
+    if (
+        abono === 0 &&
+        venta.forma_pago !== "CREDITO"
+    ) {
+
+        return errorVentaNota(
+            "Revisa la condición de pago.",
+            "#notaAbono"
+        );
+
+    }
+
+    if (venta.metodo_abono !== venta.metodo_pago) {
+
+        return errorVentaNota(
+            "La forma de pago del abono no coincide.",
+            "#notaMedioPago"
+        );
+
+    }
+
+}
 
     // VALIDAR CAJA
 
@@ -4786,9 +5011,21 @@ if (flete > 0) {
 }
 
     agregarDato(
-        "Forma de pago",
-        nombresPago[venta.forma_pago]
-    );
+    "Condición de pago",
+    obtenerTipoPagoVentaNota() === "PPD"
+        ? "A crédito"
+        : "De contado"
+);
+
+agregarDato(
+    "Forma de pago",
+    nombresPago[venta.metodo_pago] || "Por definir"
+);
+
+agregarDato(
+    "Método de pago",
+    obtenerTipoPagoVentaNota()
+);
 
     const requiereCaja =
     venta.forma_pago === "EFECTIVO" ||
@@ -4819,11 +5056,6 @@ if (
 }
 
 if (venta.forma_pago === "PARCIALIDADES") {
-
-    agregarDato(
-        "Método del abono",
-        nombresPago[venta.metodo_abono]
-    );
 
     if (
         venta.metodo_abono === "TRANSFERENCIA" &&
@@ -5271,10 +5503,10 @@ const datos = {
         solicitud_id:venta.solicitud_id,
         //caja_id:venta.caja_id,
         caja_id: venta.forma_pago === "EFECTIVO" ? venta.caja_id : "",
-        forma_pago:venta.forma_pago,
-        comision_id: importes.comision
-    ? Number(importes.comision.id)
-    : 0,
+        forma_pago: venta.forma_pago,
+        tipo_pago: obtenerTipoPagoVentaNota(),
+        metodo_pago: venta.metodo_pago,
+        comision_id: importes.comision ? Number(importes.comision.id) : 0,
 
 comision_cotizacion: importes.comisionCotizacion,
         referencia:venta.forma_pago === "TRANSFERENCIA" ? venta.referencia : "",
@@ -5406,10 +5638,17 @@ actualizarModoVenta();
                  " Si necesitas reintentar, conserva este borrador para evitar duplicados.",
             confirmButtonColor:"#086b47"
         });
-    }).always(function(){
-        state.guardandoVentaRapida = false;
-        actualizarSelectorComisionVenta();
-    });
+    }).always(function() {
+
+    state.guardandoVentaRapida = false;
+
+    if ($("#formVentaNota").length) {
+
+        alternarCamposPagoNota();
+
+    }
+
+});
 }
 
 function avisarInventarioPendiente(resultado, venta) {
@@ -5689,6 +5928,8 @@ tipo_precio_manual: Number(venta.tipo_precio_manual || 0),
     vendedor: venta.vendedor,
     observaciones: venta.observaciones,
     forma_pago: venta.forma_pago,
+    tipo_pago: obtenerTipoPagoVentaNota(),
+    metodo_pago: venta.metodo_pago,
     comision_id: importes.comision
     ? Number(importes.comision.id)
     : 0,
@@ -5699,9 +5940,7 @@ comision_cotizacion: importes.comisionCotizacion,
         ? venta.referencia
         : "",
 
-    abono: venta.forma_pago === "PARCIALIDADES"
-        ? venta.abono
-        : "",
+    abono: venta.forma_pago === "PARCIALIDADES" ? (importes.abonadoCentavos / 100).toFixed(2) : "",
 
     metodo_abono: venta.forma_pago === "PARCIALIDADES"
         ? venta.metodo_abono
@@ -5906,10 +6145,17 @@ Swal.fire({
             : " Puedes reintentar desde el mismo borrador para evitar registros duplicados."),
     confirmButtonColor: "#086b47"
 });
-    }).always(function(){
-        state.guardandoVentaNota = false;
-        actualizarSelectorComisionVenta();
-    });
+    }).always(function() {
+
+    state.guardandoVentaNota = false;
+
+    if ($("#formVentaNota").length) {
+
+        alternarCamposPagoNota();
+
+    }
+
+});
 }
 
 function generarPdfNotaVenta_ikd(idVenta) {
@@ -9369,11 +9615,56 @@ function htmlTicketVenta(venta, articulos, borrador = false) {
             : monedaMXN(valor);
 
     const pagos = {
-        EFECTIVO:"Efectivo",
-        TRANSFERENCIA:"Transferencia",
-        CREDITO:"Crédito",
-        PARCIALIDADES:"Parcialidades"
-    };
+
+    EFECTIVO: "Efectivo",
+    TRANSFERENCIA: "Transferencia electrónica"
+
+};
+
+const modalidad = String(
+    venta.payment_method || ""
+).toUpperCase();
+
+const credito = [
+    "CREDITO",
+    "PARCIALIDADES"
+].includes(modalidad);
+
+const contado = [
+    "EFECTIVO",
+    "TRANSFERENCIA"
+].includes(modalidad);
+
+const condicionPago = credito
+
+    ? "A crédito"
+    : (contado ? "De contado" : "No registrada");
+
+const tipoPago = ["PUE", "PPD"].includes(venta.tipo_pago)
+
+    ? venta.tipo_pago
+    : (credito ? "PPD" : (contado ? "PUE" : "—"));
+
+const metodoPago = String(
+    venta.metodo_pago || modalidad
+).toUpperCase();
+
+let formaPago = pagos[metodoPago]
+    || "No registrada";
+
+if (pagos[metodoPago]) {
+
+    if (modalidad === "CREDITO") {
+
+        formaPago += " (prevista)";
+
+    } else if (modalidad === "PARCIALIDADES") {
+
+        formaPago += " (abono inicial)";
+
+    }
+
+}
 
     const folio = borrador
         ? "Pendiente de registrar"
@@ -9466,9 +9757,19 @@ function htmlTicketVenta(venta, articulos, borrador = false) {
         </div>
 
         <div class="ticket-linea">
-            <span>Forma de pago</span>
-            <span>${esc(pagos[venta.payment_method] || venta.payment_method)}</span>
-        </div>
+    <span>Condición</span>
+    <span>${esc(condicionPago)}</span>
+</div>
+
+<div class="ticket-linea">
+    <span>Forma de pago</span>
+    <span>${esc(formaPago)}</span>
+</div>
+
+<div class="ticket-linea">
+    <span>Método de pago</span>
+    <span>${esc(tipoPago)}</span>
+</div>
 
         <div class="ticket-linea">
             <span>${borrador ? "Importe a recibir" : "Pago inicial"}</span>
@@ -9597,7 +9898,9 @@ venta.items.forEach(function(item, indice) {
         seller_name:venta.vendedor ||
             window.CSM_NOMBRE_OPERADOR || "Mostrador",
 
-        payment_method:venta.forma_pago,
+        payment_method: venta.forma_pago,
+        tipo_pago: obtenerTipoPagoVentaNota(),
+        metodo_pago: venta.metodo_pago,
 
         total_amount:incompleto
             ? null : importes.totalCentavos / 100,

@@ -1401,14 +1401,20 @@ private function pieNotaFisica(
 
     // FORMA DE PAGO
 
-    $this->escribirNota(
-        4,
-        93 + $desplazamiento,
-        60,
-        'Forma de pago: ' . ($venta['payment_method'] ?? ''),
-        7,
-        'B'
-    );
+    // INFORMACIÓN DEL PAGO
+
+$this->escribirNota(
+    4,
+    93 + $desplazamiento,
+    60,
+    ($venta["pago_condicion"] ?? "No registrada")
+        . " | " .
+    ($venta["pago_forma"] ?? "No registrada")
+        . " | " .
+    ($venta["pago_tipo"] ?? "No registrado"),
+    6.5,
+    "B"
+);
 
     // REFERENCIA DE PAGO
 
@@ -1875,19 +1881,96 @@ $this->Cell(
         $this->espacio(45);
         $this->SetFont('Arial','',8.5);
         $this->SetTextColor(45,55,48);
-        $this->Cell(110,7,$this->texto('Forma de pago: '.($this->venta['payment_method']??'')),0,0);
-        $this->SetFont('Arial','B',11);
-        $this->Cell(42,7,'TOTAL',0,0,'R');
-        $this->Cell(28,7,$this->dinero($this->venta['total_amount']),0,1,'R');
-        $this->SetFont('Arial','',8.5);
-        $this->Cell(110,7,$this->texto('Referencia: '.($this->venta['bank_reference']?:'—')),0,0);
-        $this->Cell(42,7,'Recibido',0,0,'R');
-        $this->Cell(28,7,$this->dinero($this->venta['initial_paid']),0,1,'R');
-        $this->Cell(110,7,'',0,0);
-        $this->SetFont('Arial','B',11);
-        $this->SetTextColor(17,105,68);
-        $this->Cell(42,7,'Saldo pendiente',0,0,'R');
-        $this->Cell(28,7,$this->dinero($this->venta['pending_amount']),0,1,'R');
+        // CONDICIÓN Y MÉTODO DE PAGO
+
+$this->SetFont("Arial", "", 8.5);
+$this->SetTextColor(45, 55, 48);
+
+$this->Cell(
+    110,
+    7,
+    $this->texto(
+        "Condición: " .
+        ($this->venta["pago_condicion"] ?? "No registrada") .
+        " | Método: " .
+        ($this->venta["pago_tipo"] ?? "No registrado")
+    ),
+    0,
+    0
+);
+
+$this->SetFont("Arial", "B", 11);
+
+$this->Cell(42, 7, "TOTAL", 0, 0, "R");
+
+$this->Cell(
+    28,
+    7,
+    $this->dinero($this->venta["total_amount"]),
+    0,
+    1,
+    "R"
+);
+
+// FORMA DE PAGO E IMPORTE TOTAL ABONADO
+
+$this->SetFont("Arial", "", 8.5);
+
+$this->Cell(
+    110,
+    7,
+    $this->texto(
+        "Forma de pago: " .
+        ($this->venta["pago_forma"] ?? "No registrada")
+    ),
+    0,
+    0
+);
+
+$this->Cell(42, 7, "Total abonado", 0, 0, "R");
+
+$this->Cell(
+    28,
+    7,
+    $this->dinero(
+        $this->venta["pagado_total"]
+        ?? $this->venta["initial_paid"]
+    ),
+    0,
+    1,
+    "R"
+);
+
+// REFERENCIA Y SALDO PENDIENTE
+
+$this->Cell(
+    110,
+    7,
+    $this->texto(
+        "Referencia: " .
+        (
+            !empty($this->venta["bank_reference"])
+                ? $this->venta["bank_reference"]
+                : "—"
+        )
+    ),
+    0,
+    0
+);
+
+$this->SetFont("Arial", "B", 11);
+$this->SetTextColor(17, 105, 68);
+
+$this->Cell(42, 7, "Saldo pendiente", 0, 0, "R");
+
+$this->Cell(
+    28,
+    7,
+    $this->dinero($this->venta["pending_amount"]),
+    0,
+    1,
+    "R"
+);
         if (!empty($this->venta['notes'])) {
             $this->espacio(18);
             $this->Ln(5);

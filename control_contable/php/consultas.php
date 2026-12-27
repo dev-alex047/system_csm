@@ -2362,6 +2362,8 @@ public function getVentaEdicion(array $data = []): array {
                 "direccion" => $venta["client_address"],
                 "telefono" => $venta["client_phone"],
                 "forma_pago" => strtoupper($venta["payment_method"]),
+                "tipo_pago" => $venta["tipo_pago"] ?? null,
+                "metodo_pago" => $venta["metodo_pago"] ?? null,
                 "referencia" => $venta["bank_reference"],
                 "fecha_operacion" => str_replace(
                     " ", "T", substr($venta["created_at"], 0, 16)
@@ -3397,6 +3399,138 @@ private function calcularComisionVenta(
 
 }
 
+private function obtenerDatosPagoVenta(
+    array $venta,
+    string $forma,
+    string $metodoAbono = ""
+): array {
+
+    $credito = in_array(
+        $forma,
+        ["CREDITO", "PARCIALIDADES"],
+        true
+    );
+
+    $tipoPago = $credito ? "PPD" : "PUE";
+
+    // VALIDAR EL TIPO DE PAGO RECIBIDO
+
+    $tipoSolicitado = $this->textoVenta(
+        $venta,
+        "tipo_pago",
+        3
+    );
+
+    if (
+        $tipoSolicitado !== "" &&
+        $tipoSolicitado !== $tipoPago
+    ) {
+
+        throw new InvalidArgumentException(
+            "El método de pago no coincide con la condición de la venta."
+        );
+
+    }
+
+    // MEDIO DE PAGO SOLICITADO
+
+    $metodoSolicitado = $this->textoVenta(
+        $venta,
+        "metodo_pago",
+        25
+    );
+
+    $metodosPermitidos = [
+        "EFECTIVO",
+        "TRANSFERENCIA"
+    ];
+
+    // DETERMINAR EL MEDIO DE PAGO
+
+    switch ($forma) {
+
+        case "EFECTIVO":
+        case "TRANSFERENCIA":
+
+            $metodoPago = $forma;
+            break;
+
+        case "PARCIALIDADES":
+
+            $metodoPago = $metodoAbono;
+            break;
+
+        case "CREDITO":
+
+            $metodoPago = $metodoSolicitado !== ""
+                ? $metodoSolicitado
+                : null;
+
+            break;
+
+        default:
+
+            throw new InvalidArgumentException(
+                "La modalidad de pago no es válida."
+            );
+
+    }
+
+    // VALIDAR MEDIO DE PAGO
+
+    if (
+        $metodoPago !== null &&
+        !in_array(
+            $metodoPago,
+            $metodosPermitidos,
+            true
+        )
+    ) {
+
+        throw new InvalidArgumentException(
+            "La forma de pago no es válida."
+        );
+
+    }
+
+    if (
+        $metodoSolicitado !== "" &&
+        $metodoSolicitado !== $metodoPago
+    ) {
+
+        throw new InvalidArgumentException(
+            "La forma de pago no coincide con el cobro."
+        );
+
+    }
+
+    // VALIDAR CONSISTENCIA DEL ABONO INICIAL
+
+$abonoSolicitado = $this->textoVenta(
+    $venta,
+    "abono",
+    11
+);
+
+if (
+    $forma !== "PARCIALIDADES" &&
+    $abonoSolicitado !== "" &&
+    $this->centavosVenta($abonoSolicitado) !== 0
+) {
+
+    throw new InvalidArgumentException(
+        "El abono inicial no coincide con la modalidad de la venta."
+    );
+
+}
+
+    return [
+        "tipo_pago" => $tipoPago,
+        "metodo_pago" => $metodoPago
+    ];
+
+}
+
 public function guardarVentaNota($data, bool $rapidaEdicion = false) {
     $json = [];
     $transaccion = false;
@@ -3605,6 +3739,20 @@ if ($requiereCliente && $clienteId === null && $cliente === '') {
 
             if ($folioManual !== '' && !preg_match('~^[A-Za-z0-9][A-Za-z0-9._/-]{0,49}$~D', $folioManual)) throw new InvalidArgumentException('El folio solamente permite letras, números, puntos, guiones y diagonales.');
             if (!in_array($forma, ['EFECTIVO','TRANSFERENCIA','CREDITO','PARCIALIDADES'], true)) throw new InvalidArgumentException('Modalidad de pago inválida.');
+            // VALIDAR LOS DATOS DE PAGO DE LA NUEVA VENTA
+
+if (!$esEdicion) {
+
+    $datosPago = $this->obtenerDatosPagoVenta(
+        $venta,
+        $forma,
+        $metodoAbono
+    );
+
+    $tipoPago = $datosPago["tipo_pago"];
+    $metodoPago = $datosPago["metodo_pago"];
+
+}
             if (!isset($venta['items']) || !is_array($venta['items']) || count($venta['items']) < 1 || count($venta['items']) > 100) throw new InvalidArgumentException('Agrega entre 1 y 100 artículos.');
 
 
@@ -4018,9 +4166,10 @@ $stmt = $this->ejecutarSqlVenta(
         bank_reference, cash_register_id, pending_amount,
         total_amount, ticket_barcode, notes, created_at,
         updated_at, sale_kind, note_folio, seller_name,
-        initial_paid, request_token
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    "ississssisssssssssss",
+        initial_paid, request_token,
+        tipo_pago, metodo_pago
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "ississssisssssssssssss",
     [
         $this->usuarioOperador,
         $corpId,
@@ -4041,7 +4190,9 @@ $stmt = $this->ejecutarSqlVenta(
         $folioInicial,
         $vendedor,
         $pagado,
-        $token
+        $token,
+        $tipoPago,
+        $metodoPago
     ]
 );
 
@@ -4350,6 +4501,87 @@ $etapa = "registrar_cobro";
     return $json;
 }
 
+private function prepararPagoDocumentoVenta(array $venta): array {
+
+    $modalidad = strtoupper(
+        trim((string)($venta["payment_method"] ?? ""))
+    );
+
+    $tipoPago = strtoupper(
+        trim((string)($venta["tipo_pago"] ?? ""))
+    );
+
+    $metodoPago = strtoupper(
+        trim((string)($venta["metodo_pago"] ?? ""))
+    );
+
+    // DETERMINAR LA CONDICIÓN DE PAGO
+
+    $credito = in_array(
+        $modalidad,
+        ["CREDITO", "PARCIALIDADES"],
+        true
+    );
+
+    $contado = in_array(
+        $modalidad,
+        ["EFECTIVO", "TRANSFERENCIA"],
+        true
+    );
+
+    $condicion = $credito
+        ? "A crédito"
+        : ($contado ? "De contado" : "No registrada");
+
+    // COMPATIBILIDAD CON VENTAS ANTERIORES
+
+    if (!in_array($tipoPago, ["PUE", "PPD"], true)) {
+
+        $tipoPago = $credito
+            ? "PPD"
+            : ($contado ? "PUE" : "No registrado");
+
+    }
+
+    if ($metodoPago === "" && $contado) {
+
+        $metodoPago = $modalidad;
+
+    }
+
+    // DESCRIPCIÓN DE LA FORMA DE PAGO
+
+    $formas = [
+        "EFECTIVO" => "Efectivo",
+        "TRANSFERENCIA" => "Transferencia electrónica"
+    ];
+
+    $formaPago = $formas[$metodoPago]
+        ?? "No registrada";
+
+    if (isset($formas[$metodoPago])) {
+
+        if ($modalidad === "CREDITO") {
+
+            $formaPago .= " (prevista)";
+
+        } elseif ($modalidad === "PARCIALIDADES") {
+
+            $formaPago .= " (abono inicial)";
+
+        }
+
+    }
+
+    // INFORMACIÓN PARA LOS DOCUMENTOS DE VENTA
+
+    $venta["pago_condicion"] = $condicion;
+    $venta["pago_forma"] = $formaPago;
+    $venta["pago_tipo"] = $tipoPago;
+
+    return $venta;
+
+}
 
 private function getDatosNotaVentaPdf($idVenta)
 {
@@ -4370,6 +4602,8 @@ $stmt = $this->conn->prepare(
         s.client_phone,
         s.seller_name,
         s.payment_method,
+        s.tipo_pago,
+        s.metodo_pago,
         s.bank_reference,
         s.total_amount,
         s.initial_paid,
@@ -4509,7 +4743,7 @@ $stmtItems = $this->conn->prepare(
 
     unset($venta["qr_token"]);
 
-    return $venta;
+    return $this->prepararPagoDocumentoVenta($venta);
 }
 
 private function preferenciasImpresionNota(): array {
@@ -4579,6 +4813,8 @@ if (($opciones["solo_configuracion"] ?? "") === "1") {
                 "client_phone" => "",
                 "seller_name" => "Mostrador",
                 "payment_method" => "EFECTIVO",
+                "tipo_pago" => "PUE",
+                "metodo_pago" => "EFECTIVO",
                 "bank_reference" => "",
                 "total_amount" => "1250.00",
                 "initial_paid" => "1250.00",
@@ -4676,7 +4912,13 @@ if (($opciones["solo_configuracion"] ?? "") === "1") {
 }
 
 if ($vistaPrevia) {
+
+    $venta = $this->prepararPagoDocumentoVenta(
+        $venta
+    );
+
     $ventas = [$venta];
+
 }
 
         $copias = $configuracion["copias_nota"] ?? null;
@@ -4842,6 +5084,17 @@ if (!$this->recuperarInventarioVentas($this->corpClientes())) {
         $cajaId = isset($venta["caja_id"]) && ctype_digit((string)$venta["caja_id"]) ? (int)$venta["caja_id"] : 0;
 
         if (!in_array($forma, ["EFECTIVO", "TRANSFERENCIA"], true)) throw new InvalidArgumentException("Solo se admite efectivo o transferencia.");
+        
+        // VALIDAR DATOS DE PAGO DE LA VENTA RÁPIDA
+
+$datosPago = $this->obtenerDatosPagoVenta(
+    $venta,
+    $forma
+);
+
+$tipoPago = $datosPago["tipo_pago"];
+$metodoPago = $datosPago["metodo_pago"];
+        
         if ($forma === "EFECTIVO" && $cajaId <= 0) throw new InvalidArgumentException("Selecciona una caja para recibir efectivo.");
         if ($forma !== "TRANSFERENCIA") $referencia = "";
         if (!isset($venta["items"]) || !is_array($venta["items"]) || count($venta["items"]) < 1 || count($venta["items"]) > 100) throw new InvalidArgumentException("Agrega entre 1 y 100 artículos.");
@@ -5003,7 +5256,6 @@ if ($modoFecha === "MANUAL") {
                 if (!$turno) throw new InvalidArgumentException("Abre un turno de caja antes de cobrar en efectivo.");
             }
 
-            
 $stmt = $this->ejecutarSqlVenta(
     "INSERT INTO sales (
         user_id, corp_id, client_name, client_address,
@@ -5011,9 +5263,9 @@ $stmt = $this->ejecutarSqlVenta(
         cash_register_id, pending_amount, total_amount,
         ticket_barcode, notes, created_at, updated_at,
         sale_kind, note_folio, seller_name, initial_paid,
-        request_token
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    "issssssisssssssssss",
+        request_token, tipo_pago, metodo_pago
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    "issssssisssssssssssss",
     [
         $usuario,
         $this->corpClientes(),
@@ -5033,7 +5285,9 @@ $stmt = $this->ejecutarSqlVenta(
         null,
         "Mostrador",
         $total,
-        $token
+        $token,
+        $tipoPago,
+        $metodoPago
     ]
 );
 
@@ -8738,7 +8992,11 @@ public function generarTicketVenta($data) {
             $stmt = $this->ejecutarSqlVenta(
                 "SELECT s.id,s.sale_kind,s.note_folio,s.ticket_barcode, s.qr_token,
                         s.client_name,s.client_address,s.client_phone,s.seller_name,
-                        s.payment_method,s.bank_reference,s.total_amount,
+                        s.payment_method,
+s.tipo_pago,
+s.metodo_pago,
+s.bank_reference,
+s.total_amount,
                         s.initial_paid,s.pending_amount,s.created_at,
                         (
     SELECT r.pending_amount
@@ -8806,7 +9064,42 @@ INNER JOIN sales s
                 throw new DomainException("La venta no contiene artículos para imprimir.");
             }
 
-            $venta["saldo_ticket"] = $venta["saldo_cuenta"] !== null ? $venta["saldo_cuenta"] : $venta["pending_amount"];
+            //$venta["saldo_ticket"] = $venta["saldo_cuenta"] !== null ? $venta["saldo_cuenta"] : $venta["pending_amount"];
+
+            $venta["saldo_ticket"] =
+    $venta["saldo_cuenta"] !== null
+
+        ? $venta["saldo_cuenta"]
+        : $venta["pending_amount"];
+
+// CALCULAR EL IMPORTE TOTAL ABONADO
+
+$totalCentavos = $this->centavosVenta(
+    $venta["total_amount"]
+);
+
+$saldoCentavos = $this->centavosVenta(
+    $venta["saldo_ticket"]
+);
+
+$venta["pagado_total"] = (
+    $totalCentavos !== null &&
+    $saldoCentavos !== null &&
+    $saldoCentavos <= $totalCentavos
+)
+    ? number_format(
+        ($totalCentavos - $saldoCentavos) / 100,
+        2,
+        ".",
+        ""
+    )
+    : null;
+
+// PREPARAR LA INFORMACIÓN DEL PAGO
+
+$venta = $this->prepararPagoDocumentoVenta(
+    $venta
+);
 
             $venta["qr_url"] = $this->obtenerUrlQRVenta($venta, $corp);
 
@@ -23864,7 +24157,9 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                     s.client_name,
                     s.created_at,
                     s.payment_method,
-                    s.cash_register_id,
+s.tipo_pago,
+s.metodo_pago,
+s.cash_register_id,
                     s.total_amount,
                     s.initial_paid,
                     s.pending_amount,
@@ -23945,6 +24240,7 @@ public function cambiarEstadoCotizacion(array $data = []): array {
                 );
 
                 $clientesGenericos = [
+                    "MOSTRADOR",
                     "PUBLICO GENERAL",
                     "PÚBLICO GENERAL",
                     "CLIENTE GENERAL",
@@ -24253,8 +24549,25 @@ public function cambiarEstadoCotizacion(array $data = []): array {
 
                 // PREPARAR RESULTADOS
 
-                $datos["estado"] = $estado;
-                $datos["modalidad"] = $forma;
+               // PREPARAR RESULTADOS
+
+$datos["estado"] = $estado;
+$datos["modalidad"] = $forma;
+
+// PREPARAR INFORMACIÓN DEL PAGO
+
+$pagoDocumento = $this->prepararPagoDocumentoVenta(
+    $venta
+);
+
+$datos["pago_condicion"] =
+    $pagoDocumento["pago_condicion"];
+
+$datos["pago_forma"] =
+    $pagoDocumento["pago_forma"];
+
+$datos["pago_tipo"] =
+    $pagoDocumento["pago_tipo"];
 
                 $datos["total"] = number_format(
                     $total / 100,

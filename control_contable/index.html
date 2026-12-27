@@ -1190,15 +1190,107 @@
                     <div><h2>Forma de pago</h2><small>Indica cómo se realizará el cobro.</small></div>
                 </div>
                 <div class="row g-3">
-                    <div class="col-md-6">
-                        <label class="form-label" for="notaFormaPago">Modalidad *</label>
-                        <select id="notaFormaPago" data-campo-nota="forma_pago" class="form-select">
-                            <option value="EFECTIVO">Efectivo</option>
-                            <option value="TRANSFERENCIA">Transferencia</option>
-                            <option value="CREDITO">Crédito</option>
-                            <option value="PARCIALIDADES">Parcialidades</option>
-                        </select>
-                    </div>
+                    <!-- CONDICIÓN DE PAGO -->
+
+<div class="col-12">
+
+    <label class="form-label">
+        Condición de pago
+    </label>
+
+    <div class="btn-group w-100"
+         role="group"
+         aria-label="Condición de pago">
+
+        <input type="radio"
+               class="btn-check"
+               name="notaCondicionPago"
+               id="notaCondicionContado"
+               value="CONTADO"
+               checked>
+
+        <label class="btn btn-outline-success py-3 fw-semibold"
+               for="notaCondicionContado">
+
+            De contado
+
+        </label>
+
+        <input type="radio"
+               class="btn-check"
+               name="notaCondicionPago"
+               id="notaCondicionCredito"
+               value="CREDITO">
+
+        <label class="btn btn-outline-success py-3 fw-semibold"
+               for="notaCondicionCredito">
+
+            A crédito
+
+        </label>
+
+    </div>
+
+</div>
+
+<!-- MODALIDAD INTERNA DE LA VENTA -->
+
+<input type="hidden"
+       id="notaFormaPago"
+       data-campo-nota="forma_pago"
+       value="EFECTIVO">
+
+<!-- FORMA DE PAGO -->
+
+<div class="col-md-6">
+
+    <label class="form-label" for="notaMedioPago">
+        Forma de pago *
+    </label>
+
+    <select id="notaMedioPago"
+            class="form-select">
+
+        <option value="EFECTIVO" selected>
+            Efectivo
+        </option>
+
+        <option value="TRANSFERENCIA">
+            Transferencia electrónica
+        </option>
+
+        <option value="POR_DEFINIR" disabled hidden>
+            Por definir
+        </option>
+
+    </select>
+
+</div>
+
+<!-- MÉTODO DE PAGO -->
+
+<div class="col-md-6">
+
+    <label class="form-label" for="notaTipoPago">
+        Método de pago
+    </label>
+
+    <input type="text"
+           id="notaTipoPago"
+           class="form-control fw-semibold"
+           value="PUE"
+           readonly
+           aria-describedby="notaDescripcionTipoPago">
+
+    <div id="notaDescripcionTipoPago"
+         class="form-text"
+         aria-live="polite">
+
+        Pago en una sola exhibición
+
+    </div>
+
+</div>
 
 <div class="col-md-6 d-none" id="notaCajaBox">
     <label class="form-label" for="notaCaja">Caja donde se recibe el efectivo *</label>
@@ -1263,28 +1355,71 @@
        class="form-control"
        maxlength="80"
        placeholder="Número de comprobante">                    </div>
-                    <div class="col-12 d-none" id="notaParcialidadBox">
-                        <div class="row g-3">
-                            <div class="col-md-6">
-                                <label class="form-label" for="notaAbono">Abono inicial *</label>
-                                <input id="notaAbono" data-campo-nota="abono" type="number" min="0.01" step="0.01" inputmode="decimal" class="form-control" placeholder="0.00">
-                            </div>
-                            <div class="col-md-6">
-                                <label class="form-label" for="notaMetodoAbono">Método del abono</label>
-                                <select id="notaMetodoAbono" data-campo-nota="metodo_abono" class="form-select">
-                                    <option value="EFECTIVO">Efectivo</option>
-                                    <option value="TRANSFERENCIA">Transferencia</option>
-                                </select>
-                            </div>
-                            <div class="col-12 d-none" id="notaRefAbonoBox">
-                                <label class="form-label" for="notaRefAbono">Referencia del abono (opcional)</label>
-<input id="notaRefAbono"
-       data-campo-nota="referencia_abono"
-       class="form-control"
-       maxlength="80"
-       placeholder="Referencia de transferencia">                            </div>
-                        </div>
-                    </div>
+                    <!-- ABONO INICIAL DE LA VENTA A CRÉDITO -->
+
+<div class="col-12 d-none" id="notaParcialidadBox">
+
+    <div class="row g-3">
+
+        <div class="col-md-6">
+
+            <label class="form-label"
+                   for="notaAbono">
+
+                Abono inicial (opcional)
+
+            </label>
+
+            <div class="input-group">
+
+                <span class="input-group-text">$</span>
+
+                <input id="notaAbono"
+                       data-campo-nota="abono"
+                       type="text"
+                       inputmode="decimal"
+                       class="form-control"
+                       maxlength="11"
+                       placeholder="0.00">
+
+            </div>
+
+            <div class="form-text">
+                Déjalo en cero si no se recibe ningún pago.
+            </div>
+
+        </div>
+
+        <!-- MEDIO INTERNO DEL ABONO -->
+
+        <input type="hidden"
+               id="notaMetodoAbono"
+               data-campo-nota="metodo_abono"
+               value="EFECTIVO">
+
+        <!-- REFERENCIA DE TRANSFERENCIA -->
+
+        <div class="col-md-6 d-none"
+             id="notaRefAbonoBox">
+
+            <label class="form-label"
+                   for="notaRefAbono">
+
+                Referencia del abono (opcional)
+
+            </label>
+
+            <input id="notaRefAbono"
+                   data-campo-nota="referencia_abono"
+                   class="form-control"
+                   maxlength="80"
+                   placeholder="Referencia de transferencia">
+
+        </div>
+
+    </div>
+
+</div>
                     <div class="col-12">
                         <label class="form-label" for="notaObservaciones">Observaciones (opcional)</label>
                         <textarea id="notaObservaciones" data-campo-nota="observaciones" class="form-control" rows="2" maxlength="500" placeholder="Indicaciones o comentarios"></textarea>
@@ -1328,10 +1463,12 @@
             <strong id="ventaCantidadArticulos">0</strong>
         </div>
 
-        <div class="venta-resumen-fila">
-            <span>Forma de pago</span>
-            <strong id="ventaMetodoResumen">Efectivo</strong>
-        </div>
+       <div class="venta-resumen-fila">
+    <span>Pago</span>
+    <strong id="ventaMetodoResumen">
+        De contado · Efectivo · PUE
+    </strong>
+</div>
 
         <div class="venta-resumen-fila">
             <span>Importe a recibir</span>

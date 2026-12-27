@@ -1105,12 +1105,21 @@ class ordenCompraPdf {
 
         ];
 
-        if (!empty($orden["forma_pago"])) {
+        // FORMA Y MÉTODO DE PAGO
 
-            $datosCompra[] =
-                "Forma de pago: " . $orden["forma_pago"];
+if (!empty($orden["forma_pago"])) {
 
-        }
+    $datosCompra[] = "Forma de pago: " .
+        ($orden["forma_pago_nombre"] ?? $orden["forma_pago"]);
+
+}
+
+if (!empty($orden["tipo_pago"])) {
+
+    $datosCompra[] =
+        "Método de pago: " . $orden["tipo_pago"];
+
+}
 
         if ((int)($orden["dias_credito"] ?? 0) > 0) {
 

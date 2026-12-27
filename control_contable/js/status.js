@@ -168,7 +168,15 @@ function consultarStatus() {
 
     $("#listaArticulos, #listaPagos, #imagenProductoQR").empty();
 
-    $("#folioVenta, #saldoVenta, #totalVenta, #pagadoVenta").text("");
+$(
+    "#folioVenta, " +
+    "#saldoVenta, " +
+    "#totalVenta, " +
+    "#pagadoVenta, " +
+    "#modalidadVenta, " +
+    "#formaPagoVenta, " +
+    "#tipoPagoVenta"
+).text("");
 
     $("#saludoCliente, #mensajeBienvenida").text("");
 
@@ -455,16 +463,17 @@ function mostrarVentaStatus(datos) {
 
     $("#saludoCliente").text(
 
-        cancelada
+    cancelada
 
-            ? "Consulta de tu comprobante"
+        ? "Consulta de tu comprobante"
 
-            : nombreCliente
+        : nombreCliente
 
-                ? "¡Hola, " + nombreCliente + "!"
+            ? "¡Hola, " + nombreCliente + "!"
 
-                : "¡Gracias por tu compra!"
-    );
+            : "¡Hola, estimado cliente!"
+
+);
 
     $("#mensajeBienvenida").text(
 
@@ -532,9 +541,19 @@ function mostrarVentaStatus(datos) {
             )
         );
 
-        $("#modalidadVenta").text(
-            formatearMetodoStatus(datos.modalidad)
-        );
+        // INFORMACIÓN DEL PAGO
+
+$("#modalidadVenta").text(
+    datos.pago_condicion || "No registrada"
+);
+
+$("#formaPagoVenta").text(
+    datos.pago_forma || "No registrada"
+);
+
+$("#tipoPagoVenta").text(
+    datos.pago_tipo || "No registrado"
+);
 
         // PROGRESO DE PAGO
 
