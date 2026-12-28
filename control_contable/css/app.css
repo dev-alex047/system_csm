@@ -4141,3 +4141,52 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
         transition: none;
     }
 }
+
+/* CONDICIÓN DE PAGO DE LA VENTA */
+
+.nota-condicion-pago {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+    max-width: 380px;
+}
+
+.nota-condicion-pago .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 8px 18px;
+    border-radius: 50rem;
+    font-size: .875rem;
+    font-weight: 600;
+    transition: background-color .15s ease,
+                border-color .15s ease,
+                color .15s ease;
+}
+
+.nota-condicion-pago .btn-check:checked + .btn {
+    background-color: #086b47;
+    border-color: #086b47;
+    color: #fff;
+    box-shadow: none;
+}
+
+.nota-condicion-pago .btn-check:focus-visible + .btn {
+    outline: 3px solid rgba(8, 107, 71, .2);
+    outline-offset: 2px;
+}
+
+.nota-condicion-pago .btn-check:disabled + .btn {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+@media (max-width: 575.98px) {
+
+    .nota-condicion-pago {
+        max-width: 100%;
+    }
+
+}

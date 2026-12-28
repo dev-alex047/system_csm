@@ -4094,6 +4094,42 @@ function actualizarSelectorComisionVenta() {
 
 }
 
+// FORMAS DE PAGO DE LAS VENTAS
+
+const FORMAS_PAGO_VENTA = Object.freeze({
+
+    EFECTIVO: "Efectivo",
+    CHEQUE: "Cheque nominativo",
+    TRANSFERENCIA: "Transferencia electrónica",
+    TARJETA_CREDITO: "Tarjeta de crédito",
+    TARJETA_DEBITO: "Tarjeta de débito",
+    MONEDERO_ELECTRONICO: "Monedero electrónico",
+    DINERO_ELECTRONICO: "Dinero electrónico",
+    TARJETA_SERVICIOS: "Tarjeta de servicios",
+    INTERMEDIARIO_PAGO: "Intermediario de pago"
+
+});
+
+
+// CANAL INTERNO DEL COBRO
+
+function canalPagoVenta(metodo) {
+
+    if (!Object.prototype.hasOwnProperty.call(
+        FORMAS_PAGO_VENTA,
+        metodo
+    )) {
+
+        return null;
+
+    }
+
+    return metodo === "EFECTIVO"
+        ? "EFECTIVO"
+        : "TRANSFERENCIA";
+
+}
+
 function obtenerTipoPagoVentaNota() {
 
     const venta = state.ventaNota;
@@ -4124,15 +4160,28 @@ function actualizarModalidadPagoNota() {
         $("#notaCondicionCredito").prop("checked");
 
     const metodo = String(
-        $("#notaMedioPago").val() || "EFECTIVO"
+        $("#notaMedioPago").val() || ""
     );
 
-    if (
-        !["EFECTIVO", "TRANSFERENCIA"].includes(metodo)
-    ) return;
+    const canal = canalPagoVenta(metodo);
+
+    if (!canal) return;
+
+    // LIMPIAR REFERENCIAS AL CAMBIAR LA FORMA DE PAGO
+
+    if (venta.metodo_pago !== metodo) {
+
+        venta.referencia = "";
+        venta.referencia_abono = "";
+
+        $("#notaReferencia, #notaRefAbono").val("");
+
+    }
+
+    // CONSERVAR LA FORMA REAL Y EL CANAL CONTABLE
 
     venta.metodo_pago = metodo;
-    venta.metodo_abono = metodo;
+    venta.metodo_abono = canal;
 
     if (credito) {
 
@@ -4150,7 +4199,7 @@ function actualizarModalidadPagoNota() {
 
     } else {
 
-        venta.forma_pago = metodo;
+        venta.forma_pago = canal;
         venta.abono = "";
         venta.referencia_abono = "";
 
@@ -4358,12 +4407,7 @@ function actualizarTotalesVentaNota() {
     );
 
     // INFORMACIÓN DE PAGO
-    const nombresPago = {
-        EFECTIVO: "Efectivo",
-        TRANSFERENCIA: "Transferencia",
-        CREDITO: "Crédito",
-        PARCIALIDADES: "Parcialidades"
-    };
+    const nombresPago = FORMAS_PAGO_VENTA;
 
     const conceptos = venta.items.filter(function(item) {
 
@@ -4712,8 +4756,7 @@ if (
 
 if (
     !venta.edicion &&
-    !["EFECTIVO", "TRANSFERENCIA"]
-        .includes(venta.metodo_pago)
+    !canalPagoVenta(venta.metodo_pago)
 ) {
 
     return errorVentaNota(
@@ -4788,7 +4831,10 @@ if (esCredito && !venta.edicion) {
 
     }
 
-    if (venta.metodo_abono !== venta.metodo_pago) {
+    if (
+    venta.metodo_abono !==
+    canalPagoVenta(venta.metodo_pago)
+) {
 
         return errorVentaNota(
             "La forma de pago del abono no coincide.",
@@ -4905,12 +4951,7 @@ const hora = usarFechaManual
 
     const $resumen = $('<div class="venta-confirmacion text-start"></div>');
 
-    const nombresPago = {
-        EFECTIVO: "Efectivo",
-        TRANSFERENCIA: "Transferencia",
-        CREDITO: "Crédito",
-        PARCIALIDADES: "Parcialidades"
-    };
+    const nombresPago = FORMAS_PAGO_VENTA;
 
     function agregarDato(etiqueta, valor) {
 
@@ -9532,7 +9573,24 @@ $("<td>").text(
     }
 
     const $pago = $('<div class="ventas-pago"></div>');
-    $pago.append($('<span class="ventas-metodo"></span>').text(v.payment_method || "No especificado"));
+    const esCreditoPago = [
+    "CREDITO",
+    "PARCIALIDADES"
+].includes(v.payment_method);
+
+const medioReal =
+    FORMAS_PAGO_VENTA[v.metodo_pago] ||
+    FORMAS_PAGO_VENTA[v.payment_method] ||
+    "Por definir";
+
+const descripcionPago = esCreditoPago
+    ? "A crédito · " + medioReal
+    : medioReal;
+
+$pago.append(
+    $('<span class="ventas-metodo"></span>')
+        .text(descripcionPago)
+);
     $pago.append($('<span class="ventas-pendiente"></span>')
     .addClass(cancelada ? "bg-light text-secondary"
         : pendiente ? "con-saldo" : "sin-saldo")
@@ -9614,12 +9672,7 @@ function htmlTicketVenta(venta, articulos, borrador = false) {
             ? "—"
             : monedaMXN(valor);
 
-    const pagos = {
-
-    EFECTIVO: "Efectivo",
-    TRANSFERENCIA: "Transferencia electrónica"
-
-};
+    const pagos = FORMAS_PAGO_VENTA;
 
 const modalidad = String(
     venta.payment_method || ""
@@ -9649,8 +9702,11 @@ const metodoPago = String(
     venta.metodo_pago || modalidad
 ).toUpperCase();
 
-let formaPago = pagos[metodoPago]
-    || "No registrada";
+let formaPago = pagos[metodoPago] || (
+    modalidad === "CREDITO"
+        ? "Por definir"
+        : "No registrada"
+);
 
 if (pagos[metodoPago]) {
 
@@ -10260,15 +10316,20 @@ async function imprimirTicketDirecto(
 
         let ticket = null;
 
-        // REUTILIZAR EL PDF GENERADO AL REGISTRAR LA VENTA
+const ancho = anchoTicketVenta();
 
-        if (resultadoVenta?.ticket_pdf) {
+// REUTILIZAR EL PDF SI COINCIDE EL ANCHO DEL PAPEL
 
-            ticket = validarPdfTicket(
-                resultadoVenta.ticket_pdf,
-                idVenta,
-                resultadoVenta.ticket_pdf.ancho
-            );
+if (
+    resultadoVenta?.ticket_pdf &&
+    Number(resultadoVenta.ticket_pdf.ancho) === Number(ancho)
+) {
+
+    ticket = validarPdfTicket(
+        resultadoVenta.ticket_pdf,
+        idVenta,
+        ancho
+    );
 
         } else {
 
@@ -10301,9 +10362,9 @@ async function imprimirTicketDirecto(
             // GENERAR PDF PARA REIMPRESIONES
 
             ticket = await solicitarPdfTicket(
-                idVenta,
-                anchoTicketVenta()
-            );
+    idVenta,
+    ancho
+);
         }
 
         // VERIFICAR IMPRESIONES DE VENTAS DUPLICADAS
@@ -12389,7 +12450,10 @@ function aplicarProductoCatalogoVenta(item, producto) {
         precio_manual_venta: null,
         vehiculo_id: 0,
         cotizacion: null,
-        precio: ""
+        precio: producto.modo_precio !== "ESPECIAL" &&
+            Number(producto.precio_variable) === 1
+                ? String(producto.precio ?? "")
+                : ""
     });
 
     $fila.find('[data-item-campo="codigo"]').val(item.codigo);

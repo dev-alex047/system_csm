@@ -986,15 +986,24 @@ function formatearMetodoStatus(metodo) {
     const metodos = {
 
         EFECTIVO: "Efectivo",
-        TRANSFERENCIA: "Transferencia",
+        CHEQUE: "Cheque nominativo",
+        TRANSFERENCIA: "Transferencia electrónica",
+        TARJETA_CREDITO: "Tarjeta de crédito",
+        TARJETA_DEBITO: "Tarjeta de débito",
+        MONEDERO_ELECTRONICO: "Monedero electrónico",
+        DINERO_ELECTRONICO: "Dinero electrónico",
+        TARJETA_SERVICIOS: "Tarjeta de servicios",
+        INTERMEDIARIO_PAGO: "Intermediario de pago",
         CREDITO: "Crédito",
         PARCIALIDADES: "Parcialidades"
+
     };
 
     return Object.prototype.hasOwnProperty.call(
         metodos,
         metodo
     ) ? metodos[metodo] : "No especificado";
+
 }
 
 // CARGAR FOTOGRAFÍA DEL PRODUCTO

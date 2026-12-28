@@ -1194,11 +1194,11 @@
 
 <div class="col-12">
 
-    <label class="form-label">
+    <label class="form-label d-block">
         Condición de pago
     </label>
 
-    <div class="btn-group w-100"
+    <div class="nota-condicion-pago"
          role="group"
          aria-label="Condición de pago">
 
@@ -1209,11 +1209,9 @@
                value="CONTADO"
                checked>
 
-        <label class="btn btn-outline-success py-3 fw-semibold"
+        <label class="btn btn-outline-success rounded-pill"
                for="notaCondicionContado">
-
             De contado
-
         </label>
 
         <input type="radio"
@@ -1222,11 +1220,9 @@
                id="notaCondicionCredito"
                value="CREDITO">
 
-        <label class="btn btn-outline-success py-3 fw-semibold"
+        <label class="btn btn-outline-success rounded-pill"
                for="notaCondicionCredito">
-
             A crédito
-
         </label>
 
     </div>
@@ -1249,21 +1245,49 @@
     </label>
 
     <select id="notaMedioPago"
-            class="form-select">
+        class="form-select">
 
-        <option value="EFECTIVO" selected>
-            Efectivo
-        </option>
+    <option value="EFECTIVO" selected>
+        Efectivo
+    </option>
 
-        <option value="TRANSFERENCIA">
-            Transferencia electrónica
-        </option>
+    <option value="CHEQUE">
+        Cheque nominativo
+    </option>
 
-        <option value="POR_DEFINIR" disabled hidden>
-            Por definir
-        </option>
+    <option value="TRANSFERENCIA">
+        Transferencia electrónica
+    </option>
 
-    </select>
+    <option value="TARJETA_CREDITO">
+        Tarjeta de crédito
+    </option>
+
+    <option value="TARJETA_DEBITO">
+        Tarjeta de débito
+    </option>
+
+    <option value="MONEDERO_ELECTRONICO">
+        Monedero electrónico
+    </option>
+
+    <option value="DINERO_ELECTRONICO">
+        Dinero electrónico
+    </option>
+
+    <option value="TARJETA_SERVICIOS">
+        Tarjeta de servicios
+    </option>
+
+    <option value="INTERMEDIARIO_PAGO">
+        Intermediario de pago
+    </option>
+
+    <option value="POR_DEFINIR" disabled hidden>
+        Por definir
+    </option>
+
+</select>
 
 </div>
 
@@ -1349,12 +1373,18 @@
 </div>
 
                     <div class="col-md-6 d-none" id="notaReferenciaBox">
-                        <label class="form-label" for="notaReferencia">Referencia bancaria (opcional)</label>
-<input id="notaReferencia"
-       data-campo-nota="referencia"
-       class="form-control"
-       maxlength="80"
-       placeholder="Número de comprobante">                    </div>
+
+    <label class="form-label" for="notaReferencia">
+        Referencia del pago (opcional)
+    </label>
+
+    <input id="notaReferencia"
+           data-campo-nota="referencia"
+           class="form-control"
+           maxlength="80"
+           placeholder="Folio de operación o autorización">
+
+</div>
                     <!-- ABONO INICIAL DE LA VENTA A CRÉDITO -->
 
 <div class="col-12 d-none" id="notaParcialidadBox">
@@ -1413,7 +1443,7 @@
                    data-campo-nota="referencia_abono"
                    class="form-control"
                    maxlength="80"
-                   placeholder="Referencia de transferencia">
+                   placeholder="Folio de operación o autorización">
 
         </div>
 

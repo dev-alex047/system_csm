@@ -15,37 +15,49 @@ class ticketVentaTermico extends FPDF {
 
     public function __construct($venta, $items, $ancho) {
 
-        $this->anchoPapel = (int)$ancho;
+    $this->anchoPapel = (int)$ancho;
 
-        // ANCHO REAL IMPRIMIBLE
+    if (!in_array($this->anchoPapel, [58, 80], true)) {
 
-        $this->anchoPagina = $this->anchoPapel === 58
-            ? 48
-            : 72;
-
-        parent::__construct(
-            "P",
-            "mm",
-            [$this->anchoPagina, 200]
+        throw new InvalidArgumentException(
+            "El ancho del papel no es válido."
         );
 
-        $this->venta = $venta;
-        $this->items = $items;
-
-        $this->margen = 1;
-        $this->cMargin = 0.5;
-
-        $this->util = $this->anchoPagina -
-            (2 * $this->margen);
-
-        $this->SetMargins(
-            $this->margen,
-            3,
-            $this->margen
-        );
-
-        $this->SetAutoPageBreak(false);
     }
+
+    // ANCHO FÍSICO DEL PAPEL
+
+    $this->anchoPagina = $this->anchoPapel;
+
+    // MÁRGENES SEGÚN EL ÁREA IMPRIMIBLE
+
+    $this->margen = $this->anchoPapel === 58
+        ? 6
+        : 5;
+
+    $this->util = $this->anchoPagina -
+        (2 * $this->margen);
+
+    parent::__construct(
+        "P",
+        "mm",
+        [$this->anchoPagina, 200]
+    );
+
+    $this->venta = $venta;
+    $this->items = $items;
+
+    $this->cMargin = 0.5;
+
+    $this->SetMargins(
+        $this->margen,
+        3,
+        $this->margen
+    );
+
+    $this->SetAutoPageBreak(false);
+
+} 
 
     private function texto($valor) {
         $valor = (string)($valor === null ? "" : $valor);

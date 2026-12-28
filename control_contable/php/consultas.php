@@ -15,6 +15,18 @@ class consultas {
     ];
    private const URL_CONSULTA_QR = 'https://sanmncorp.com/control_contable/status.html';
 
+   private const FORMAS_PAGO_VENTA = [
+    "EFECTIVO" => "Efectivo",
+    "CHEQUE" => "Cheque nominativo",
+    "TRANSFERENCIA" => "Transferencia electrónica",
+    "TARJETA_CREDITO" => "Tarjeta de crédito",
+    "TARJETA_DEBITO" => "Tarjeta de débito",
+    "MONEDERO_ELECTRONICO" => "Monedero electrónico",
+    "DINERO_ELECTRONICO" => "Dinero electrónico",
+    "TARJETA_SERVICIOS" => "Tarjeta de servicios",
+    "INTERMEDIARIO_PAGO" => "Intermediario de pago"
+];
+
     private $conn;
 
     private string $corpId = '';
@@ -1613,7 +1625,9 @@ public function getVentas($data = []) {
             $sql = "SELECT s.id, s.sale_kind, s.note_folio,
                 s.ticket_barcode, s.cliente_id,
                 s.client_name, s.seller_name,
-                s.created_at, s.fecha_edicion, s.payment_method, s.total_amount,
+                s.created_at, s.fecha_edicion,
+s.payment_method, s.tipo_pago, s.metodo_pago,
+s.total_amount,
                 s.initial_paid, s.pending_amount, s.inventario_estado, s.cancelado,
                 CASE WHEN s.inventario_plan IS NULL THEN 0 ELSE 1 END AS tiene_plan_inventario,
                 CASE WHEN s.document_signature_png IS NULL
@@ -3413,7 +3427,7 @@ private function obtenerDatosPagoVenta(
 
     $tipoPago = $credito ? "PPD" : "PUE";
 
-    // VALIDAR EL TIPO DE PAGO RECIBIDO
+    // VALIDAR MÉTODO DE PAGO PUE O PPD
 
     $tipoSolicitado = $this->textoVenta(
         $venta,
@@ -3432,7 +3446,7 @@ private function obtenerDatosPagoVenta(
 
     }
 
-    // MEDIO DE PAGO SOLICITADO
+    // RECIBIR FORMA DE PAGO REAL
 
     $metodoSolicitado = $this->textoVenta(
         $venta,
@@ -3440,24 +3454,32 @@ private function obtenerDatosPagoVenta(
         25
     );
 
-    $metodosPermitidos = [
-        "EFECTIVO",
-        "TRANSFERENCIA"
-    ];
+    $canalCobro = null;
+    $metodoPago = null;
 
-    // DETERMINAR EL MEDIO DE PAGO
+    // DETERMINAR LA MODALIDAD INTERNA
 
     switch ($forma) {
 
         case "EFECTIVO":
         case "TRANSFERENCIA":
 
-            $metodoPago = $forma;
+            $canalCobro = $forma;
+
+            $metodoPago = $metodoSolicitado !== ""
+                ? $metodoSolicitado
+                : $forma;
+
             break;
 
         case "PARCIALIDADES":
 
-            $metodoPago = $metodoAbono;
+            $canalCobro = $metodoAbono;
+
+            $metodoPago = $metodoSolicitado !== ""
+                ? $metodoSolicitado
+                : $metodoAbono;
+
             break;
 
         case "CREDITO":
@@ -3476,15 +3498,11 @@ private function obtenerDatosPagoVenta(
 
     }
 
-    // VALIDAR MEDIO DE PAGO
+    // VALIDAR FORMA DE PAGO
 
     if (
         $metodoPago !== null &&
-        !in_array(
-            $metodoPago,
-            $metodosPermitidos,
-            true
-        )
+        !isset(self::FORMAS_PAGO_VENTA[$metodoPago])
     ) {
 
         throw new InvalidArgumentException(
@@ -3493,36 +3511,43 @@ private function obtenerDatosPagoVenta(
 
     }
 
-    if (
-        $metodoSolicitado !== "" &&
-        $metodoSolicitado !== $metodoPago
-    ) {
+    // VALIDAR CONSISTENCIA DEL CANAL CONTABLE
 
-        throw new InvalidArgumentException(
-            "La forma de pago no coincide con el cobro."
-        );
+    if ($canalCobro !== null) {
+
+        $canalEsperado = $metodoPago === "EFECTIVO"
+            ? "EFECTIVO"
+            : "TRANSFERENCIA";
+
+        if ($canalCobro !== $canalEsperado) {
+
+            throw new InvalidArgumentException(
+                "La forma de pago no coincide con el canal del cobro."
+            );
+
+        }
 
     }
 
-    // VALIDAR CONSISTENCIA DEL ABONO INICIAL
+    // VALIDAR ABONO INICIAL
 
-$abonoSolicitado = $this->textoVenta(
-    $venta,
-    "abono",
-    11
-);
-
-if (
-    $forma !== "PARCIALIDADES" &&
-    $abonoSolicitado !== "" &&
-    $this->centavosVenta($abonoSolicitado) !== 0
-) {
-
-    throw new InvalidArgumentException(
-        "El abono inicial no coincide con la modalidad de la venta."
+    $abonoSolicitado = $this->textoVenta(
+        $venta,
+        "abono",
+        11
     );
 
-}
+    if (
+        $forma !== "PARCIALIDADES" &&
+        $abonoSolicitado !== "" &&
+        $this->centavosVenta($abonoSolicitado) !== 0
+    ) {
+
+        throw new InvalidArgumentException(
+            "El abono inicial no coincide con la modalidad de la venta."
+        );
+
+    }
 
     return [
         "tipo_pago" => $tipoPago,
@@ -4551,13 +4576,14 @@ private function prepararPagoDocumentoVenta(array $venta): array {
 
     // DESCRIPCIÓN DE LA FORMA DE PAGO
 
-    $formas = [
-        "EFECTIVO" => "Efectivo",
-        "TRANSFERENCIA" => "Transferencia electrónica"
-    ];
+    $formas = self::FORMAS_PAGO_VENTA;
 
-    $formaPago = $formas[$metodoPago]
-        ?? "No registrada";
+   $formaPago = $formas[$metodoPago]
+    ?? (
+        $modalidad === "CREDITO"
+            ? "Por definir"
+            : "No registrada"
+    );
 
     if (isset($formas[$metodoPago])) {
 
@@ -6930,6 +6956,7 @@ public function getDetalleCuenta($data) {
 if ($tipo==="COBRAR" && (int)$cuenta["sale_id"]>0) {
        $stmt = $this->ejecutarSqlVenta(
         "SELECT initial_paid, cash_register_id, bank_reference,
+       metodo_pago,
                 note_folio, created_at, registered_at
          FROM sales
          WHERE corp_id = ?
@@ -6978,14 +7005,13 @@ if ($tipo==="COBRAR" && (int)$cuenta["sale_id"]>0) {
 
             }
 
-
     if ($venta && (float)$venta["initial_paid"]>0) {
         $referencia = trim((string)$venta["bank_reference"]);
         if ($referencia==="") $referencia = (string)$venta["note_folio"];
         $historial[] = [
             "id"=>-(int)$cuenta["sale_id"],
             "amount"=>$venta["initial_paid"],
-            "method"=>$venta["cash_register_id"] ? "EFECTIVO" : "TRANSFERENCIA",
+            "method" => $venta["metodo_pago"] ?: ($venta["cash_register_id"] ? "EFECTIVO" : "TRANSFERENCIA"),
             "cash_register_id"=>$venta["cash_register_id"],
             "reference"=>"Anticipo inicial · ".$referencia,
             "notes"=>"Registrado al crear la venta",
@@ -6994,7 +7020,6 @@ if ($tipo==="COBRAR" && (int)$cuenta["sale_id"]>0) {
         usort($historial,function($a,$b){return strcmp($b["created_at"],$a["created_at"]);});
     }
 }
-
 
             if ($cuenta["status"] === "CANCELADO") {
                 $cuenta["pending_amount"] = "0.00";
@@ -8506,11 +8531,14 @@ public function getAbonosCuentas($data = []) {
                            r.id AS account_id,
                            r.client_name AS nombre,
                            s.initial_paid AS amount,
-                           CASE
-                               WHEN s.cash_register_id IS NOT NULL
-                               THEN 'EFECTIVO'
-                               ELSE 'TRANSFERENCIA'
-                           END AS method,
+                           COALESCE(
+    NULLIF(s.metodo_pago, ''),
+    CASE
+        WHEN s.cash_register_id IS NOT NULL
+        THEN 'EFECTIVO'
+        ELSE 'TRANSFERENCIA'
+    END
+) AS method,
                            COALESCE(
                                NULLIF(s.bank_reference, ''),
                                s.note_folio
@@ -24261,19 +24289,33 @@ s.cash_register_id,
                     )
                 ) {
 
-                    $partesNombre = preg_split(
-                        '/\s+/u',
-                        $nombreCliente,
-                        2,
-                        PREG_SPLIT_NO_EMPTY
-                    );
+                    // ELIMINAR TRATAMIENTOS Y TÍTULOS DEL CLIENTE
 
-                    $datos["nombre_cliente"] = mb_substr(
-                        $partesNombre[0] ?? "",
-                        0,
-                        40,
-                        "UTF-8"
-                    );
+$nombreSinTitulo = preg_replace(
+    '/\A(?:(?:SR|SRA|SRTA|SRITA|SEÑOR|SEÑORA|SEÑORITA|DON|DOÑA|ING|LIC|ARQ|DR|DRA|PROF|PROFA)(?:[.,:;]\s*|\s+|\z))+/iu',
+    '',
+    $nombreCliente
+);
+
+// OBTENER EL PRIMER NOMBRE
+
+$partesNombre = preg_split(
+    '/\s+/u',
+    trim($nombreSinTitulo ?? ""),
+    2,
+    PREG_SPLIT_NO_EMPTY
+);
+
+$datos["nombre_cliente"] = mb_convert_case(
+    mb_substr(
+        $partesNombre[0] ?? "",
+        0,
+        40,
+        "UTF-8"
+    ),
+    MB_CASE_TITLE,
+    "UTF-8"
+);
                 }
 
                 // VALIDAR IMPORTES DE LA VENTA
@@ -24468,9 +24510,11 @@ s.cash_register_id,
 
                         "importe" => $venta["initial_paid"],
 
-                        "metodo" => (int)$venta["cash_register_id"] > 0
-                            ? "EFECTIVO"
-                            : "TRANSFERENCIA",
+                        "metodo" => $venta["metodo_pago"] ?: (
+    (int)$venta["cash_register_id"] > 0
+        ? "EFECTIVO"
+        : "TRANSFERENCIA"
+),
 
                         "fecha" => $venta["created_at"]
                     ];
