@@ -533,8 +533,10 @@ $this->columnas(
         $this->Output("F", $carpeta . $nombre);
 
         return [
-            "nombre" => $nombre,
-            "ruta_web" => "pdf_generados/tickets/" . $nombre
-        ];
+    "nombre" => $nombre,
+    "ruta_web" => "pdf_generados/tickets/" . $nombre,
+    "ancho_mm" => $this->anchoPagina,
+    "alto_mm" => $alto
+];
     }
 }

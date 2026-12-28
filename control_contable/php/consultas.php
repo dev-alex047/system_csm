@@ -9139,11 +9139,12 @@ $venta = $this->prepararPagoDocumentoVenta(
             $json["status"] = "ok";
             $json["answer"] = "Ticket generado correctamente.";
             $json["results"] = [
-                "id" => $id,
-                "ancho" => $ancho,
-                "nombre" => $archivo["nombre"],
-                "archivo" => $archivo["ruta_web"]
-            ];
+    "id" => $id,
+    "ancho" => $ancho,
+    "alto_mm" => $archivo["alto_mm"],
+    "nombre" => $archivo["nombre"],
+    "archivo" => $archivo["ruta_web"]
+];
             $json["code"] = 200;
 
         } catch (InvalidArgumentException $e) {

@@ -10030,12 +10030,19 @@ function validarPdfTicket(datos, idVenta, ancho) {
         );
     }
 
-    return {
-        id: idVenta,
-        ancho: ancho,
-        nombre: datos.nombre,
-        url: url.href
-    };
+    const alto = Number(datos.alto_mm);
+
+return {
+    id: idVenta,
+    ancho: ancho,
+    alto: Number.isInteger(alto) &&
+        alto >= 65 &&
+        alto <= 1200
+            ? alto
+            : null,
+    nombre: datos.nombre,
+    url: url.href
+};
 }
 
 async function solicitarPdfTicket(idVenta, ancho) {
@@ -10162,9 +10169,11 @@ function mostrarPdfTicket(ticket) {
             iframe.addEventListener("load", function() {
 
                 $estado.text(
-                    "Ticket disponible · " +
-                    ticket.ancho + " mm"
-                );
+    "Ticket disponible · " +
+    ticket.ancho +
+    (ticket.alto ? " × " + ticket.alto : "") +
+    " mm"
+);
 
             }, {once: true});
 
@@ -10439,9 +10448,9 @@ async function abrirTicketVenta(idVenta) {
         input: "radio",
 
         inputOptions: {
-            "58": "58 mm · Ticket compacto",
-            "80": "80 mm · Mayor espacio"
-        },
+    "58": "Rollo de 58 mm",
+    "80": "Rollo de 80 mm"
+},
 
         inputValue: anchoTicketVenta(),
 
