@@ -32,8 +32,8 @@ class ticketVentaTermico extends FPDF {
     // MÁRGENES SEGÚN EL ÁREA IMPRIMIBLE
 
     $this->margen = $this->anchoPapel === 58
-        ? 6
-        : 5;
+    ? 5
+    : 4; 
 
     $this->util = $this->anchoPagina -
         (2 * $this->margen);
@@ -278,12 +278,15 @@ private function columnas($izquierda, $derecha, $tam, $alto, $estilo = "") {
     }
 
     private function dibujar($soloMedir) {
-        $this->medir = $soloMedir;
-        $this->yTicket = 3;
 
-        $pequeno = $this->anchoPapel === 58;
-        $cuerpo = $pequeno ? 7.4 : 8.4;
-        $linea = $pequeno ? 3.6 : 4.1;
+    $this->medir = $soloMedir;
+    $this->yTicket = 3;
+
+    $pequeno = $this->anchoPapel === 58;
+
+    $cuerpo = $pequeno ? 7.4 : 9;
+
+    $linea = $pequeno ? 3.6 : 4.2;
 
         $logo = __DIR__ . "/../recursos/logo.png";
 
@@ -389,7 +392,12 @@ $this->bloque(
                 $nombre .= " [" . $item["manual_code"] . "]";
             }
 
-            $this->bloque($nombre, $pequeno ? 7.5 : 8.5, $linea, "B");
+            $this->bloque(
+    $nombre,
+    $pequeno ? 7.5 : 9,
+    $linea,
+    "B"
+);
 
             //$cant = rtrim(rtrim(number_format((float)$item["quantity"], 2, ".", ""), "0"), ".");
             $cant = rtrim(
