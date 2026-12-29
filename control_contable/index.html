@@ -98,6 +98,22 @@
                 </div>
 
                 <button type="button"
+        class="menu-config-item menu-config-destino d-none"
+        id="btnConfigImpresoraUsuario">
+
+    <span class="menu-config-item-icon">
+        <i class="bi bi-printer"></i>
+    </span>
+
+    <span class="menu-config-item-text">
+        Impresora de tickets
+    </span>
+
+    <i class="bi bi-chevron-right menu-config-flecha"></i>
+
+</button>
+
+                <button type="button"
                         class="menu-config-item menu-config-salir menu-config-destino"
                         id="btnCerrarSesion" onclick="cerrarSesion()">
                     <span class="menu-config-item-icon">
@@ -134,13 +150,15 @@
                 </button>
 
                 <button type="button" class="nav-link"
-                        id="tabConfigVentas" data-bs-toggle="tab"
-                        data-bs-target="#panelConfigVentas"
-                        role="tab" aria-controls="panelConfigVentas"
-                        aria-selected="false">
-                    <i class="bi bi-receipt"></i>
-                    <span>Ventas</span>
-                </button>
+        id="tabConfigIntegraciones" data-bs-toggle="tab"
+        data-bs-target="#panelConfigIntegraciones"
+        role="tab" aria-controls="panelConfigIntegraciones"
+        aria-selected="false">
+
+    <i class="bi bi-plug"></i>
+    <span>Integraciones</span>
+
+</button>
 
             </div>
 
@@ -241,11 +259,7 @@
                         <i class="bi bi-chevron-right menu-config-flecha"></i>
                     </button>
 
-                </div>
-
-                <!-- VENTAS -->
-                <div class="tab-pane" id="panelConfigVentas"
-                     role="tabpanel" aria-labelledby="tabConfigVentas">
+    
 
                     <button type="button"
                             class="menu-config-item menu-config-destino d-none"
@@ -280,6 +294,29 @@
                     </button>
 
                 </div>
+
+                <!-- INTEGRACIONES -->
+<div class="tab-pane" id="panelConfigIntegraciones"
+     role="tabpanel" aria-labelledby="tabConfigIntegraciones">
+
+    <button type="button"
+            class="menu-config-item menu-config-destino"
+            id="btnConfigImpresora">
+
+        <span class="menu-config-item-icon">
+            <i class="bi bi-printer"></i>
+        </span>
+
+        <span class="menu-config-item-text">
+            Impresora de tickets
+            <small>Conexión y preferencias de impresión</small>
+        </span>
+
+        <i class="bi bi-chevron-right menu-config-flecha"></i>
+
+    </button>
+
+</div>
 
             </div>
         </div>
@@ -4053,16 +4090,21 @@
 
                         <div class="row g-3">
 
-                            <div class="col-md-6">
-                                <label for="configCopiasTicket" class="form-label">
-                                    Copias de ticket
-                                </label>
-                                <select class="form-select"
-                                        id="configCopiasTicket" name="copias_ticket">
-                                    <option value="1">1 copia</option>
-                                    <option value="2">2 copias</option>
-                                </select>
-                            </div>
+                            <div class="col-md-6 d-none">
+
+    <label for="configCopiasTicket" class="form-label">
+        Copias de ticket
+    </label>
+
+    <select class="form-select"
+            id="configCopiasTicket" name="copias_ticket">
+
+        <option value="1">1 copia</option>
+        <option value="2">2 copias</option>
+
+    </select>
+
+</div>
 
                                                        <div class="col-md-6">
                                 <label for="configCopiasNota" class="form-label">

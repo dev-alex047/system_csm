@@ -534,3 +534,564 @@ class Impresora {
     }
 
 }
+
+/* ==========================================
+   IMPRESIÓN DIRECTA DESDE EL NAVEGADOR
+========================================== */
+
+class ImpresoraDirecta {
+
+    static disponible(modo) {
+
+        return window.isSecureContext && (
+            modo === "SERIAL" ? Boolean(navigator.serial) :
+            modo === "USB" ? Boolean(navigator.usb) : false
+        );
+
+    }
+
+    // SELECCIONAR IMPRESORA
+
+    static async seleccionar(modo) {
+
+        if (!this.disponible(modo)) {
+
+            throw new Error(
+                "Esta conexión requiere HTTPS y un navegador compatible."
+            );
+
+        }
+
+        const equipo = modo === "SERIAL"
+            ? await navigator.serial.requestPort()
+            : await navigator.usb.requestDevice({
+                filters: [{classCode: 7}]
+            });
+
+        return {modo, equipo};
+
+    }
+
+    // IDENTIFICAR EL DISPOSITIVO
+
+    static firma(dispositivo) {
+
+        if (!dispositivo?.equipo) return null;
+
+        const equipo = dispositivo.equipo;
+
+        if (dispositivo.modo === "SERIAL") {
+
+            const info = equipo.getInfo();
+
+            const datos = [
+                info.usbVendorId ?? null,
+                info.usbProductId ?? null,
+                info.bluetoothServiceClassId ?? null
+            ];
+
+            if (datos.every(valor => valor === null)) {
+                return null;
+            }
+
+            return JSON.stringify(datos);
+
+        }
+
+        if (dispositivo.modo === "USB") {
+
+            if (!equipo.serialNumber) return null;
+
+            return JSON.stringify([
+                equipo.vendorId,
+                equipo.productId,
+                equipo.serialNumber
+            ]);
+
+        }
+
+        return null;
+
+    }
+
+    // RECUPERAR IMPRESORA AUTORIZADA
+
+    static async recuperar(config) {
+
+        if (
+            !config ||
+            !config.firma ||
+            !this.disponible(config.modo)
+        ) return null;
+
+        try {
+
+            if (config.modo === "SERIAL") {
+
+                const puertos = await navigator.serial.getPorts();
+
+                if (
+                    puertos.length !== 1 ||
+                    puertos[0].connected === false
+                ) return null;
+
+                const dispositivo = {
+                    modo: "SERIAL",
+                    equipo: puertos[0]
+                };
+
+                return this.firma(dispositivo) === config.firma
+                    ? dispositivo
+                    : null;
+
+            }
+
+            if (config.modo === "USB") {
+
+                const equipos = await navigator.usb.getDevices();
+
+                const candidatos = equipos
+                    .map(equipo => ({
+                        modo: "USB",
+                        equipo
+                    }))
+                    .filter(d =>
+                        this.firma(d) === config.firma
+                    );
+
+                return candidatos.length === 1
+                    ? candidatos[0]
+                    : null;
+
+            }
+
+        } catch (error) {
+
+            console.warn(
+                "No se pudo recuperar la impresora:",
+                error
+            );
+
+        }
+
+        return null;
+
+    }
+
+    // CONVERTIR IMÁGENES A FORMATO ESC/POS
+
+    static async raster(base64, ancho) {
+
+        const datos = Uint8Array.from(
+            atob(base64),
+            c => c.charCodeAt(0)
+        );
+
+        const imagen = await createImageBitmap(
+            new Blob([datos])
+        );
+
+        try {
+
+            const w = Math.ceil(ancho / 8) * 8;
+
+            const h = Math.max(
+                1,
+                Math.round(imagen.height * ancho / imagen.width)
+            );
+
+            if (w > 576 || h > 2048) {
+
+                throw new Error(
+                    "La imagen excede el tamaño permitido."
+                );
+
+            }
+
+            const canvas = document.createElement("canvas");
+
+            canvas.width = w;
+            canvas.height = h;
+
+            const ctx = canvas.getContext("2d");
+
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(0, 0, w, h);
+            ctx.imageSmoothingEnabled = false;
+
+            ctx.drawImage(imagen, 0, 0, ancho, h);
+
+            const rgba = ctx.getImageData(0, 0, w, h).data;
+            const stride = w / 8;
+            const bloques = [];
+
+            for (let y = 0; y < h; y += 128) {
+
+                const filas = Math.min(128, h - y);
+
+                const b = new Uint8Array(
+                    8 + stride * filas
+                );
+
+                b.set([
+                    0x1D, 0x76, 0x30, 0,
+                    stride & 255, stride >> 8,
+                    filas & 255, filas >> 8
+                ]);
+
+                for (let r = 0; r < filas; r++) {
+
+                    for (let x = 0; x < w; x++) {
+
+                        const i = ((y + r) * w + x) * 4;
+
+                        const gris = rgba[i] * 0.299 +
+                            rgba[i + 1] * 0.587 +
+                            rgba[i + 2] * 0.114;
+
+                        if (gris < 128) {
+
+                            b[8 + r * stride + (x >> 3)] |=
+                                0x80 >> (x & 7);
+
+                        }
+
+                    }
+
+                }
+
+                bloques.push(b);
+
+            }
+
+            return bloques;
+
+        } finally {
+
+            imagen.close();
+
+        }
+
+    }
+
+    // GENERAR COMANDOS BINARIOS ESC/POS
+
+    static async codificar(operaciones) {
+
+        const C = CSM_COMANDOS_IMPRESION;
+        const partes = [];
+
+        const agregar = (...bytes) => {
+
+            partes.push(
+                Uint8Array.of(...bytes)
+            );
+
+        };
+
+        for (const op of operaciones) {
+
+            const a = op.argumentos;
+
+            switch (op.nombre) {
+
+                case C.INICIAR:
+
+                    agregar(0x1B, 0x40);
+                    break;
+
+                case C.ESCRIBIR:
+
+                    if (/[^\x20-\x7E\n]/.test(a[0])) {
+
+                        throw new Error(
+                            "Texto no compatible con impresión directa."
+                        );
+
+                    }
+
+                    partes.push(
+                        new TextEncoder().encode(a[0])
+                    );
+
+                    break;
+
+                case C.ALINEACION:
+
+                    agregar(0x1B, 0x61, a[0]);
+                    break;
+
+                case C.FUENTE:
+
+                    agregar(0x1B, 0x4D, a[0]);
+                    break;
+
+                case C.ENFASIS:
+
+                    agregar(0x1B, 0x45, a[0] ? 1 : 0);
+                    break;
+
+                case C.TAMANO_FUENTE:
+
+                    agregar(
+                        0x1D,
+                        0x21,
+                        ((a[0] - 1) << 4) | (a[1] - 1)
+                    );
+
+                    break;
+
+                case C.AVANCE:
+
+                    agregar(0x1B, 0x64, a[0]);
+                    break;
+
+                case C.IMAGEN:
+
+                    partes.push(
+                        ...await this.raster(a[0], a[1])
+                    );
+
+                    break;
+
+                case C.CORTE:
+
+                    agregar(0x1D, 0x56, 0);
+                    break;
+
+                case C.CORTE_PARCIAL:
+
+                    agregar(0x1D, 0x56, 1);
+                    break;
+
+                default:
+
+                    throw new Error(
+                        "Operación directa no admitida: " + op.nombre
+                    );
+
+            }
+
+        }
+
+        const total = partes.reduce(
+            (n, b) => n + b.length, 0
+        );
+
+        if (!total || total > 10 * 1024 * 1024) {
+
+            throw new Error(
+                "Tamaño de trabajo no válido."
+            );
+
+        }
+
+        const resultado = new Uint8Array(total);
+
+        let posicion = 0;
+
+        for (const parte of partes) {
+
+            resultado.set(parte, posicion);
+            posicion += parte.length;
+
+        }
+
+        return resultado;
+
+    }
+
+    // ENVIAR POR SERIAL O BLUETOOTH SPP
+
+    static async enviarSerial(puerto, datos, velocidad) {
+
+        await puerto.open({
+            baudRate: velocidad,
+            dataBits: 8,
+            stopBits: 1,
+            parity: "none",
+            flowControl: "none"
+        });
+
+        let escritor;
+
+        try {
+
+            escritor = puerto.writable.getWriter();
+
+            for (let i = 0; i < datos.length; i += 1024) {
+
+                await escritor.write(
+                    datos.subarray(i, i + 1024)
+                );
+
+            }
+
+        } finally {
+
+            if (escritor) {
+                escritor.releaseLock();
+            }
+
+            await puerto.close();
+
+        }
+
+    }
+
+    // ENVIAR POR USB DIRECTO
+
+    static async enviarUSB(equipo, datos) {
+
+        const opciones = [];
+
+        for (const c of equipo.configurations) {
+
+            for (const i of c.interfaces) {
+
+                for (const a of i.alternates) {
+
+                    if (a.interfaceClass !== 7) continue;
+
+                    for (const e of a.endpoints) {
+
+                        if (
+                            e.direction === "out" &&
+                            e.type === "bulk"
+                        ) {
+
+                            opciones.push({
+                                config: c.configurationValue,
+                                interfaz: i.interfaceNumber,
+                                alternativa: a.alternateSetting,
+                                endpoint: e.endpointNumber
+                            });
+
+                        }
+
+                    }
+
+                }
+
+            }
+
+        }
+
+        if (opciones.length !== 1) {
+
+            throw new Error(
+                "La interfaz USB requiere un perfil específico."
+            );
+
+        }
+
+        const p = opciones[0];
+
+        await equipo.open();
+
+        try {
+
+            if (
+                equipo.configuration?.configurationValue !== p.config
+            ) {
+
+                await equipo.selectConfiguration(
+                    p.config
+                );
+
+            }
+
+            await equipo.claimInterface(
+                p.interfaz
+            );
+
+            const interfaz = equipo.configuration.interfaces.find(
+                i => i.interfaceNumber === p.interfaz
+            );
+
+            if (
+                interfaz.alternate.alternateSetting !== p.alternativa
+            ) {
+
+                await equipo.selectAlternateInterface(
+                    p.interfaz,
+                    p.alternativa
+                );
+
+            }
+
+            for (let i = 0; i < datos.length; i += 1024) {
+
+                const bloque = datos.subarray(i, i + 1024);
+
+                const r = await equipo.transferOut(
+                    p.endpoint,
+                    bloque
+                );
+
+                if (
+                    r.status !== "ok" ||
+                    r.bytesWritten !== bloque.length
+                ) {
+
+                    throw new Error(
+                        "Transferencia USB incompleta."
+                    );
+
+                }
+
+            }
+
+        } finally {
+
+            await equipo.close();
+
+        }
+
+    }
+
+    // EJECUTAR TRABAJO DE IMPRESIÓN
+
+    static async imprimir(dispositivo, operaciones, config) {
+
+        if (
+            !dispositivo ||
+            dispositivo.modo !== config.modo
+        ) {
+
+            throw new Error(
+                "Vincula la impresora desde Integraciones."
+            );
+
+        }
+
+        const datos = await this.codificar(operaciones);
+
+        if (config.modo === "SERIAL") {
+
+            await this.enviarSerial(
+                dispositivo.equipo,
+                datos,
+                config.velocidad
+            );
+
+        } else if (config.modo === "USB") {
+
+            await this.enviarUSB(
+                dispositivo.equipo,
+                datos
+            );
+
+        } else {
+
+            throw new Error(
+                "Método de impresión no válido."
+            );
+
+        }
+
+        return {ok: true};
+
+    }
+
+}

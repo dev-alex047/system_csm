@@ -160,6 +160,7 @@ state.filtrosVentas = {buscar:"",tipo:"TODAS",inicio:"",fin:""};
 state.peticionVentas = 0;
 state.escaneandoVenta = false;
 state.imprimiendoTicket = false;
+state.configurandoImpresora = false;
 
 $(document).ready(function() {
     $.ajax({
@@ -234,6 +235,7 @@ const nombreRol = rolesMenu[data.results.role_id] || ("Rol " + data.results.role
 $("#menuUsuarioActual").text(nombreUsuario);
 $("#menuRolActual").text(nombreRol);
 $("#menuAdministracion").toggleClass("d-none", !window.CSM_ES_ADMIN);
+$("#btnConfigImpresoraUsuario").toggleClass("d-none", window.CSM_ES_ADMIN);
 
 if (!window.CSM_ES_ADMIN) {
     bootstrap.Collapse.getOrCreateInstance(
@@ -529,12 +531,16 @@ function bindConfiguracion() {
         bootstrap.Dropdown.getOrCreateInstance(menu).hide();
     });
 
-    $("#tabConfigEmpresa, #tabConfigCatalogos, #tabConfigVentas")
+    $("#tabConfigEmpresa, #tabConfigCatalogos, #tabConfigIntegraciones")
         .on("show.bs.tab", function() {
             bootstrap.Collapse.getOrCreateInstance(perfil, {
                 toggle:false
             }).hide();
         });
+
+    // CONFIGURACIÓN DE IMPRESORAS
+
+    $("#btnConfigImpresora, #btnConfigImpresoraUsuario").on("click", configurarImpresionTicket);
 
         // DATOS DE LA EMPRESA
 
@@ -5390,7 +5396,7 @@ async function mostrarDocumentosVentaNota(resultado, esEdicion = false) {
         : "";
 
     while (true) {
-        const ancho = anchoTicketVenta();
+        const ancho = obtenerConfiguracionTicket()?.ancho || anchoTicketVenta();
 
         const r = await Swal.fire({
             icon: "success",
@@ -9651,450 +9657,910 @@ function cambiarAnchoTicketVenta(ancho) {
     );
 }
 
-function obtenerConfiguracionImpresion(impresora) {
+
+/* ==========================================
+   CONFIGURACIÓN DE IMPRESORAS
+========================================== */
+
+let dispositivoTicket = null;
+
+function claveConfigTicket() {
+
+    return "csm_impresion_ticket_v2_" +
+        String(window.CSM_CORP_ID || "");
+
+}
+
+function configuracionTicketValida(c) {
+
+    return Boolean(
+        c &&
+        ["SERIAL", "USB", "LOCAL"].includes(c.modo) &&
+        [58, 80].includes(c.ancho) &&
+        (
+            c.ancho === 58
+                ? [24, 32]
+                : [32, 42, 48]
+        ).includes(c.columnas) &&
+        [1, 2, 3, 4, 5].includes(c.copias) &&
+        ["NINGUNO", "PARCIAL", "COMPLETO"].includes(c.corte) &&
+        typeof c.logo === "boolean" &&
+        [0, 1, 2].includes(c.algoritmo) &&
+        (c.modo === "LOCAL" || c.algoritmo === 0) &&
+        Number.isInteger(c.avance) &&
+        c.avance >= 0 &&
+        c.avance <= 8 &&
+        [9600, 19200, 38400, 57600, 115200].includes(c.velocidad) &&
+        (c.firma == null || typeof c.firma === "string") &&
+        (
+            c.modo !== "LOCAL" ||
+            (
+                typeof c.impresora === "string" &&
+                c.impresora.trim() !== ""
+            )
+        )
+    );
+
+}
+
+function obtenerConfiguracionTicket() {
 
     try {
 
-        const clave = "csm_impresora_" +
-            encodeURIComponent(impresora);
-
-        const config = JSON.parse(
-            localStorage.getItem(clave) || "{}"
+        const c = JSON.parse(
+            localStorage.getItem(claveConfigTicket()) || "null"
         );
 
-        return config && typeof config === "object"
-            ? config
-            : {};
+        return configuracionTicketValida(c)
+            ? c
+            : null;
 
     } catch (error) {
-
-        return {};
-
-    }
-
-}
-
-function guardarConfiguracionImpresion(config) {
-
-    try {
-
-        const clave = "csm_impresora_" +
-            encodeURIComponent(config.impresora);
-
-        localStorage.setItem(clave, JSON.stringify({
-
-            ancho: config.ancho,
-            columnas: config.columnas,
-            corte: config.corte,
-            logo: config.logo,
-            algoritmo: config.algoritmo,
-            avance: config.avance
-
-        }));
-
-        localStorage.setItem(
-            "csm_ultima_impresora",
-            config.impresora
-        );
-
-    } catch (error) {}
-
-}
-
-function obtenerUltimaImpresora() {
-
-    try {
-
-        return localStorage.getItem(
-            "csm_ultima_impresora"
-        ) || "";
-
-    } catch (error) {
-
-        return "";
-
-    }
-
-}
-
-async function configurarImpresionTicket(
-    impresoras,
-    duplicada = false
-) {
-
-    function columnasDisponibles(ancho) {
-
-        return Number(ancho) === 58
-            ? [24, 32]
-            : [32, 42, 48];
-
-    }
-
-    const respuesta = await Swal.fire({
-
-        title: duplicada
-            ? "Venta ya registrada"
-            : "Impresión térmica",
-
-        html: `
-            <div class="text-start">
-
-                <div class="mb-3">
-
-                    <label class="form-label small fw-semibold"
-                           for="csmTermicaImpresora">
-                        Impresora
-                    </label>
-
-                    <select class="form-select"
-                            id="csmTermicaImpresora">
-                        <option value="">Selecciona una impresora</option>
-                    </select>
-
-                </div>
-
-                <div class="row g-3">
-
-                    <div class="col-6">
-
-                        <label class="form-label small fw-semibold"
-                               for="csmTermicaAncho">
-                            Ancho del papel
-                        </label>
-
-                        <select class="form-select"
-                                id="csmTermicaAncho">
-                            <option value="58">58 mm</option>
-                            <option value="80">80 mm</option>
-                        </select>
-
-                    </div>
-
-                    <div class="col-6">
-
-                        <label class="form-label small fw-semibold"
-                               for="csmTermicaCopias">
-                            Copias
-                        </label>
-
-                        <input type="number"
-                               class="form-control"
-                               id="csmTermicaCopias"
-                               min="1"
-                               max="5"
-                               step="1"
-                               value="1">
-
-                    </div>
-
-                    <div class="col-12">
-
-                        <label class="form-label small fw-semibold"
-                               for="csmTermicaCorte">
-                            Corte de papel
-                        </label>
-
-                        <select class="form-select"
-                                id="csmTermicaCorte">
-
-                            <option value="NINGUNO">
-                                Sin corte automático
-                            </option>
-
-                            <option value="PARCIAL">
-                                Corte parcial
-                            </option>
-
-                            <option value="COMPLETO">
-                                Corte completo
-                            </option>
-
-                        </select>
-
-                    </div>
-
-                    <div class="col-12">
-
-                        <div class="form-check form-switch">
-
-                            <input type="checkbox"
-                                   class="form-check-input"
-                                   id="csmTermicaLogo">
-
-                            <label class="form-check-label"
-                                   for="csmTermicaLogo">
-                                Incluir logotipo
-                            </label>
-
-                        </div>
-
-                    </div>
-
-                </div>
-
-                <details class="mt-3">
-
-                    <summary class="small text-secondary">
-                        Configuración avanzada
-                    </summary>
-
-                    <div class="row g-3 mt-1">
-
-                        <div class="col-6">
-
-                            <label class="form-label small"
-                                   for="csmTermicaColumnas">
-                                Caracteres por línea
-                            </label>
-
-                            <select class="form-select"
-                                    id="csmTermicaColumnas">
-                            </select>
-
-                        </div>
-
-                        <div class="col-6">
-
-                            <label class="form-label small"
-                                   for="csmTermicaAvance">
-                                Avance final
-                            </label>
-
-                            <input type="number"
-                                   class="form-control"
-                                   id="csmTermicaAvance"
-                                   min="0"
-                                   max="8"
-                                   step="1"
-                                   value="3">
-
-                        </div>
-
-                        <div class="col-12">
-
-                            <label class="form-label small"
-                                   for="csmTermicaAlgoritmo">
-                                Compatibilidad de imágenes y QR
-                            </label>
-
-                            <select class="form-select"
-                                    id="csmTermicaAlgoritmo">
-
-                                <option value="0">Raster</option>
-                                <option value="1">Bit Image</option>
-                                <option value="2">NV Graphics</option>
-
-                            </select>
-
-                        </div>
-
-                    </div>
-
-                </details>
-
-            </div>
-        `,
-
-        width: "460px",
-
-        showCancelButton: true,
-
-        confirmButtonText: duplicada
-            ? "Volver a imprimir"
-            : "Imprimir ticket",
-
-        cancelButtonText: "Cancelar",
-
-        confirmButtonColor: "#086b47",
-
-        focusConfirm: false,
-
-        allowOutsideClick: false,
-
-        didOpen: function() {
-
-            const $impresora = $("#csmTermicaImpresora");
-            const $ancho = $("#csmTermicaAncho");
-            const $columnas = $("#csmTermicaColumnas");
-
-            impresoras.forEach(function(i) {
-
-                $("<option>", {
-
-                    value: i.id,
-
-                    text: i.tipo === "BLUETOOTH"
-                        ? i.nombre + " · Bluetooth · " + i.id
-                        : i.nombre
-
-                }).appendTo($impresora);
-
-            });
-
-            function actualizarColumnas(preferencia = null) {
-
-                const ancho = Number($ancho.val());
-
-                const opciones = columnasDisponibles(ancho);
-
-                $columnas.empty();
-
-                opciones.forEach(function(valor) {
-
-                    $("<option>", {
-                        value: valor,
-                        text: valor + " columnas"
-                    }).appendTo($columnas);
-
-                });
-
-                $columnas.val(
-                    opciones.includes(Number(preferencia))
-                        ? Number(preferencia)
-                        : (ancho === 58 ? 32 : 48)
-                );
-
-            }
-
-            function cargarPreferencias() {
-
-                const id = String($impresora.val() || "");
-
-                const config = obtenerConfiguracionImpresion(id);
-
-                $ancho.val(
-                    [58, 80].includes(Number(config.ancho))
-                        ? String(config.ancho)
-                        : anchoTicketVenta()
-                );
-
-                actualizarColumnas(config.columnas);
-
-                $("#csmTermicaCorte").val(
-                    ["NINGUNO", "PARCIAL", "COMPLETO"]
-                        .includes(config.corte)
-                            ? config.corte
-                            : "NINGUNO"
-                );
-
-                $("#csmTermicaLogo").prop(
-                    "checked",
-                    config.logo !== false
-                );
-
-                $("#csmTermicaAlgoritmo").val(
-                    [0, 1, 2].includes(config.algoritmo)
-                        ? config.algoritmo
-                        : 0
-                );
-
-                $("#csmTermicaAvance").val(
-                    Number.isInteger(config.avance) &&
-                    config.avance >= 0 &&
-                    config.avance <= 8
-                        ? config.avance
-                        : 3
-                );
-
-            }
-
-            const ultima = obtenerUltimaImpresora();
-
-            if (impresoras.some(i => i.id === ultima)) {
-
-                $impresora.val(ultima);
-
-            } else if (impresoras.length === 1) {
-
-                $impresora.val(impresoras[0].id);
-
-            }
-
-            cargarPreferencias();
-
-            $impresora.on("change", cargarPreferencias);
-
-            $ancho.on("change", function() {
-
-                actualizarColumnas();
-
-            });
-
-        },
-
-        preConfirm: function() {
-
-            const config = {
-
-                impresora: String(
-                    $("#csmTermicaImpresora").val() || ""
-                ),
-
-                ancho: Number($("#csmTermicaAncho").val()),
-
-                columnas: Number($("#csmTermicaColumnas").val()),
-
-                copias: Number($("#csmTermicaCopias").val()),
-
-                corte: $("#csmTermicaCorte").val(),
-
-                logo: $("#csmTermicaLogo").is(":checked"),
-
-                algoritmo: Number($("#csmTermicaAlgoritmo").val()),
-
-                avance: Number($("#csmTermicaAvance").val())
-
-            };
-
-            if (
-                !impresoras.some(i => i.id === config.impresora) ||
-                ![58, 80].includes(config.ancho) ||
-                !columnasDisponibles(config.ancho).includes(
-                    config.columnas
-                ) ||
-                !Number.isInteger(config.copias) ||
-                config.copias < 1 ||
-                config.copias > 5 ||
-                !["NINGUNO", "PARCIAL", "COMPLETO"]
-                    .includes(config.corte) ||
-                ![0, 1, 2].includes(config.algoritmo) ||
-                $("#csmTermicaAvance").val() === "" ||
-                !Number.isInteger(config.avance) ||
-                config.avance < 0 ||
-                config.avance > 8
-            ) {
-
-                Swal.showValidationMessage(
-                    "Verifica la configuración de impresión."
-                );
-
-                return false;
-
-            }
-
-            return config;
-
-        }
-
-    });
-
-    if (!respuesta.isConfirmed) {
 
         return null;
 
     }
 
-    const config = respuesta.value;
+}
 
-    guardarConfiguracionImpresion(config);
+// RECUPERAR IMPRESORA DE LA SESIÓN
 
-    cambiarAnchoTicketVenta(config.ancho);
+async function dispositivoTicketActual(config) {
 
-    $("#ventaAnchoTicket").val(
-        String(config.ancho)
+    if (!config || config.modo === "LOCAL") {
+
+        return null;
+
+    }
+
+    const clave = claveConfigTicket();
+
+    if (
+        dispositivoTicket &&
+        dispositivoTicket.clave === clave &&
+        dispositivoTicket.modo === config.modo &&
+        ImpresoraDirecta.firma(dispositivoTicket) ===
+            (config.firma ?? null) &&
+        dispositivoTicket.equipo.connected !== false
+    ) {
+
+        return dispositivoTicket;
+
+    }
+
+    const recuperado = await ImpresoraDirecta.recuperar(
+        config
     );
 
-    return config;
+    if (
+        !recuperado ||
+        clave !== claveConfigTicket()
+    ) {
+
+        return null;
+
+    }
+
+    dispositivoTicket = {
+        ...recuperado,
+        clave
+    };
+
+    return dispositivoTicket;
+
+}
+
+// ENVIAR AL CONTROLADOR CORRESPONDIENTE
+
+async function enviarTrabajoTicket(config, trabajo, dispositivo) {
+
+    if (!configuracionTicketValida(config)) {
+
+        throw new Error(
+            "La configuración de impresión no es válida."
+        );
+
+    }
+
+    const enviar = () => config.modo === "LOCAL"
+        ? trabajo.imprimirEnImpresora(config.impresora)
+        : ImpresoraDirecta.imprimir(
+            dispositivo,
+            trabajo.operaciones,
+            config
+        );
+
+    // EVITAR IMPRESIONES SIMULTÁNEAS ENTRE PESTAÑAS
+
+    if (navigator.locks) {
+
+        return navigator.locks.request(
+            "csm-ticket-impresion",
+            {ifAvailable: true},
+            async function(lock) {
+
+                if (!lock) {
+
+                    throw new Error(
+                        "Otra pestaña está realizando una impresión."
+                    );
+
+                }
+
+                return enviar();
+
+            }
+        );
+
+    }
+
+    return enviar();
+
+} 
+
+async function configurarImpresionTicket() {
+
+    if (
+        state.imprimiendoTicket ||
+        state.configurandoImpresora
+    ) return;
+
+    state.configurandoImpresora = true;
+
+    const anterior = obtenerConfiguracionTicket();
+    const clave = claveConfigTicket();
+
+    let dispositivo = null;
+    let impresoras = [];
+    let ocupado = false;
+
+    // VALIDAR PREFERENCIAS
+
+    function leerFormulario() {
+
+        const modo = String(
+            $("#csmModo").val() || ""
+        );
+
+        const c = {
+
+            modo,
+
+            firma: modo === "LOCAL"
+                ? null
+                : ImpresoraDirecta.firma(dispositivo),
+
+            impresora: modo === "LOCAL"
+                ? String($("#csmImpresoraLocal").val() || "")
+                : "",
+
+            ancho: Number($("#csmAncho").val()),
+
+            columnas: Number($("#csmColumnas").val()),
+
+            copias: Number($("#csmCopias").val()),
+
+            corte: $("#csmCorte").val(),
+
+            logo: $("#csmLogo").is(":checked"),
+
+            avance: Number($("#csmAvance").val()),
+
+            velocidad: Number($("#csmVelocidad").val()),
+
+            algoritmo: modo === "LOCAL"
+                ? Number($("#csmAlgoritmo").val())
+                : 0
+
+        };
+
+        if (
+            !configuracionTicketValida(c) ||
+            $("#csmAvance").val() === ""
+        ) {
+
+            throw new Error(
+                "Verifica las preferencias de impresión."
+            );
+
+        }
+
+        if (
+            modo === "LOCAL" &&
+            !impresoras.some(i => i.id === c.impresora)
+        ) {
+
+            throw new Error(
+                "Selecciona una impresora del servicio local."
+            );
+
+        }
+
+        if (
+            modo !== "LOCAL" &&
+            dispositivo?.modo !== modo
+        ) {
+
+            throw new Error(
+                "Selecciona una impresora en el navegador."
+            );
+
+        }
+
+        return c;
+
+    }
+
+    // BLOQUEAR CONTROLES DURANTE LA CONEXIÓN
+
+    function bloquear(valor) {
+
+        ocupado = valor;
+
+        $(Swal.getHtmlContainer())
+            .find("select, input, button")
+            .prop("disabled", valor);
+
+        Swal.getConfirmButton().disabled = valor;
+        Swal.getCancelButton().disabled = valor;
+
+    }
+
+    try {
+
+        dispositivo = anterior
+            ? await dispositivoTicketActual(anterior)
+            : null;
+
+        const r = await Swal.fire({
+
+            title: "Impresora de tickets",
+
+            width: "520px",
+
+            html: `
+                <div class="text-start">
+
+                    <label for="csmModo"
+                           class="form-label fw-semibold">
+                        Tipo de conexión
+                    </label>
+
+                    <select id="csmModo"
+                            class="form-select mb-2">
+
+                        <option value="SERIAL">
+                            USB serial / Bluetooth SPP
+                        </option>
+
+                        <option value="USB">
+                            USB directo (WebUSB)
+                        </option>
+
+                        <option value="LOCAL">
+                            Servicio de impresión local
+                        </option>
+
+                    </select>
+
+                    <div id="csmAyuda"
+                         class="small text-secondary mb-2">
+                    </div>
+
+                    <div id="csmDescarga"
+                         class="d-none mb-3">
+
+                        <a href="https://parzibyte.me/http-esc-pos-desktop-docs/es/guia/descargar.html"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           class="small text-success">
+
+                            <i class="bi bi-download me-1"></i>
+                            Descargar servicio de impresión
+
+                        </a>
+
+                    </div>
+
+                    <button type="button"
+                            id="csmBuscar"
+                            class="btn btn-outline-success w-100 mb-2">
+
+                        <i class="bi bi-plug me-1"></i>
+                        Seleccionar impresora
+
+                    </button>
+
+                    <select id="csmImpresoraLocal"
+                            class="form-select d-none mb-2"
+                            aria-label="Impresora del sistema">
+                    </select>
+
+                    <div id="csmEstado"
+                         class="alert alert-light border small mb-3"
+                         role="status"
+                         aria-live="polite">
+                    </div>
+
+                    <div class="row g-3">
+
+                        <div class="col-6">
+
+                            <label for="csmAncho"
+                                   class="form-label fw-semibold">
+
+                                Ancho del papel
+
+                            </label>
+
+                            <select id="csmAncho"
+                                    class="form-select">
+
+                                <option value="58">58 mm</option>
+                                <option value="80">80 mm</option>
+
+                            </select>
+
+                        </div>
+
+                        <div class="col-6">
+
+                            <label for="csmCopias"
+                                   class="form-label fw-semibold">
+
+                                Copias
+
+                            </label>
+
+                            <select id="csmCopias"
+                                    class="form-select">
+
+                                <option value="1">1 copia</option>
+                                <option value="2">2 copias</option>
+                                <option value="3">3 copias</option>
+                                <option value="4">4 copias</option>
+                                <option value="5">5 copias</option>
+
+                            </select>
+
+                        </div>
+
+                        <div class="col-12">
+
+                            <label for="csmCorte"
+                                   class="form-label">
+
+                                Corte de papel
+
+                            </label>
+
+                            <select id="csmCorte"
+                                    class="form-select">
+
+                                <option value="NINGUNO">
+                                    Sin corte automático
+                                </option>
+
+                                <option value="PARCIAL">
+                                    Corte parcial
+                                </option>
+
+                                <option value="COMPLETO">
+                                    Corte completo
+                                </option>
+
+                            </select>
+
+                        </div>
+
+                        <div class="col-12">
+
+                            <div class="form-check form-switch">
+
+                                <input type="checkbox"
+                                       id="csmLogo"
+                                       class="form-check-input">
+
+                                <label for="csmLogo"
+                                       class="form-check-label">
+
+                                    Incluir logotipo
+
+                                </label>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                    <details class="mt-3">
+
+                        <summary class="text-secondary small">
+
+                            Configuración avanzada
+
+                        </summary>
+
+                        <div class="row g-3 mt-1">
+
+                            <div class="col-6">
+
+                                <label for="csmColumnas"
+                                       class="form-label small">
+
+                                    Caracteres por línea
+
+                                </label>
+
+                                <select id="csmColumnas"
+                                        class="form-select">
+                                </select>
+
+                            </div>
+
+                            <div class="col-6">
+
+                                <label for="csmAvance"
+                                       class="form-label small">
+
+                                    Avance final (líneas)
+
+                                </label>
+
+                                <input id="csmAvance"
+                                       class="form-control"
+                                       type="number"
+                                       min="0"
+                                       max="8"
+                                       step="1">
+
+                            </div>
+
+                            <div class="col-12"
+                                 id="csmVelocidadBox">
+
+                                <label for="csmVelocidad"
+                                       class="form-label small">
+
+                                    Velocidad serial (bps)
+
+                                </label>
+
+                                <select id="csmVelocidad"
+                                        class="form-select">
+
+                                    <option>9600</option>
+                                    <option>19200</option>
+                                    <option>38400</option>
+                                    <option>57600</option>
+                                    <option>115200</option>
+
+                                </select>
+
+                            </div>
+
+                            <div class="col-12"
+                                 id="csmAlgoritmoBox">
+
+                                <label for="csmAlgoritmo"
+                                       class="form-label small">
+
+                                    Compatibilidad de imágenes
+
+                                </label>
+
+                                <select id="csmAlgoritmo"
+                                        class="form-select">
+
+                                    <option value="0">Raster</option>
+                                    <option value="1">Bit Image</option>
+                                    <option value="2">NV Graphics</option>
+
+                                </select>
+
+                            </div>
+
+                        </div>
+
+                    </details>
+
+                    <button type="button"
+                            class="btn btn-outline-secondary w-100 mt-3"
+                            id="csmPrueba">
+
+                        <i class="bi bi-printer me-1"></i>
+                        Imprimir prueba
+
+                    </button>
+
+                </div>
+            `,
+
+            showCancelButton: true,
+            confirmButtonText: "Guardar configuración",
+            cancelButtonText: "Cancelar",
+            confirmButtonColor: "#086b47",
+            focusConfirm: false,
+            allowOutsideClick: false,
+            allowEscapeKey: () => !ocupado,
+
+            didOpen: function() {
+
+                const modo = anterior?.modo || (
+                    ImpresoraDirecta.disponible("SERIAL")
+                        ? "SERIAL"
+                        : ImpresoraDirecta.disponible("USB")
+                            ? "USB"
+                            : "LOCAL"
+                );
+
+                $("#csmModo").val(modo);
+
+                $("#csmAncho").val(
+                    String(anterior?.ancho || anchoTicketVenta())
+                );
+
+                $("#csmCopias").val(
+                    String(anterior?.copias || 1)
+                );
+
+                $("#csmCorte").val(
+                    anterior?.corte || "NINGUNO"
+                );
+
+                $("#csmLogo").prop(
+                    "checked",
+                    anterior?.logo !== false
+                );
+
+                $("#csmAvance").val(
+                    anterior?.avance ?? 3
+                );
+
+                $("#csmVelocidad").val(
+                    String(anterior?.velocidad || 9600)
+                );
+
+                $("#csmAlgoritmo").val(
+                    String(anterior?.algoritmo || 0)
+                );
+
+                // COLUMNAS SEGÚN EL ANCHO
+
+                function columnas(preferencia) {
+
+                    const valores = Number($("#csmAncho").val()) === 58
+                        ? [24, 32]
+                        : [32, 42, 48];
+
+                    $("#csmColumnas").empty();
+
+                    valores.forEach(function(n) {
+
+                        $("#csmColumnas").append(
+                            new Option(n, n)
+                        );
+
+                    });
+
+                    $("#csmColumnas").val(String(
+                        valores.includes(preferencia)
+                            ? preferencia
+                            : valores[valores.length - 1]
+                    ));
+
+                }
+
+                // ACTUALIZAR MÉTODO DE CONEXIÓN
+
+                function actualizarModo() {
+
+                    const m = $("#csmModo").val();
+
+                    $("#csmImpresoraLocal")
+                        .addClass("d-none")
+                        .empty();
+
+                    $("#csmVelocidadBox").toggleClass(
+                        "d-none",
+                        m !== "SERIAL"
+                    );
+
+                    $("#csmAlgoritmoBox, #csmDescarga").toggleClass(
+                        "d-none",
+                        m !== "LOCAL"
+                    );
+
+                    if (dispositivo?.modo !== m) {
+
+                        dispositivo = null;
+
+                    }
+
+                    impresoras = [];
+
+                    $("#csmAyuda").text(
+                        m === "LOCAL"
+                            ? "Requiere ejecutar el servicio de impresión."
+                            : ImpresoraDirecta.disponible(m)
+                                ? "Selecciona una impresora ESC/POS compatible."
+                                : "Conexión no disponible. Usa Chrome o Edge compatible."
+                    );
+
+                    $("#csmEstado").text(
+                        dispositivo
+                            ? "Dispositivo autorizado. Puedes realizar una prueba."
+                            : "Selecciona una impresora para continuar."
+                    );
+
+                }
+
+                columnas(anterior?.columnas);
+                actualizarModo();
+
+                $("#csmAncho").on("change", function() {
+
+                    columnas();
+
+                });
+
+                $("#csmModo").on(
+                    "change",
+                    actualizarModo
+                );
+
+                // SELECCIONAR IMPRESORA
+
+                $("#csmBuscar").on("click", async function() {
+
+                    const m = $("#csmModo").val();
+
+                    bloquear(true);
+                    Swal.resetValidationMessage();
+
+                    try {
+
+                        if (m === "LOCAL") {
+
+                            impresoras = await Impresora.obtenerImpresoras();
+
+                            const $lista = $("#csmImpresoraLocal")
+                                .empty()
+                                .removeClass("d-none")
+                                .append(
+                                    new Option(
+                                        "Selecciona una impresora",
+                                        ""
+                                    )
+                                );
+
+                            impresoras.forEach(function(i) {
+
+                                $lista.append(
+                                    new Option(
+                                        i.tipo === "BLUETOOTH"
+                                            ? i.nombre + " · " + i.id
+                                            : i.nombre,
+                                        i.id
+                                    )
+                                );
+
+                            });
+
+                            if (
+                                impresoras.some(
+                                    i => i.id === anterior?.impresora
+                                )
+                            ) {
+
+                                $lista.val(anterior.impresora);
+
+                            } else if (impresoras.length === 1) {
+
+                                $lista.val(impresoras[0].id);
+
+                            }
+
+                            $("#csmEstado").text(
+                                impresoras.length
+                                    ? "Selecciona la impresora del sistema."
+                                    : "El servicio responde, pero no encontró impresoras."
+                            );
+
+                        } else {
+
+                            dispositivo = await ImpresoraDirecta.seleccionar(m);
+
+                            $("#csmEstado").text(
+                                "Dispositivo autorizado. Realiza una prueba de impresión."
+                            );
+
+                        }
+
+                    } catch (error) {
+
+                        dispositivo = null;
+                        impresoras = [];
+
+                        $("#csmImpresoraLocal")
+                            .empty()
+                            .addClass("d-none");
+
+                        $("#csmEstado").text(
+                            error.name === "NotFoundError"
+                                ? "No se seleccionó ninguna impresora."
+                                : error.message ||
+                                    "No se pudo seleccionar la impresora."
+                        );
+
+                    } finally {
+
+                        bloquear(false);
+
+                    }
+
+                });
+
+                // IMPRIMIR PRUEBA
+
+                $("#csmPrueba").on("click", async function() {
+
+                    Swal.resetValidationMessage();
+                    bloquear(true);
+
+                    try {
+
+                        const c = leerFormulario();
+                        const t = new Impresora();
+
+                        t.iniciar()
+                            .fuente(0)
+                            .tamanoFuente(1, 1)
+                            .alinear(1)
+                            .enfatizar(true)
+                            .escribirLinea("SM CORP")
+                            .enfatizar(false)
+                            .escribirLinea("PRUEBA DE IMPRESION")
+                            .escribirLinea("Papel: " + c.ancho + " mm")
+                            .alinear(0)
+                            .escribirLinea(
+                                "1234567890".repeat(5).slice(0, c.columnas)
+                            );
+
+                        if (c.avance) {
+                            t.avanzar(c.avance);
+                        }
+
+                        if (c.corte === "PARCIAL") {
+                            t.corteParcial();
+                        }
+
+                        if (c.corte === "COMPLETO") {
+                            t.corte();
+                        }
+
+                        await enviarTrabajoTicket(
+                            c,
+                            t,
+                            dispositivo
+                        );
+
+                        $("#csmEstado").text(
+                            "Prueba enviada. Verifica el resultado en papel."
+                        );
+
+                    } catch (error) {
+
+                        $("#csmEstado").text(
+                            (error.message || "No se pudo confirmar la prueba.") +
+                            " Revisa la impresora antes de reintentar."
+                        );
+
+                    } finally {
+
+                        bloquear(false);
+
+                    }
+
+                });
+
+            },
+
+            preConfirm: function() {
+
+                if (ocupado) return false;
+
+                try {
+
+                    return leerFormulario();
+
+                } catch (error) {
+
+                    Swal.showValidationMessage(
+                        error.message
+                    );
+
+                    return false;
+
+                }
+
+            }
+
+        });
+
+        if (!r.isConfirmed) return;
+
+        if (clave !== claveConfigTicket()) {
+
+            throw new Error(
+                "La empresa cambió. Configura nuevamente la impresora."
+            );
+
+        }
+
+        // GUARDAR PREFERENCIAS DEL EQUIPO
+
+        localStorage.setItem(
+            clave,
+            JSON.stringify(r.value)
+        );
+
+        dispositivoTicket = r.value.modo === "LOCAL"
+            ? null
+            : {...dispositivo, clave};
+
+        cambiarAnchoTicketVenta(r.value.ancho);
+
+        $("#ventaAnchoTicket").val(
+            String(r.value.ancho)
+        );
+
+        await Swal.fire({
+
+            icon: "success",
+
+            title: "Configuración guardada",
+
+            text: "Los tickets usarán estas preferencias en este equipo.",
+
+            confirmButtonColor: "#086b47"
+
+        });
+
+    } catch (error) {
+
+        await Swal.fire(
+            "No se pudo guardar la configuración",
+            error.message,
+            "warning"
+        );
+
+    } finally {
+
+        state.configurandoImpresora = false;
+
+    }
 
 }
 
@@ -11194,7 +11660,10 @@ async function imprimirTicketDirecto(
 
     idVenta = Number(idVenta);
 
-    if (!Number.isSafeInteger(idVenta) || idVenta <= 0) {
+    if (
+        !Number.isSafeInteger(idVenta) ||
+        idVenta <= 0
+    ) {
 
         Swal.fire(
             "Ticket no disponible",
@@ -11206,7 +11675,10 @@ async function imprimirTicketDirecto(
 
     }
 
-    if (state.imprimiendoTicket) {
+    if (
+        state.imprimiendoTicket ||
+        state.configurandoImpresora
+    ) {
 
         return false;
 
@@ -11226,49 +11698,62 @@ async function imprimirTicketDirecto(
 
         }
 
-        // CONSULTAR IMPRESORAS DISPONIBLES
+        // OBTENER CONFIGURACIÓN DE IMPRESIÓN
 
-        Swal.fire({
+        const config = obtenerConfiguracionTicket();
 
-            title: "Conectando con impresoras",
-
-            text: "Consultando el servicio de impresión local.",
-
-            allowOutsideClick: false,
-
-            allowEscapeKey: false,
-
-            showConfirmButton: false,
-
-            didOpen: function() {
-
-                Swal.showLoading();
-
-            }
-
-        });
-
-        const impresoras = await Impresora.obtenerImpresoras();
-
-        if (!impresoras.length) {
+        if (!config) {
 
             throw new Error(
-                "No hay impresoras disponibles. " +
-                "Verifica la conexión de tu impresora."
+                "Configura la impresora en Configuración > Integraciones."
             );
 
         }
 
-        // CONFIGURAR IMPRESIÓN
+        // RECUPERAR CONEXIÓN AUTORIZADA
 
-        const config = await configurarImpresionTicket(
-            impresoras,
-            resultadoVenta?.duplicada === true
+        const dispositivo = await dispositivoTicketActual(
+            config
         );
 
-        if (!config) {
+        if (
+            config.modo !== "LOCAL" &&
+            !dispositivo
+        ) {
 
-            return false;
+            throw new Error(
+                "Vuelve a seleccionar tu impresora en Integraciones."
+            );
+
+        }
+
+        // CONFIRMAR REIMPRESIÓN
+
+        if (resultadoVenta?.duplicada === true) {
+
+            const confirmacion = await Swal.fire({
+
+                icon: "warning",
+
+                title: "Venta ya registrada",
+
+                text: "¿Deseas volver a imprimir el ticket?",
+
+                showCancelButton: true,
+
+                confirmButtonText: "Reimprimir",
+
+                cancelButtonText: "Cancelar",
+
+                confirmButtonColor: "#086b47"
+
+            });
+
+            if (!confirmacion.isConfirmed) {
+
+                return false;
+
+            }
 
         }
 
@@ -11299,14 +11784,14 @@ async function imprimirTicketDirecto(
             config
         );
 
-        // CONSTRUIR TICKET
+        // CONSTRUIR EL TICKET TÉRMICO
 
         const ticket = generarTicketTermico(
             datos,
             config
         );
 
-        // PREPARAR EL TRABAJO DE IMPRESIÓN
+        // PREPARAR TODAS LAS COPIAS
 
         const trabajo = new Impresora();
 
@@ -11323,7 +11808,7 @@ async function imprimirTicketDirecto(
 
         }
 
-        // ENVIAR TODAS LAS COPIAS
+        // ENVIAR TRABAJO DE IMPRESIÓN
 
         Swal.fire({
 
@@ -11349,11 +11834,13 @@ async function imprimirTicketDirecto(
 
         envioIniciado = true;
 
-        await trabajo.imprimirEnImpresora(
-            config.impresora
+        await enviarTrabajoTicket(
+            config,
+            trabajo,
+            dispositivo
         );
 
-        // CONFIRMACIÓN DEL ENVÍO
+        // CONFIRMAR ENVÍO
 
         Swal.fire({
 
