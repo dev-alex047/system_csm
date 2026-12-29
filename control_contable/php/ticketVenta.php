@@ -66,7 +66,23 @@ class ticketVentaTermico extends FPDF {
     }
 
     private function dinero($valor) {
-        return "$" . number_format((float)$valor, 2, ".", ",");
+
+        if (
+            !is_numeric($valor) ||
+            !is_finite((float)$valor)
+        ) {
+
+            return "N/D";
+
+        }
+
+        return "$" . number_format(
+            (float)$valor,
+            2,
+            ".",
+            ","
+        );
+
     }
 
     private function partir($texto, $ancho) {
@@ -439,7 +455,10 @@ $this->bloque(
             "B"
         );
 
-        $saldo = (float)$this->venta["saldo_ticket"];
+        $saldo = $this->venta["saldo_ticket"] ?? null;
+
+        $saldoValido = is_numeric($saldo) &&
+            is_finite((float)$saldo);
 
         $pagadoTotal = $this->venta["pagado_total"] ?? null;
 
@@ -467,7 +486,13 @@ $this->columnas(
         $this->yTicket += 1;
 
         $this->bloque(
-            $saldo <= 0 ? "PAGADO" : "PENDIENTE DE PAGO",
+            !$saldoValido
+                ? "SALDO NO DISPONIBLE"
+                : (
+                    (float)$saldo <= 0
+                        ? "PAGADO"
+                        : "PENDIENTE DE PAGO"
+                ),
             $pequeno ? 8.5 : 9.5,
             4.5,
             "B",

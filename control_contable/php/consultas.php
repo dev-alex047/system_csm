@@ -9010,11 +9010,15 @@ public function generarTicketVenta($data) {
             $ancho = (int)$anchoTexto;
 
             $corp = $this->corpClientes();
-            if (($data["formato"] ?? "PDF") !== "PDF") {
+
+            $formato = $data["formato"] ?? "PDF";
+
+            if (!in_array($formato, ["PDF", "DATOS"], true)) {
 
                 throw new InvalidArgumentException(
                     "El formato del ticket no es válido."
                 );
+
             }
 
             $stmt = $this->ejecutarSqlVenta(
@@ -9132,6 +9136,115 @@ $venta = $this->prepararPagoDocumentoVenta(
             $venta["qr_url"] = $this->obtenerUrlQRVenta($venta, $corp);
 
             unset($venta["qr_token"]);
+
+            // DATOS PARA IMPRESIÓN TÉRMICA DIRECTA
+
+            if ($formato === "DATOS") {
+
+                $fecha = strtotime(
+                    (string)$venta["created_at"]
+                );
+
+                $venta["fecha_ticket"] = $fecha !== false
+                    ? date("d/m/Y H:i", $fecha)
+                    : "No disponible";
+
+                $venta["fecha_consulta"] = date("d/m/Y H:i");
+
+                // LOGOTIPO CORPORATIVO
+
+                $logoBase64 = null;
+
+                if (($data["logo"] ?? "") === "1") {
+
+                    $rutaLogo = __DIR__ . "/../recursos/logo.png";
+
+                    if (is_file($rutaLogo) && is_readable($rutaLogo)) {
+
+                        $tamanoLogo = filesize($rutaLogo);
+
+                        if (
+                            $tamanoLogo !== false &&
+                            $tamanoLogo > 0 &&
+                            $tamanoLogo <= 1048576
+                        ) {
+
+                            $contenidoLogo = @file_get_contents(
+                                $rutaLogo
+                            );
+
+                            if (
+                                is_string($contenidoLogo) &&
+                                $contenidoLogo !== ""
+                            ) {
+
+                                $logoBase64 = base64_encode(
+                                    $contenidoLogo
+                                );
+
+                            }
+
+                        }
+
+                    }
+
+                }
+
+                                // GENERAR EL MISMO QR DEL TICKET PDF
+
+                $qr = new QR();
+
+                $archivoQR = $qr->generarArchivoTemporal(
+                    $venta["qr_url"],
+                    600,
+                    true
+                );
+
+                try {
+
+                    $contenidoQR = @file_get_contents(
+                        $archivoQR
+                    );
+
+                    if (
+                        !is_string($contenidoQR) ||
+                        $contenidoQR === ""
+                    ) {
+
+                        throw new RuntimeException(
+                            "No fue posible generar el código QR."
+                        );
+
+                    }
+
+                    $qrBase64 = base64_encode(
+                        $contenidoQR
+                    );
+
+                } finally {
+
+                    @unlink($archivoQR);
+
+                }
+
+                $json["status"] = "ok";
+                $json["answer"] = "Datos del ticket disponibles.";
+                $json["code"] = 200;
+
+                $json["results"] = [
+                    "id" => $id,
+                    "ancho" => $ancho,
+                    "venta" => $venta,
+                    "articulos" => $articulos,
+                    "logo_base64" => $logoBase64,
+                    "qr_base64" => $qrBase64
+                ];
+
+                return $json;
+
+            }
+
+            // GENERACIÓN DEL TICKET PDF
 
             $pdf = new ticketVentaTermico($venta, $articulos, $ancho);
             $archivo = $pdf->generarArchivo();

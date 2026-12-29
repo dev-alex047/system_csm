@@ -135,11 +135,11 @@ switch ($action) {
         $response = $consultas->guardarVentaNota($_POST);
         break;
         
-    case "guardarVentaRapida_funcional":
+    case "guardarVentaRapida":
         $response = $consultas->guardarVentaRapida($_POST);
         break;
 
-    case "guardarVentaRapida":
+    case "guardarVentaRapida_anterior":
 
         $response = $consultas->guardarVentaRapida($_POST);
 

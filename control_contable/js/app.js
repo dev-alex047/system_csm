@@ -159,6 +159,7 @@ state.ventaNota = crearBorradorVentaNota();
 state.filtrosVentas = {buscar:"",tipo:"TODAS",inicio:"",fin:""};
 state.peticionVentas = 0;
 state.escaneandoVenta = false;
+state.imprimiendoTicket = false;
 
 $(document).ready(function() {
     $.ajax({
@@ -514,15 +515,6 @@ $(document).on("click",".js-ticket-directo",function() {
 
 });
 
-$(document).on("click",".js-ticket-bluetooth",function() {
-
-    const id = Number($(this).attr("data-id"));
-
-    if (Number.isSafeInteger(id) && id > 0) {
-        imprimirTicketBluetooth(id);
-    }
-
-});
 }
 
 // CONFIGURACIÓN GENERAL
@@ -5470,7 +5462,7 @@ async function mostrarDocumentosVentaNota(resultado, esEdicion = false) {
             await generarPdfNotaVenta(id);
 
         } else if (r.isDenied) {
-            await imprimirTicketDirecto(id);
+            await imprimirTicketDirecto(id, resultado);
 
         } else {
             return;
@@ -5596,9 +5588,7 @@ actualizarModoVenta();
         url:"php/index.php",
         data: {
             action: "guardarVentaRapida",
-            venta: JSON.stringify(datos),
-            preparar_ticket: modo === "IMPRIMIR" ? "1" : "0",
-            ancho_ticket: anchoTicketVenta()
+            venta: JSON.stringify(datos)
         },
         dataType:"json"
     }).done(function(data) {
@@ -9661,6 +9651,453 @@ function cambiarAnchoTicketVenta(ancho) {
     );
 }
 
+function obtenerConfiguracionImpresion(impresora) {
+
+    try {
+
+        const clave = "csm_impresora_" +
+            encodeURIComponent(impresora);
+
+        const config = JSON.parse(
+            localStorage.getItem(clave) || "{}"
+        );
+
+        return config && typeof config === "object"
+            ? config
+            : {};
+
+    } catch (error) {
+
+        return {};
+
+    }
+
+}
+
+function guardarConfiguracionImpresion(config) {
+
+    try {
+
+        const clave = "csm_impresora_" +
+            encodeURIComponent(config.impresora);
+
+        localStorage.setItem(clave, JSON.stringify({
+
+            ancho: config.ancho,
+            columnas: config.columnas,
+            corte: config.corte,
+            logo: config.logo,
+            algoritmo: config.algoritmo,
+            avance: config.avance
+
+        }));
+
+        localStorage.setItem(
+            "csm_ultima_impresora",
+            config.impresora
+        );
+
+    } catch (error) {}
+
+}
+
+function obtenerUltimaImpresora() {
+
+    try {
+
+        return localStorage.getItem(
+            "csm_ultima_impresora"
+        ) || "";
+
+    } catch (error) {
+
+        return "";
+
+    }
+
+}
+
+async function configurarImpresionTicket(
+    impresoras,
+    duplicada = false
+) {
+
+    function columnasDisponibles(ancho) {
+
+        return Number(ancho) === 58
+            ? [24, 32]
+            : [32, 42, 48];
+
+    }
+
+    const respuesta = await Swal.fire({
+
+        title: duplicada
+            ? "Venta ya registrada"
+            : "Impresión térmica",
+
+        html: `
+            <div class="text-start">
+
+                <div class="mb-3">
+
+                    <label class="form-label small fw-semibold"
+                           for="csmTermicaImpresora">
+                        Impresora
+                    </label>
+
+                    <select class="form-select"
+                            id="csmTermicaImpresora">
+                        <option value="">Selecciona una impresora</option>
+                    </select>
+
+                </div>
+
+                <div class="row g-3">
+
+                    <div class="col-6">
+
+                        <label class="form-label small fw-semibold"
+                               for="csmTermicaAncho">
+                            Ancho del papel
+                        </label>
+
+                        <select class="form-select"
+                                id="csmTermicaAncho">
+                            <option value="58">58 mm</option>
+                            <option value="80">80 mm</option>
+                        </select>
+
+                    </div>
+
+                    <div class="col-6">
+
+                        <label class="form-label small fw-semibold"
+                               for="csmTermicaCopias">
+                            Copias
+                        </label>
+
+                        <input type="number"
+                               class="form-control"
+                               id="csmTermicaCopias"
+                               min="1"
+                               max="5"
+                               step="1"
+                               value="1">
+
+                    </div>
+
+                    <div class="col-12">
+
+                        <label class="form-label small fw-semibold"
+                               for="csmTermicaCorte">
+                            Corte de papel
+                        </label>
+
+                        <select class="form-select"
+                                id="csmTermicaCorte">
+
+                            <option value="NINGUNO">
+                                Sin corte automático
+                            </option>
+
+                            <option value="PARCIAL">
+                                Corte parcial
+                            </option>
+
+                            <option value="COMPLETO">
+                                Corte completo
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                    <div class="col-12">
+
+                        <div class="form-check form-switch">
+
+                            <input type="checkbox"
+                                   class="form-check-input"
+                                   id="csmTermicaLogo">
+
+                            <label class="form-check-label"
+                                   for="csmTermicaLogo">
+                                Incluir logotipo
+                            </label>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <details class="mt-3">
+
+                    <summary class="small text-secondary">
+                        Configuración avanzada
+                    </summary>
+
+                    <div class="row g-3 mt-1">
+
+                        <div class="col-6">
+
+                            <label class="form-label small"
+                                   for="csmTermicaColumnas">
+                                Caracteres por línea
+                            </label>
+
+                            <select class="form-select"
+                                    id="csmTermicaColumnas">
+                            </select>
+
+                        </div>
+
+                        <div class="col-6">
+
+                            <label class="form-label small"
+                                   for="csmTermicaAvance">
+                                Avance final
+                            </label>
+
+                            <input type="number"
+                                   class="form-control"
+                                   id="csmTermicaAvance"
+                                   min="0"
+                                   max="8"
+                                   step="1"
+                                   value="3">
+
+                        </div>
+
+                        <div class="col-12">
+
+                            <label class="form-label small"
+                                   for="csmTermicaAlgoritmo">
+                                Compatibilidad de imágenes y QR
+                            </label>
+
+                            <select class="form-select"
+                                    id="csmTermicaAlgoritmo">
+
+                                <option value="0">Raster</option>
+                                <option value="1">Bit Image</option>
+                                <option value="2">NV Graphics</option>
+
+                            </select>
+
+                        </div>
+
+                    </div>
+
+                </details>
+
+            </div>
+        `,
+
+        width: "460px",
+
+        showCancelButton: true,
+
+        confirmButtonText: duplicada
+            ? "Volver a imprimir"
+            : "Imprimir ticket",
+
+        cancelButtonText: "Cancelar",
+
+        confirmButtonColor: "#086b47",
+
+        focusConfirm: false,
+
+        allowOutsideClick: false,
+
+        didOpen: function() {
+
+            const $impresora = $("#csmTermicaImpresora");
+            const $ancho = $("#csmTermicaAncho");
+            const $columnas = $("#csmTermicaColumnas");
+
+            impresoras.forEach(function(i) {
+
+                $("<option>", {
+
+                    value: i.id,
+
+                    text: i.tipo === "BLUETOOTH"
+                        ? i.nombre + " · Bluetooth · " + i.id
+                        : i.nombre
+
+                }).appendTo($impresora);
+
+            });
+
+            function actualizarColumnas(preferencia = null) {
+
+                const ancho = Number($ancho.val());
+
+                const opciones = columnasDisponibles(ancho);
+
+                $columnas.empty();
+
+                opciones.forEach(function(valor) {
+
+                    $("<option>", {
+                        value: valor,
+                        text: valor + " columnas"
+                    }).appendTo($columnas);
+
+                });
+
+                $columnas.val(
+                    opciones.includes(Number(preferencia))
+                        ? Number(preferencia)
+                        : (ancho === 58 ? 32 : 48)
+                );
+
+            }
+
+            function cargarPreferencias() {
+
+                const id = String($impresora.val() || "");
+
+                const config = obtenerConfiguracionImpresion(id);
+
+                $ancho.val(
+                    [58, 80].includes(Number(config.ancho))
+                        ? String(config.ancho)
+                        : anchoTicketVenta()
+                );
+
+                actualizarColumnas(config.columnas);
+
+                $("#csmTermicaCorte").val(
+                    ["NINGUNO", "PARCIAL", "COMPLETO"]
+                        .includes(config.corte)
+                            ? config.corte
+                            : "NINGUNO"
+                );
+
+                $("#csmTermicaLogo").prop(
+                    "checked",
+                    config.logo !== false
+                );
+
+                $("#csmTermicaAlgoritmo").val(
+                    [0, 1, 2].includes(config.algoritmo)
+                        ? config.algoritmo
+                        : 0
+                );
+
+                $("#csmTermicaAvance").val(
+                    Number.isInteger(config.avance) &&
+                    config.avance >= 0 &&
+                    config.avance <= 8
+                        ? config.avance
+                        : 3
+                );
+
+            }
+
+            const ultima = obtenerUltimaImpresora();
+
+            if (impresoras.some(i => i.id === ultima)) {
+
+                $impresora.val(ultima);
+
+            } else if (impresoras.length === 1) {
+
+                $impresora.val(impresoras[0].id);
+
+            }
+
+            cargarPreferencias();
+
+            $impresora.on("change", cargarPreferencias);
+
+            $ancho.on("change", function() {
+
+                actualizarColumnas();
+
+            });
+
+        },
+
+        preConfirm: function() {
+
+            const config = {
+
+                impresora: String(
+                    $("#csmTermicaImpresora").val() || ""
+                ),
+
+                ancho: Number($("#csmTermicaAncho").val()),
+
+                columnas: Number($("#csmTermicaColumnas").val()),
+
+                copias: Number($("#csmTermicaCopias").val()),
+
+                corte: $("#csmTermicaCorte").val(),
+
+                logo: $("#csmTermicaLogo").is(":checked"),
+
+                algoritmo: Number($("#csmTermicaAlgoritmo").val()),
+
+                avance: Number($("#csmTermicaAvance").val())
+
+            };
+
+            if (
+                !impresoras.some(i => i.id === config.impresora) ||
+                ![58, 80].includes(config.ancho) ||
+                !columnasDisponibles(config.ancho).includes(
+                    config.columnas
+                ) ||
+                !Number.isInteger(config.copias) ||
+                config.copias < 1 ||
+                config.copias > 5 ||
+                !["NINGUNO", "PARCIAL", "COMPLETO"]
+                    .includes(config.corte) ||
+                ![0, 1, 2].includes(config.algoritmo) ||
+                $("#csmTermicaAvance").val() === "" ||
+                !Number.isInteger(config.avance) ||
+                config.avance < 0 ||
+                config.avance > 8
+            ) {
+
+                Swal.showValidationMessage(
+                    "Verifica la configuración de impresión."
+                );
+
+                return false;
+
+            }
+
+            return config;
+
+        }
+
+    });
+
+    if (!respuesta.isConfirmed) {
+
+        return null;
+
+    }
+
+    const config = respuesta.value;
+
+    guardarConfiguracionImpresion(config);
+
+    cambiarAnchoTicketVenta(config.ancho);
+
+    $("#ventaAnchoTicket").val(
+        String(config.ancho)
+    );
+
+    return config;
+
+}
+
 function htmlTicketVenta(venta, articulos, borrador = false) {
 
     const esc = valor => $("<div>")
@@ -10071,7 +10508,8 @@ async function solicitarPdfTicket(idVenta, ancho) {
         data: {
             action: "generarTicketVenta",
             id: idVenta,
-            ancho: ancho
+            ancho: ancho,
+            formato: "PDF"
         }
     });
 
@@ -10195,108 +10633,558 @@ function mostrarPdfTicket(ticket) {
     });
 }
 
-function imprimirPdfTicket(ticket) {
+async function solicitarDatosTicket(idVenta, config) {
 
-    return new Promise(function(resolve, reject) {
+    idVenta = Number(idVenta);
 
-        // ELIMINAR DOCUMENTO DE IMPRESIÓN ANTERIOR
+    if (
+        !Number.isSafeInteger(idVenta) ||
+        idVenta <= 0 ||
+        ![58, 80].includes(config.ancho)
+    ) {
 
-        $("#iframeImpresionTicket").remove();
+        throw new Error(
+            "Selecciona una venta y un ancho de papel válidos."
+        );
 
-        const iframe = document.createElement("iframe");
+    }
 
-        iframe.id = "iframeImpresionTicket";
+    const r = await $.ajax({
 
-        iframe.title = "Impresión de ticket";
+        url: "php/index.php",
+        type: "POST",
+        dataType: "json",
+        timeout: 30000,
 
-        iframe.setAttribute("aria-hidden", "true");
-
-        iframe.tabIndex = -1;
-
-        Object.assign(iframe.style, {
-            position: "fixed",
-            left: "-10000px",
-            top: "0",
-            width: "800px",
-            height: "900px",
-            opacity: "0",
-            pointerEvents: "none",
-            border: "0"
-        });
-
-        let terminado = false;
-
-        function finalizarError(error) {
-
-            if (terminado) return;
-
-            terminado = true;
-
-            clearTimeout(tiempo);
-
-            iframe.remove();
-
-            reject(error);
+        data: {
+            action: "generarTicketVenta",
+            id: idVenta,
+            ancho: config.ancho,
+            formato: "DATOS",
+            logo: config.logo ? "1" : "0"
         }
 
-        const tiempo = setTimeout(function() {
+    });
 
-            finalizarError(
-                new Error(
-                    "No fue posible cargar el ticket para imprimir."
-                )
-            );
+    if (
+        !r ||
+        r.status !== "ok" ||
+        Number(r.results?.id) !== idVenta ||
+        Number(r.results?.ancho) !== config.ancho ||
+        Number(r.results?.venta?.id) !== idVenta ||
+        !Array.isArray(r.results?.articulos) ||
+        !r.results.articulos.length
+    ) {
 
-        }, 15000);
+        throw new Error(
+            r?.answer || "No fue posible consultar el ticket."
+        );
 
-        // IMPRIMIR CUANDO EL VISOR CARGUE EL PDF
+    }
 
-        iframe.addEventListener("load", function() {
+    return r.results;
 
-            if (terminado) return;
+}
 
-            clearTimeout(tiempo);
+function generarTicketTermico(datos, config) {
 
-            try {
+    const venta = datos.venta;
+    const articulos = datos.articulos;
 
-                const ventana = iframe.contentWindow;
+    const ticket = new Impresora();
 
-                if (!ventana) {
+    const columnas = config.columnas;
+    const separador = "-".repeat(columnas);
 
-                    throw new Error(
-                        "La ventana de impresión no está disponible."
-                    );
-                }
+    const C = CSM_COMANDOS_IMPRESION;
 
-                ventana.focus();
+    // NORMALIZACIÓN DE TEXTO
 
-                ventana.print();
+    const texto = valor => String(valor ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^\x20-\x7E]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
 
-                terminado = true;
+    function numero(valor) {
 
-                resolve(true);
+        if (
+            !["string", "number"].includes(typeof valor) ||
+            String(valor).trim() === "" ||
+            !Number.isFinite(Number(valor))
+        ) {
 
-            } catch (error) {
+            return null;
 
-                finalizarError(error);
+        }
+
+        return Number(valor);
+
+    }
+
+    function dinero(valor, obligatorio = true) {
+
+        const n = numero(valor);
+
+        if (n === null) {
+
+            if (obligatorio) {
+
+                throw new Error(
+                    "El ticket contiene un importe inválido."
+                );
+
             }
 
-        }, {once: true});
+            return "N/D";
 
-        iframe.addEventListener("error", function() {
+        }
 
-            finalizarError(
-                new Error(
-                    "No fue posible abrir el documento PDF."
-                )
+        return "$" + n.toLocaleString("es-MX", {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+
+    }
+
+    function cantidad(valor) {
+
+        const n = numero(valor);
+
+        if (n === null) {
+
+            throw new Error(
+                "El ticket contiene una cantidad inválida."
             );
 
-        }, {once: true});
+        }
 
-        iframe.src = ticket.url;
+        return n.toFixed(4).replace(/\.?0+$/, "");
 
-        document.body.appendChild(iframe);
+    }
+
+    // AJUSTAR TEXTO AL ANCHO DE IMPRESIÓN
+
+    function partir(valor, limite = columnas) {
+
+        const lineas = [];
+
+        let actual = "";
+
+        for (let palabra of texto(valor).split(" ")) {
+
+            if (!palabra) continue;
+
+            if (
+                actual &&
+                (actual + " " + palabra).length > limite
+            ) {
+
+                lineas.push(actual);
+
+                actual = "";
+
+            }
+
+            while (palabra.length > limite) {
+
+                lineas.push(
+                    palabra.slice(0, limite)
+                );
+
+                palabra = palabra.slice(limite);
+
+            }
+
+            if (palabra) {
+
+                actual = actual
+                    ? actual + " " + palabra
+                    : palabra;
+
+            }
+
+        }
+
+        if (actual) {
+
+            lineas.push(actual);
+
+        }
+
+        return lineas.length ? lineas : [""];
+
+    }
+
+    function escribir(valor) {
+
+        ticket.escribirLinea(
+            partir(valor).join("\n")
+        );
+
+    }
+
+    // ALINEAR DESCRIPCIONES E IMPORTES
+
+    function linea(izquierda, derecha) {
+
+        derecha = texto(derecha);
+
+        if (derecha.length > columnas) {
+
+            throw new Error(
+                "Un importe supera el ancho disponible."
+            );
+
+        }
+
+        const espacio = columnas - derecha.length - 1;
+
+        if (espacio < 8) {
+
+            escribir(izquierda);
+
+            ticket.escribirLinea(
+                derecha.padStart(columnas)
+            );
+
+            return;
+
+        }
+
+        const partes = partir(izquierda, espacio);
+
+        const salida = partes.map(function(parte, i) {
+
+            return i === 0
+                ? parte.padEnd(espacio) + " " + derecha
+                : parte;
+
+        });
+
+        ticket.escribirLinea(
+            salida.join("\n")
+        );
+
+    }
+
+    // INICIALIZAR IMPRESORA
+
+    ticket.iniciar();
+    ticket.fuente(C.FUENTE_A);
+    ticket.tamanoFuente(1, 1);
+    ticket.alinear(C.CENTRO);
+
+    // LOGOTIPO CORPORATIVO
+
+    if (
+        config.logo &&
+        typeof datos.logo_base64 === "string" &&
+        datos.logo_base64
+    ) {
+
+        ticket.imagen(
+            datos.logo_base64,
+            112,
+            config.algoritmo,
+            false
+        );
+
+    }
+
+    // ENCABEZADO
+
+    ticket.tamanoFuente(1, 2);
+    ticket.enfatizar(true);
+
+    escribir("CORPORATIVO SAN MARTIN");
+
+    ticket.enfatizar(false);
+    ticket.tamanoFuente(1, 1);
+
+    escribir(
+        "Renta de maquinaria y materiales para construccion"
+    );
+
+    escribir("RFC: QUSA8001193T1");
+
+    escribir("Tel. 220 286 2755 / 951 287 04 99");
+
+    escribir("jpebernabe@hotmail.com");
+
+    escribir(separador);
+
+    // INFORMACIÓN DE LA VENTA
+
+    let folio = texto(venta.note_folio) ||
+        texto(venta.ticket_barcode) ||
+        "V-" + venta.id;
+
+    if (!folio.startsWith("DIG-")) {
+
+        folio = "DIG-" + folio;
+
+    }
+
+    const titulo = venta.sale_kind === "RAPIDA"
+        ? "TICKET"
+        : "NOTA DE VENTA";
+
+    ticket.enfatizar(true);
+
+    escribir(titulo + " " + folio);
+
+    ticket.enfatizar(false);
+    ticket.alinear(C.IZQUIERDA);
+
+    escribir(
+        "FECHA DE VENTA: " + texto(venta.fecha_ticket)
+    );
+
+    escribir(
+        "CONSULTADO: " + texto(venta.fecha_consulta)
+    );
+
+    escribir(
+        "CLIENTE: " +
+        (texto(venta.client_name) || "Mostrador")
+    );
+
+    if (texto(venta.client_address)) {
+
+        escribir(
+            "DIRECCION: " + texto(venta.client_address)
+        );
+
+    }
+
+    if (texto(venta.client_phone)) {
+
+        escribir(
+            "TELEFONO: " + texto(venta.client_phone)
+        );
+
+    }
+
+    if (texto(venta.seller_name)) {
+
+        escribir(
+            "ATENDIO: " + texto(venta.seller_name)
+        );
+
+    }
+
+    escribir(
+        "CONDICION: " +
+        (texto(venta.pago_condicion) || "No registrada")
+    );
+
+    escribir(
+        "FORMA DE PAGO: " +
+        (texto(venta.pago_forma) || "No registrada")
+    );
+
+    escribir(
+        "METODO DE PAGO: " +
+        (texto(venta.pago_tipo) || "No registrado")
+    );
+
+    if (texto(venta.bank_reference)) {
+
+        escribir(
+            "REFERENCIA: " + texto(venta.bank_reference)
+        );
+
+    }
+
+    escribir(separador);
+
+    // ARTÍCULOS DE LA VENTA
+
+    ticket.alinear(C.CENTRO);
+    ticket.enfatizar(true);
+
+    escribir("ARTICULOS");
+
+    ticket.enfatizar(false);
+    ticket.alinear(C.IZQUIERDA);
+
+    articulos.forEach(function(a) {
+
+        let descripcion = texto(a.descripcion) ||
+            "ARTICULO";
+
+        if (texto(a.manual_code)) {
+
+            descripcion += " [" +
+                texto(a.manual_code) + "]";
+
+        }
+
+        ticket.enfatizar(true);
+
+        escribir(descripcion);
+
+        ticket.enfatizar(false);
+
+        const unidad = texto(a.unidad);
+
+        const detalle = cantidad(a.quantity) +
+            (unidad && unidad !== "-" ? " " + unidad : "") +
+            " x " + dinero(a.price);
+
+        linea(
+            detalle,
+            dinero(a.total)
+        );
+
     });
+
+    escribir(separador);
+
+    // TOTALES
+
+    // TOTALES
+
+    ticket.tamanoFuente(1, 2);
+    ticket.enfatizar(true);
+
+    linea(
+        "TOTAL",
+        dinero(venta.total_amount)
+    );
+
+    ticket.enfatizar(false);
+    ticket.tamanoFuente(1, 1);
+
+    const abonado = numero(venta.pagado_total);
+
+    linea(
+        abonado !== null
+            ? "Total abonado"
+            : "Pago inicial",
+
+        dinero(
+            abonado !== null
+                ? abonado
+                : venta.initial_paid,
+            false
+        )
+    );
+
+    ticket.enfatizar(true);
+
+    linea(
+        "Saldo pendiente",
+        dinero(venta.saldo_ticket, false)
+    );
+
+    ticket.alinear(C.CENTRO);
+
+    const saldo = numero(venta.saldo_ticket);
+
+    escribir(
+        saldo === null
+            ? "SALDO NO DISPONIBLE"
+            : (
+                saldo <= 0
+                    ? "PAGADO"
+                    : "PENDIENTE DE PAGO"
+            )
+    );
+
+    ticket.enfatizar(false);
+
+    escribir(separador);
+
+    // CÓDIGO QR DE CONSULTA
+
+    let urlQR;
+
+    try {
+
+        urlQR = new URL(venta.qr_url);
+
+        const token = urlQR.searchParams.get("ticket");
+
+        if (
+            urlQR.protocol !== "https:" ||
+            !token ||
+            !/^[A-Za-z0-9_-]{22}$/.test(token)
+        ) {
+
+            throw new Error("URL inválida.");
+
+        }
+
+    } catch (error) {
+
+        throw new Error(
+            "El ticket no tiene un QR de consulta válido."
+        );
+
+    }
+
+    if (
+        typeof datos.qr_base64 !== "string" ||
+        !datos.qr_base64
+    ) {
+
+        throw new Error(
+            "No se recibió la imagen del código QR."
+        );
+
+    }
+
+    ticket.imagen(
+        datos.qr_base64,
+        config.ancho === 58 ? 200 : 224,
+        config.algoritmo,
+        false
+    );
+
+    ticket.enfatizar(true);
+
+    escribir("Consulta tu compra");
+
+    ticket.enfatizar(false);
+
+    // PIE DEL TICKET
+
+    escribir("Gracias por su preferencia");
+
+    escribir(
+        "Carretera a Yucudaa km 34.5, " +
+        "San Martin Huamelulpam, Tlaxiaco, Oaxaca"
+    );
+
+    escribir("Este documento no es una factura.");
+
+    ticket.alinear(C.IZQUIERDA);
+
+    // AVANCE FINAL DEL PAPEL
+
+    if (config.avance > 0) {
+
+        ticket.avanzar(config.avance);
+
+    }
+
+    // CORTE DE PAPEL
+
+    if (config.corte === "PARCIAL") {
+
+        ticket.corteParcial();
+
+    } else if (config.corte === "COMPLETO") {
+
+        ticket.corte();
+
+    }
+
+    return ticket;
+
 }
 
 async function imprimirTicketDirecto(
@@ -10315,112 +11203,204 @@ async function imprimirTicketDirecto(
         );
 
         return false;
+
     }
 
-    if (state.imprimiendoTicket) return false;
+    if (state.imprimiendoTicket) {
+
+        return false;
+
+    }
 
     state.imprimiendoTicket = true;
 
+    let envioIniciado = false;
+
     try {
 
-        let ticket = null;
+        if (typeof Impresora !== "function") {
 
-const ancho = anchoTicketVenta();
+            throw new Error(
+                "No se cargó el módulo de impresión térmica."
+            );
 
-// REUTILIZAR EL PDF SI COINCIDE EL ANCHO DEL PAPEL
-
-if (
-    resultadoVenta?.ticket_pdf &&
-    Number(resultadoVenta.ticket_pdf.ancho) === Number(ancho)
-) {
-
-    ticket = validarPdfTicket(
-        resultadoVenta.ticket_pdf,
-        idVenta,
-        ancho
-    );
-
-        } else {
-
-            // SI FALLÓ EL PDF, NO VOLVER A REGISTRAR LA VENTA
-
-            if (resultadoVenta?.ticket_error) {
-
-                const respuesta = await Swal.fire({
-
-                    icon: "warning",
-
-                    title: "Venta registrada",
-
-                    text: resultadoVenta.ticket_error,
-
-                    showCancelButton: true,
-
-                    confirmButtonText: "Reintentar ticket",
-
-                    cancelButtonText: "Cerrar",
-
-                    confirmButtonColor: "#086b47"
-                });
-
-                if (!respuesta.isConfirmed) {
-                    return false;
-                }
-            }
-
-            // GENERAR PDF PARA REIMPRESIONES
-
-            ticket = await solicitarPdfTicket(
-    idVenta,
-    ancho
-);
         }
 
-        // VERIFICAR IMPRESIONES DE VENTAS DUPLICADAS
+        // CONSULTAR IMPRESORAS DISPONIBLES
 
-        if (resultadoVenta?.duplicada === true) {
+        Swal.fire({
 
-            const respuesta = await Swal.fire({
+            title: "Conectando con impresoras",
 
-                icon: "info",
+            text: "Consultando el servicio de impresión local.",
 
-                title: "Venta ya registrada",
+            allowOutsideClick: false,
 
-                text: "¿Deseas volver a imprimir el ticket?",
+            allowEscapeKey: false,
 
-                showCancelButton: true,
+            showConfirmButton: false,
 
-                confirmButtonText: "Imprimir ticket",
+            didOpen: function() {
 
-                cancelButtonText: "Cerrar",
+                Swal.showLoading();
 
-                confirmButtonColor: "#086b47"
+            }
+
+        });
+
+        const impresoras = await Impresora.obtenerImpresoras();
+
+        if (!impresoras.length) {
+
+            throw new Error(
+                "No hay impresoras disponibles. " +
+                "Verifica la conexión de tu impresora."
+            );
+
+        }
+
+        // CONFIGURAR IMPRESIÓN
+
+        const config = await configurarImpresionTicket(
+            impresoras,
+            resultadoVenta?.duplicada === true
+        );
+
+        if (!config) {
+
+            return false;
+
+        }
+
+        // CONSULTAR INFORMACIÓN DE LA VENTA
+
+        Swal.fire({
+
+            title: "Preparando ticket",
+
+            text: "Consultando los datos de la venta.",
+
+            allowOutsideClick: false,
+
+            allowEscapeKey: false,
+
+            showConfirmButton: false,
+
+            didOpen: function() {
+
+                Swal.showLoading();
+
+            }
+
+        });
+
+        const datos = await solicitarDatosTicket(
+            idVenta,
+            config
+        );
+
+        // CONSTRUIR TICKET
+
+        const ticket = generarTicketTermico(
+            datos,
+            config
+        );
+
+        // PREPARAR EL TRABAJO DE IMPRESIÓN
+
+        const trabajo = new Impresora();
+
+        for (let i = 0; i < config.copias; i++) {
+
+            ticket.operaciones.forEach(function(operacion) {
+
+                trabajo.agregar(
+                    operacion.nombre,
+                    ...operacion.argumentos
+                );
+
             });
 
-            if (!respuesta.isConfirmed) {
-                return false;
-            }
         }
 
-        // IMPRIMIR PDF SIN VISTA PREVIA
+        // ENVIAR TODAS LAS COPIAS
 
-        await imprimirPdfTicket(ticket);
+        Swal.fire({
+
+            title: "Enviando a impresora",
+
+            text: config.copias === 1
+                ? "Enviando ticket de " + config.ancho + " mm."
+                : "Enviando " + config.copias + " copias.",
+
+            allowOutsideClick: false,
+
+            allowEscapeKey: false,
+
+            showConfirmButton: false,
+
+            didOpen: function() {
+
+                Swal.showLoading();
+
+            }
+
+        });
+
+        envioIniciado = true;
+
+        await trabajo.imprimirEnImpresora(
+            config.impresora
+        );
+
+        // CONFIRMACIÓN DEL ENVÍO
+
+        Swal.fire({
+
+            toast: true,
+
+            position: "top-end",
+
+            icon: "success",
+
+            title: config.copias === 1
+                ? "Ticket enviado a la impresora"
+                : config.copias + " copias enviadas",
+
+            showConfirmButton: false,
+
+            timer: 2800,
+
+            timerProgressBar: true
+
+        });
 
         return true;
 
     } catch (error) {
 
+        const mensaje = error.responseJSON?.answer ||
+            error.message ||
+            "No fue posible completar la impresión.";
+
         await Swal.fire({
 
             icon: "warning",
 
-            title: "No se pudo preparar el ticket",
+            title: envioIniciado
+                ? "Impresión no confirmada"
+                : "No se pudo enviar el ticket",
 
-            text: error.responseJSON?.answer ||
-                error.message ||
-                "Consulta la venta desde el historial.",
+            text: mensaje +
+                " La venta permanece registrada." +
+                (
+                    envioIniciado
+                        ? " Revisa si salió el ticket antes de reintentar."
+                        : ""
+                ),
 
             confirmButtonColor: "#086b47"
+
         });
 
         return false;
@@ -10428,7 +11408,9 @@ if (
     } finally {
 
         state.imprimiendoTicket = false;
+
     }
+
 }
 
 async function abrirTicketVenta(idVenta) {
