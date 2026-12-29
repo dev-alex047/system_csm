@@ -9834,13 +9834,186 @@ async function configurarImpresionTicket() {
     let impresoras = [];
     let ocupado = false;
 
-    // VALIDAR PREFERENCIAS
+    // DETECTAR SISTEMA OPERATIVO
+
+    const ua = navigator.userAgent || "";
+
+    const plataforma =
+        navigator.userAgentData?.platform ||
+        navigator.platform ||
+        "";
+
+    const actual =
+        /iPhone|iPad|iPod/i.test(ua) ||
+        (/Mac/i.test(plataforma) && navigator.maxTouchPoints > 1)
+            ? "IOS"
+            : /Android/i.test(ua + " " + plataforma)
+                ? "ANDROID"
+                : /Win/i.test(plataforma)
+                    ? "WINDOWS"
+                    : /Mac/i.test(plataforma)
+                        ? "MAC"
+                        : /Linux/i.test(plataforma)
+                            ? "LINUX"
+                            : "OTRO";
+
+    const sistemas = {
+        WINDOWS: ["Windows", "windows"],
+        MAC: ["macOS", "apple"],
+        ANDROID: ["Android", "android2"],
+        IOS: ["iOS", "phone"],
+        LINUX: ["Linux", "pc-display"],
+        OTRO: ["Otro", "laptop"]
+    };
+
+    const permitidos = {
+        WINDOWS: ["SERIAL", "USB", "LOCAL"],
+        MAC: ["SERIAL", "USB"],
+        ANDROID: ["USB", "LOCAL"],
+        IOS: [],
+        LINUX: ["SERIAL", "USB", "LOCAL"],
+        OTRO: ["SERIAL", "USB"]
+    };
+
+    const modos = {
+        SERIAL: [
+            "Serial / Bluetooth",
+            "plug",
+            "Sin servicio local · SPP"
+        ],
+        USB: [
+            "USB directo",
+            "usb-symbol",
+            "Impresora USB compatible"
+        ],
+        LOCAL: [
+            "Servicio local",
+            "hdd-network",
+            "Requiere aplicación instalada"
+        ]
+    };
+
+    let sistema = actual;
+
+    // GENERAR TARJETAS SELECCIONABLES
+
+    function tarjetas(grupo, datos) {
+
+        return Object.entries(datos).map(([valor, d]) => `
+            <div class="csm-opcion" data-opcion="${valor}">
+
+                <input type="radio"
+                       class="btn-check"
+                       name="${grupo}"
+                       id="${grupo}_${valor}"
+                       value="${valor}"
+                       autocomplete="off">
+
+                <label class="csm-tarjeta"
+                       for="${grupo}_${valor}">
+
+                    <i class="bi bi-${d[1]}"
+                       aria-hidden="true"></i>
+
+                    <span>
+                        <strong>${d[0]}</strong>
+                        ${d[2] ? `<small>${d[2]}</small>` : ""}
+                    </span>
+
+                </label>
+
+            </div>
+        `).join("");
+
+    }
+
+    const elegir = nombre =>
+        $("input[name='" + nombre + "']:checked").val() || "";
+
+    // VALIDAR COMPATIBILIDAD DEL NAVEGADOR
+
+    function disponible(modo) {
+
+        return sistema === actual &&
+            (permitidos[sistema] || []).includes(modo) &&
+            window.isSecureContext &&
+            (
+                modo === "LOCAL" ||
+                ImpresoraDirecta.disponible(modo)
+            );
+
+    }
+
+    function vinculada() {
+
+        const modo = elegir("csmModo");
+
+        if (!disponible(modo)) return false;
+
+        return modo === "LOCAL"
+            ? impresoras.some(
+                i => i.id === $("#csmImpresoraLocal").val()
+            )
+            : dispositivo?.modo === modo &&
+                dispositivo.equipo.connected !== false;
+
+    }
+
+    // ACTUALIZAR ESTADO DE LOS BOTONES
+
+    function actualizarControles() {
+
+        const modo = elegir("csmModo");
+
+        $("input[name='csmModo']").each(function() {
+
+            this.disabled =
+                ocupado || !disponible(this.value);
+
+        });
+
+        $("#csmBuscar").prop(
+            "disabled",
+            ocupado || !disponible(modo)
+        );
+
+        $("#csmPrueba").prop(
+            "disabled",
+            ocupado || !vinculada()
+        );
+
+        Swal.getConfirmButton().disabled =
+            ocupado || !vinculada();
+
+        Swal.getCancelButton().disabled = ocupado;
+
+    }
+
+    function bloquear(valor) {
+
+        ocupado = valor;
+
+        $(Swal.getHtmlContainer())
+            .find("select, input, button")
+            .prop("disabled", valor);
+
+        actualizarControles();
+
+    }
+
+    // OBTENER PREFERENCIAS DEL FORMULARIO
 
     function leerFormulario() {
 
-        const modo = String(
-            $("#csmModo").val() || ""
-        );
+        const modo = elegir("csmModo");
+
+        if (!vinculada()) {
+
+            throw new Error(
+                "Selecciona una impresora compatible."
+            );
+
+        }
 
         const c = {
 
@@ -9854,18 +10027,12 @@ async function configurarImpresionTicket() {
                 ? String($("#csmImpresoraLocal").val() || "")
                 : "",
 
-            ancho: Number($("#csmAncho").val()),
-
+            ancho: Number(elegir("csmAncho")),
             columnas: Number($("#csmColumnas").val()),
-
             copias: Number($("#csmCopias").val()),
-
             corte: $("#csmCorte").val(),
-
             logo: $("#csmLogo").is(":checked"),
-
             avance: Number($("#csmAvance").val()),
-
             velocidad: Number($("#csmVelocidad").val()),
 
             algoritmo: modo === "LOCAL"
@@ -9885,44 +10052,125 @@ async function configurarImpresionTicket() {
 
         }
 
-        if (
-            modo === "LOCAL" &&
-            !impresoras.some(i => i.id === c.impresora)
-        ) {
-
-            throw new Error(
-                "Selecciona una impresora del servicio local."
-            );
-
-        }
-
-        if (
-            modo !== "LOCAL" &&
-            dispositivo?.modo !== modo
-        ) {
-
-            throw new Error(
-                "Selecciona una impresora en el navegador."
-            );
-
-        }
-
         return c;
 
     }
 
-    // BLOQUEAR CONTROLES DURANTE LA CONEXIÓN
+    // AJUSTAR COLUMNAS SEGÚN EL PAPEL
 
-    function bloquear(valor) {
+    function columnas(preferencia) {
 
-        ocupado = valor;
+        const valores = elegir("csmAncho") === "58"
+            ? [24, 32]
+            : [32, 42, 48];
 
-        $(Swal.getHtmlContainer())
-            .find("select, input, button")
-            .prop("disabled", valor);
+        const $lista = $("#csmColumnas").empty();
 
-        Swal.getConfirmButton().disabled = valor;
-        Swal.getCancelButton().disabled = valor;
+        valores.forEach(function(n) {
+
+            $lista.append(new Option(n, n));
+
+        });
+
+        $lista.val(String(
+            valores.includes(preferencia)
+                ? preferencia
+                : valores[valores.length - 1]
+        ));
+
+    }
+
+    // ACTUALIZAR MÉTODO DE CONEXIÓN
+
+    function actualizarModo() {
+
+        const modo = elegir("csmModo");
+
+        dispositivo =
+            dispositivo?.modo === modo &&
+            sistema === actual
+                ? dispositivo
+                : null;
+
+        impresoras = [];
+
+        $("#csmImpresoraLocal")
+            .empty()
+            .addClass("d-none");
+
+        $("#csmVelocidadBox").toggleClass(
+            "d-none",
+            modo !== "SERIAL"
+        );
+
+        $("#csmAlgoritmoBox, #csmDescarga").toggleClass(
+            "d-none",
+            modo !== "LOCAL"
+        );
+
+        $("#csmEstado").text(
+
+            sistema !== actual
+                ? "Abre SM Corp desde el equipo seleccionado."
+
+                : sistema === "IOS"
+                    ? "En iPhone y iPad utiliza la opción PDF."
+
+                    : !disponible(modo)
+                        ? "No hay una conexión compatible en este navegador."
+
+                        : dispositivo
+                            ? "Dispositivo autorizado. Realiza una prueba."
+
+                            : "Conecta y enciende la impresora antes de seleccionarla."
+
+        );
+
+        $("#csmPreferencias, #csmBuscar").toggleClass(
+            "d-none",
+            !disponible(modo)
+        );
+
+        actualizarControles();
+
+    }
+
+    // ACTUALIZAR SISTEMA OPERATIVO
+
+    function actualizarSistema(preferencia) {
+
+        sistema = elegir("csmSistema");
+
+        $("#csmModos .csm-opcion").each(function() {
+
+            const mostrar = permitidos[sistema].includes(
+                $(this).attr("data-opcion")
+            );
+
+            $(this).toggleClass("d-none", !mostrar);
+
+        });
+
+        $("#csmModos").toggleClass(
+            "d-none",
+            !permitidos[sistema].length
+        );
+
+        const opciones = permitidos[sistema].filter(disponible);
+
+        const modo = opciones.includes(preferencia)
+            ? preferencia
+            : opciones[0];
+
+        $("input[name='csmModo']").prop("checked", false);
+
+        if (modo) {
+
+            $("#csmModo_" + modo).prop("checked", true);
+
+        }
+
+        actualizarModo();
 
     }
 
@@ -9932,54 +10180,49 @@ async function configurarImpresionTicket() {
             ? await dispositivoTicketActual(anterior)
             : null;
 
+        const equipos = Object.fromEntries(
+            Object.entries(sistemas).filter(([id]) =>
+                ["WINDOWS", "MAC", "ANDROID", "IOS", actual].includes(id)
+            )
+        );
+
         const r = await Swal.fire({
 
             title: "Impresora de tickets",
 
-            width: "520px",
+            width: "600px",
+
+            customClass: {
+                popup: "csm-printer-popup"
+            },
 
             html: `
-                <div class="text-start">
+                <div class="csm-printer text-start">
 
-                    <label for="csmModo"
-                           class="form-label fw-semibold">
-                        Tipo de conexión
-                    </label>
+                    <fieldset class="mb-3">
 
-                    <select id="csmModo"
-                            class="form-select mb-2">
+                        <legend>Sistema operativo</legend>
 
-                        <option value="SERIAL">
-                            USB serial / Bluetooth SPP
-                        </option>
+                        <div class="csm-sistemas">
+                            ${tarjetas("csmSistema", equipos)}
+                        </div>
 
-                        <option value="USB">
-                            USB directo (WebUSB)
-                        </option>
+                    </fieldset>
 
-                        <option value="LOCAL">
-                            Servicio de impresión local
-                        </option>
+                    <fieldset id="csmModos" class="mb-3">
 
-                    </select>
+                        <legend>Tipo de conexión</legend>
 
-                    <div id="csmAyuda"
-                         class="small text-secondary mb-2">
-                    </div>
+                        <div class="csm-modos">
+                            ${tarjetas("csmModo", modos)}
+                        </div>
 
-                    <div id="csmDescarga"
-                         class="d-none mb-3">
+                    </fieldset>
 
-                        <a href="https://parzibyte.me/http-esc-pos-desktop-docs/es/guia/descargar.html"
-                           target="_blank"
-                           rel="noopener noreferrer"
-                           class="small text-success">
-
-                            <i class="bi bi-download me-1"></i>
-                            Descargar servicio de impresión
-
-                        </a>
-
+                    <div id="csmEstado"
+                         class="csm-estado mb-2"
+                         role="status"
+                         aria-live="polite">
                     </div>
 
                     <button type="button"
@@ -9996,203 +10239,220 @@ async function configurarImpresionTicket() {
                             aria-label="Impresora del sistema">
                     </select>
 
-                    <div id="csmEstado"
-                         class="alert alert-light border small mb-3"
-                         role="status"
-                         aria-live="polite">
+                    <div id="csmDescarga"
+                         class="d-none mb-3">
+
+                        <a href="https://parzibyte.me/http-esc-pos-desktop-docs/es/guia/descargar.html"
+                           target="_blank"
+                           rel="noopener noreferrer"
+                           class="small link-success">
+
+                            <i class="bi bi-download me-1"></i>
+                            Descargar servicio compatible
+
+                        </a>
+
                     </div>
 
-                    <div class="row g-3">
+                    <div id="csmPreferencias">
 
-                        <div class="col-6">
+                        <fieldset class="mb-3">
 
-                            <label for="csmAncho"
-                                   class="form-label fw-semibold">
+                            <legend>Tamaño del papel</legend>
 
-                                Ancho del papel
+                            <div class="csm-papel">
 
-                            </label>
+                                ${tarjetas("csmAncho", {
 
-                            <select id="csmAncho"
-                                    class="form-select">
+                                    58: [
+                                        "58 mm",
+                                        "receipt",
+                                        "Compacto"
+                                    ],
 
-                                <option value="58">58 mm</option>
-                                <option value="80">80 mm</option>
+                                    80: [
+                                        "80 mm",
+                                        "receipt-cutoff",
+                                        "Ancho"
+                                    ]
 
-                            </select>
-
-                        </div>
-
-                        <div class="col-6">
-
-                            <label for="csmCopias"
-                                   class="form-label fw-semibold">
-
-                                Copias
-
-                            </label>
-
-                            <select id="csmCopias"
-                                    class="form-select">
-
-                                <option value="1">1 copia</option>
-                                <option value="2">2 copias</option>
-                                <option value="3">3 copias</option>
-                                <option value="4">4 copias</option>
-                                <option value="5">5 copias</option>
-
-                            </select>
-
-                        </div>
-
-                        <div class="col-12">
-
-                            <label for="csmCorte"
-                                   class="form-label">
-
-                                Corte de papel
-
-                            </label>
-
-                            <select id="csmCorte"
-                                    class="form-select">
-
-                                <option value="NINGUNO">
-                                    Sin corte automático
-                                </option>
-
-                                <option value="PARCIAL">
-                                    Corte parcial
-                                </option>
-
-                                <option value="COMPLETO">
-                                    Corte completo
-                                </option>
-
-                            </select>
-
-                        </div>
-
-                        <div class="col-12">
-
-                            <div class="form-check form-switch">
-
-                                <input type="checkbox"
-                                       id="csmLogo"
-                                       class="form-check-input">
-
-                                <label for="csmLogo"
-                                       class="form-check-label">
-
-                                    Incluir logotipo
-
-                                </label>
+                                })}
 
                             </div>
 
-                        </div>
+                        </fieldset>
 
-                    </div>
-
-                    <details class="mt-3">
-
-                        <summary class="text-secondary small">
-
-                            Configuración avanzada
-
-                        </summary>
-
-                        <div class="row g-3 mt-1">
+                        <div class="row g-3">
 
                             <div class="col-6">
 
-                                <label for="csmColumnas"
-                                       class="form-label small">
-
-                                    Caracteres por línea
-
+                                <label for="csmCopias"
+                                       class="form-label">
+                                    Copias por venta
                                 </label>
 
-                                <select id="csmColumnas"
+                                <select id="csmCopias"
                                         class="form-select">
+
+                                    ${[1, 2, 3, 4, 5].map(n => `
+                                        <option value="${n}">
+                                            ${n} ${n === 1 ? "copia" : "copias"}
+                                        </option>
+                                    `).join("")}
+
                                 </select>
 
                             </div>
 
                             <div class="col-6">
 
-                                <label for="csmAvance"
-                                       class="form-label small">
-
-                                    Avance final (líneas)
-
+                                <label for="csmCorte"
+                                       class="form-label">
+                                    Corte de papel
                                 </label>
 
-                                <input id="csmAvance"
-                                       class="form-control"
-                                       type="number"
-                                       min="0"
-                                       max="8"
-                                       step="1">
-
-                            </div>
-
-                            <div class="col-12"
-                                 id="csmVelocidadBox">
-
-                                <label for="csmVelocidad"
-                                       class="form-label small">
-
-                                    Velocidad serial (bps)
-
-                                </label>
-
-                                <select id="csmVelocidad"
+                                <select id="csmCorte"
                                         class="form-select">
 
-                                    <option>9600</option>
-                                    <option>19200</option>
-                                    <option>38400</option>
-                                    <option>57600</option>
-                                    <option>115200</option>
+                                    <option value="NINGUNO">
+                                        Manual
+                                    </option>
+
+                                    <option value="PARCIAL">
+                                        Parcial
+                                    </option>
+
+                                    <option value="COMPLETO">
+                                        Completo
+                                    </option>
 
                                 </select>
 
                             </div>
 
-                            <div class="col-12"
-                                 id="csmAlgoritmoBox">
+                            <div class="col-12">
 
-                                <label for="csmAlgoritmo"
-                                       class="form-label small">
+                                <div class="form-check form-switch">
 
-                                    Compatibilidad de imágenes
+                                    <input type="checkbox"
+                                           id="csmLogo"
+                                           class="form-check-input">
 
-                                </label>
+                                    <label for="csmLogo"
+                                           class="form-check-label">
 
-                                <select id="csmAlgoritmo"
-                                        class="form-select">
+                                        Incluir logotipo
 
-                                    <option value="0">Raster</option>
-                                    <option value="1">Bit Image</option>
-                                    <option value="2">NV Graphics</option>
+                                    </label>
 
-                                </select>
+                                </div>
 
                             </div>
 
                         </div>
 
-                    </details>
+                        <details class="csm-avanzado mt-3">
 
-                    <button type="button"
-                            class="btn btn-outline-secondary w-100 mt-3"
-                            id="csmPrueba">
+                            <summary>Ajustes avanzados</summary>
 
-                        <i class="bi bi-printer me-1"></i>
-                        Imprimir prueba
+                            <div class="row g-3 mt-1">
 
-                    </button>
+                                <div class="col-6">
+
+                                    <label for="csmColumnas"
+                                           class="form-label">
+                                        Caracteres por línea
+                                    </label>
+
+                                    <select id="csmColumnas"
+                                            class="form-select">
+                                    </select>
+
+                                    <small>
+                                        Según el cabezal de impresión.
+                                    </small>
+
+                                </div>
+
+                                <div class="col-6">
+
+                                    <label for="csmAvance"
+                                           class="form-label">
+                                        Avance final
+                                    </label>
+
+                                    <input id="csmAvance"
+                                           class="form-control"
+                                           type="number"
+                                           min="0"
+                                           max="8"
+                                           step="1">
+
+                                    <small>
+                                        Líneas en blanco para facilitar el corte.
+                                    </small>
+
+                                </div>
+
+                                <div id="csmVelocidadBox"
+                                     class="col-12">
+
+                                    <label for="csmVelocidad"
+                                           class="form-label">
+
+                                        Velocidad serial (bps)
+
+                                    </label>
+
+                                    <select id="csmVelocidad"
+                                            class="form-select">
+
+                                        ${[9600, 19200, 38400, 57600, 115200]
+                                            .map(n => `
+                                                <option value="${n}">
+                                                    ${n}
+                                                </option>
+                                            `).join("")}
+
+                                    </select>
+
+                                </div>
+
+                                <div id="csmAlgoritmoBox"
+                                     class="col-12">
+
+                                    <label for="csmAlgoritmo"
+                                           class="form-label">
+
+                                        Compatibilidad de imágenes
+
+                                    </label>
+
+                                    <select id="csmAlgoritmo"
+                                            class="form-select">
+
+                                        <option value="0">Raster</option>
+                                        <option value="1">Bit Image</option>
+                                        <option value="2">NV Graphics</option>
+
+                                    </select>
+
+                                </div>
+
+                            </div>
+
+                        </details>
+
+                        <button type="button"
+                                id="csmPrueba"
+                                class="btn btn-outline-secondary w-100 mt-3">
+
+                            <i class="bi bi-printer me-1"></i>
+                            Imprimir prueba
+
+                        </button>
+
+                    </div>
 
                 </div>
             `,
@@ -10207,19 +10467,14 @@ async function configurarImpresionTicket() {
 
             didOpen: function() {
 
-                const modo = anterior?.modo || (
-                    ImpresoraDirecta.disponible("SERIAL")
-                        ? "SERIAL"
-                        : ImpresoraDirecta.disponible("USB")
-                            ? "USB"
-                            : "LOCAL"
-                );
+                // RECUPERAR PREFERENCIAS
 
-                $("#csmModo").val(modo);
+                $("#csmSistema_" + actual)
+                    .prop("checked", true);
 
-                $("#csmAncho").val(
-                    String(anterior?.ancho || anchoTicketVenta())
-                );
+                $("#csmAncho_" + (
+                    anterior?.ancho || anchoTicketVenta()
+                )).prop("checked", true);
 
                 $("#csmCopias").val(
                     String(anterior?.copias || 1)
@@ -10246,104 +10501,50 @@ async function configurarImpresionTicket() {
                     String(anterior?.algoritmo || 0)
                 );
 
-                // COLUMNAS SEGÚN EL ANCHO
-
-                function columnas(preferencia) {
-
-                    const valores = Number($("#csmAncho").val()) === 58
-                        ? [24, 32]
-                        : [32, 42, 48];
-
-                    $("#csmColumnas").empty();
-
-                    valores.forEach(function(n) {
-
-                        $("#csmColumnas").append(
-                            new Option(n, n)
-                        );
-
-                    });
-
-                    $("#csmColumnas").val(String(
-                        valores.includes(preferencia)
-                            ? preferencia
-                            : valores[valores.length - 1]
-                    ));
-
-                }
-
-                // ACTUALIZAR MÉTODO DE CONEXIÓN
-
-                function actualizarModo() {
-
-                    const m = $("#csmModo").val();
-
-                    $("#csmImpresoraLocal")
-                        .addClass("d-none")
-                        .empty();
-
-                    $("#csmVelocidadBox").toggleClass(
-                        "d-none",
-                        m !== "SERIAL"
-                    );
-
-                    $("#csmAlgoritmoBox, #csmDescarga").toggleClass(
-                        "d-none",
-                        m !== "LOCAL"
-                    );
-
-                    if (dispositivo?.modo !== m) {
-
-                        dispositivo = null;
-
-                    }
-
-                    impresoras = [];
-
-                    $("#csmAyuda").text(
-                        m === "LOCAL"
-                            ? "Requiere ejecutar el servicio de impresión."
-                            : ImpresoraDirecta.disponible(m)
-                                ? "Selecciona una impresora ESC/POS compatible."
-                                : "Conexión no disponible. Usa Chrome o Edge compatible."
-                    );
-
-                    $("#csmEstado").text(
-                        dispositivo
-                            ? "Dispositivo autorizado. Puedes realizar una prueba."
-                            : "Selecciona una impresora para continuar."
-                    );
-
-                }
-
                 columnas(anterior?.columnas);
-                actualizarModo();
 
-                $("#csmAncho").on("change", function() {
+                actualizarSistema(anterior?.modo);
 
-                    columnas();
+                // EVENTOS DE LAS TARJETAS
 
-                });
+                $("input[name='csmSistema']").on(
+                    "change",
+                    () => actualizarSistema()
+                );
 
-                $("#csmModo").on(
+                $("input[name='csmModo']").on(
                     "change",
                     actualizarModo
+                );
+
+                $("input[name='csmAncho']").on(
+                    "change",
+                    () => columnas()
+                );
+
+                $("#csmImpresoraLocal").on(
+                    "change",
+                    actualizarControles
                 );
 
                 // SELECCIONAR IMPRESORA
 
                 $("#csmBuscar").on("click", async function() {
 
-                    const m = $("#csmModo").val();
+                    const modo = elegir("csmModo");
+
+                    if (!disponible(modo) || ocupado) return;
 
                     bloquear(true);
+
                     Swal.resetValidationMessage();
 
                     try {
 
-                        if (m === "LOCAL") {
+                        if (modo === "LOCAL") {
 
-                            impresoras = await Impresora.obtenerImpresoras();
+                            impresoras =
+                                await Impresora.obtenerImpresoras();
 
                             const $lista = $("#csmImpresoraLocal")
                                 .empty()
@@ -10359,10 +10560,15 @@ async function configurarImpresionTicket() {
 
                                 $lista.append(
                                     new Option(
-                                        i.tipo === "BLUETOOTH"
-                                            ? i.nombre + " · " + i.id
-                                            : i.nombre,
+
+                                        i.nombre + (
+                                            i.tipo === "BLUETOOTH"
+                                                ? " · " + i.id
+                                                : ""
+                                        ),
+
                                         i.id
+
                                     )
                                 );
 
@@ -10383,17 +10589,20 @@ async function configurarImpresionTicket() {
                             }
 
                             $("#csmEstado").text(
+
                                 impresoras.length
-                                    ? "Selecciona la impresora del sistema."
-                                    : "El servicio responde, pero no encontró impresoras."
+                                    ? "Selecciona una impresora del servicio local."
+                                    : "No se encontraron impresoras."
+
                             );
 
                         } else {
 
-                            dispositivo = await ImpresoraDirecta.seleccionar(m);
+                            dispositivo =
+                                await ImpresoraDirecta.seleccionar(modo);
 
                             $("#csmEstado").text(
-                                "Dispositivo autorizado. Realiza una prueba de impresión."
+                                "Dispositivo autorizado. Realiza una prueba."
                             );
 
                         }
@@ -10401,6 +10610,7 @@ async function configurarImpresionTicket() {
                     } catch (error) {
 
                         dispositivo = null;
+
                         impresoras = [];
 
                         $("#csmImpresoraLocal")
@@ -10408,10 +10618,12 @@ async function configurarImpresionTicket() {
                             .addClass("d-none");
 
                         $("#csmEstado").text(
+
                             error.name === "NotFoundError"
-                                ? "No se seleccionó ninguna impresora."
+                                ? "No seleccionaste ninguna impresora."
                                 : error.message ||
                                     "No se pudo seleccionar la impresora."
+
                         );
 
                     } finally {
@@ -10422,16 +10634,20 @@ async function configurarImpresionTicket() {
 
                 });
 
-                // IMPRIMIR PRUEBA
+                // IMPRIMIR TICKET DE PRUEBA
 
                 $("#csmPrueba").on("click", async function() {
 
-                    Swal.resetValidationMessage();
+                    if (ocupado || !vinculada()) return;
+
                     bloquear(true);
+
+                    Swal.resetValidationMessage();
 
                     try {
 
                         const c = leerFormulario();
+
                         const t = new Impresora();
 
                         t.iniciar()
@@ -10445,19 +10661,26 @@ async function configurarImpresionTicket() {
                             .escribirLinea("Papel: " + c.ancho + " mm")
                             .alinear(0)
                             .escribirLinea(
-                                "1234567890".repeat(5).slice(0, c.columnas)
+                                "1234567890".repeat(5)
+                                    .slice(0, c.columnas)
                             );
 
                         if (c.avance) {
+
                             t.avanzar(c.avance);
+
                         }
 
                         if (c.corte === "PARCIAL") {
+
                             t.corteParcial();
+
                         }
 
                         if (c.corte === "COMPLETO") {
+
                             t.corte();
+
                         }
 
                         await enviarTrabajoTicket(
@@ -10473,8 +10696,13 @@ async function configurarImpresionTicket() {
                     } catch (error) {
 
                         $("#csmEstado").text(
-                            (error.message || "No se pudo confirmar la prueba.") +
+
+                            (
+                                error.message ||
+                                "Prueba no confirmada."
+                            ) +
                             " Revisa la impresora antes de reintentar."
+
                         );
 
                     } finally {
@@ -10497,9 +10725,7 @@ async function configurarImpresionTicket() {
 
                 } catch (error) {
 
-                    Swal.showValidationMessage(
-                        error.message
-                    );
+                    Swal.showValidationMessage(error.message);
 
                     return false;
 
@@ -10519,7 +10745,7 @@ async function configurarImpresionTicket() {
 
         }
 
-        // GUARDAR PREFERENCIAS DEL EQUIPO
+        // GUARDAR CONFIGURACIÓN DEL EQUIPO
 
         localStorage.setItem(
             clave,
@@ -10542,7 +10768,7 @@ async function configurarImpresionTicket() {
 
             title: "Configuración guardada",
 
-            text: "Los tickets usarán estas preferencias en este equipo.",
+            text: "Los tickets utilizarán estas preferencias en este equipo.",
 
             confirmButtonColor: "#086b47"
 
