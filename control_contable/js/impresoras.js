@@ -415,13 +415,26 @@ class Impresora {
 
     // CORTE COMPLETO
 
-    corte() {
+corte(lineas = 1) {
 
-        return this.agregar(
-            CSM_COMANDOS_IMPRESION.CORTE
+    if (
+        !Number.isInteger(lineas) ||
+        lineas < 0 ||
+        lineas > 255
+    ) {
+
+        throw new Error(
+            "El avance para el corte no es válido."
         );
 
     }
+
+    return this.agregar(
+        CSM_COMANDOS_IMPRESION.CORTE,
+        lineas
+    );
+
+}
 
     // CORTE PARCIAL
 
@@ -864,8 +877,14 @@ class ImpresoraDirecta {
 
                 case C.CORTE:
 
-                    agregar(0x1D, 0x56, 0);
-                    break;
+    if (a[0] > 0) {
+
+        agregar(0x1B, 0x64, a[0]);
+
+    }
+
+    agregar(0x1D, 0x56, 0);
+    break;
 
                 case C.CORTE_PARCIAL:
 
