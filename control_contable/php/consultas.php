@@ -26636,6 +26636,19 @@ $datos["pago_tipo"] =
             [$corp, $corp, $corp, $corp]
         );
 
+        foreach ($usuarios as &$usuario) {
+
+    if (
+        (int)$usuario["id"] === $this->usuarioOperador &&
+        $this->nombreOperador !== ""
+    ) {
+
+        $usuario["nombre"] = $this->nombreOperador;
+    }
+}
+
+unset($usuario);
+
         return [
             "hoy" => date("Y-m-d"),
             "sucursal" => $this->nombreSucursal,
@@ -26872,6 +26885,215 @@ $datos["pago_tipo"] =
         );
     }
 
+        private function carteraReporteFinanciero(
+        string $corp,
+        string $inicio,
+        string $finExclusivo
+    ): array {
+
+        $resultado = [
+            "consultado" => date("Y-m-d H:i:s"),
+            "cobrar" => [],
+            "pagar" => []
+        ];
+
+        foreach ([
+            "cobrar" => "receivables",
+            "pagar" => "payables"
+        ] as $tipo => $tabla) {
+
+            $filas = $this->filasCosteo(
+                "SELECT
+                    CASE
+                        WHEN created_at < ? THEN 'anteriores'
+                        ELSE 'periodo'
+                    END AS grupo,
+
+                    COUNT(*) AS cantidad,
+
+                    COALESCE(
+                        SUM(pending_amount), 0
+                    ) AS saldo
+
+                 FROM `$tabla`
+                 WHERE corp_id = ?
+                   AND status <> 'CANCELADO'
+                   AND pending_amount > 0
+                   AND created_at < ?
+
+                 GROUP BY grupo",
+
+                [$inicio, $corp, $finExclusivo]
+            );
+
+            $resultado[$tipo] = [
+                "periodo" => [
+                    "cantidad" => 0,
+                    "saldo" => 0
+                ],
+                "anteriores" => [
+                    "cantidad" => 0,
+                    "saldo" => 0
+                ],
+                "total" => 0
+            ];
+
+            foreach ($filas as $fila) {
+
+                $saldo = $this->centavosReporte(
+                    $fila["saldo"]
+                );
+
+                $resultado[$tipo][$fila["grupo"]] = [
+                    "cantidad" => (int)$fila["cantidad"],
+                    "saldo" => $saldo
+                ];
+
+                $resultado[$tipo]["total"] += $saldo;
+            }
+        }
+
+        return $resultado;
+    }
+
+    private function cuentasReporteFinanciero(
+        string $corp,
+        string $inicio,
+        string $finExclusivo,
+        string $caja,
+        string $usuario,
+        array $movimientos
+    ): array {
+
+        $cuentas = [];
+
+        if ($caja !== "BANCO") {
+
+            $sql = "
+                SELECT
+                    r.id,
+                    r.name AS nombre,
+                    r.current_balance AS saldo_actual,
+                    r.is_active AS activo,
+
+                    COALESCE(SUM(
+                        CASE
+                            WHEN f.type = 'IN' THEN f.amount
+                            WHEN f.type = 'OUT' THEN -f.amount
+                            ELSE 0
+                        END
+                    ), 0) AS posteriores_inicio,
+
+                    COALESCE(SUM(
+                        CASE
+                            WHEN f.created_at >= ? THEN
+                                CASE
+                                    WHEN f.type = 'IN' THEN f.amount
+                                    WHEN f.type = 'OUT' THEN -f.amount
+                                    ELSE 0
+                                END
+                            ELSE 0
+                        END
+                    ), 0) AS posteriores_fin
+
+                FROM cash_registers r
+
+                LEFT JOIN cash_flows f
+                    ON f.corp_id = r.corp_id
+                   AND f.cash_register_id = r.id
+                   AND f.created_at >= ?
+
+                WHERE r.corp_id = ?
+                  AND r.kind = 'CASH'
+            ";
+
+            $parametros = [
+                $finExclusivo,
+                $inicio,
+                $corp
+            ];
+
+            if ($caja !== "TODAS") {
+
+                $sql .= " AND r.id = ?";
+                $parametros[] = $caja;
+            }
+
+            $sql .= "
+                GROUP BY r.id,
+                         r.name,
+                         r.current_balance,
+                         r.is_active
+
+                ORDER BY r.is_active DESC, r.name ASC
+            ";
+
+            $filas = $this->filasCosteo(
+                $sql,
+                $parametros
+            );
+
+            foreach ($filas as $fila) {
+
+                $saldoActual = $this->centavosReporte(
+                    $fila["saldo_actual"]
+                );
+
+                $clave = "CAJA:" . $fila["id"];
+
+                $cuentas[$clave] = [
+                    "nombre" => $fila["nombre"],
+                    "activo" => (int)$fila["activo"],
+                    "origen" => "CAJA",
+
+                    "saldo_inicial" => $usuario === "0"
+                        ? $saldoActual - $this->centavosReporte(
+                            $fila["posteriores_inicio"]
+                        )
+                        : null,
+
+                    "entradas" => 0,
+                    "salidas" => 0,
+
+                    "saldo_final" => $usuario === "0"
+                        ? $saldoActual - $this->centavosReporte(
+                            $fila["posteriores_fin"]
+                        )
+                        : null
+                ];
+            }
+        }
+
+        if (in_array($caja, ["TODAS", "BANCO"], true)) {
+
+            $cuentas["BANCO"] = [
+                "nombre" => "Banco (sin cuenta identificada)",
+                "activo" => null,
+                "origen" => "BANCO",
+                "saldo_inicial" => null,
+                "entradas" => 0,
+                "salidas" => 0,
+                "saldo_final" => null
+            ];
+        }
+
+        foreach ($movimientos as $m) {
+
+            $clave = $m["origen"] === "CAJA"
+                ? "CAJA:" . $m["cuenta_id"]
+                : "BANCO";
+
+            if (!isset($cuentas[$clave])) {
+                continue;
+            }
+
+            $cuentas[$clave]["entradas"] += $m["entrada"];
+            $cuentas[$clave]["salidas"] += $m["salida"];
+        }
+
+        return array_values($cuentas);
+    }
+
     private function grupoMovimientoReporte(array $m): string {
 
         if (
@@ -26924,7 +27146,7 @@ $datos["pago_tipo"] =
             : "Otros egresos";
     }
 
-        public function getReporteFinanciero(array $data): array {
+    public function getReporteFinanciero(array $data): array {
 
         $transaccion = false;
 
@@ -27006,6 +27228,29 @@ $datos["pago_tipo"] =
                 );
             }
 
+            $tipoReporte = $data["tipo_reporte"] ?? "GENERAL";
+
+            if (!in_array(
+                $tipoReporte,
+                ["GENERAL", "PRODUCTOS", "CLIENTES", "MOVIMIENTOS"],
+                true
+            )) {
+
+                throw new InvalidArgumentException(
+                    "El tipo de reporte no es válido."
+                );
+            }
+
+            if (
+    $caja === "BANCO" &&
+    in_array($tipoReporte, ["PRODUCTOS", "CLIENTES"], true)
+) {
+
+    throw new InvalidArgumentException(
+        "El ranking no está disponible con el filtro bancario."
+    );
+}
+
             // MANTENER UNA LECTURA CONSISTENTE EN INNODB
 
             if (!$this->conn->begin_transaction(
@@ -27030,6 +27275,9 @@ $datos["pago_tipo"] =
                         f.created_at AS fecha,
                         'CAJA' AS origen,
                         r.name AS cuenta,
+                        f.cash_register_id AS cuenta_id,
+                        m.reference AS referencia_externa,
+                        m.id AS movimiento_contable_id,
                         f.user_id,
                         f.type AS sentido,
                         f.amount AS importe,
@@ -27112,6 +27360,9 @@ $datos["pago_tipo"] =
                         m.date AS fecha,
                         'BANCO' AS origen,
                         'Banco' AS cuenta,
+                        NULL AS cuenta_id,
+                        m.reference AS referencia_externa,
+                        m.id AS movimiento_contable_id,
                         m.user_id,
                         CASE
                             WHEN m.type = 'SALIDA' THEN 'OUT'
@@ -27218,6 +27469,16 @@ $datos["pago_tipo"] =
                 $m["grupo"] = $grupo;
                 $m["usuario"] = $nombreUsuario;
 
+                $m["identificador"] = (
+                    $m["origen"] === "CAJA" ? "CF-" : "AM-"
+                ) . $m["id"];
+
+                $m["referencia_externa"] = (string)(
+                    $m["referencia_externa"] ?? ""
+                );
+
+                $m["folio"] = (string)($m["folio"] ?? "");
+
                 if ($ajuste) {
 
                     $campo = $entrada
@@ -27252,7 +27513,7 @@ $datos["pago_tipo"] =
                     } elseif ($tipo === "cuenta") {
                         $lista = &$porCuenta;
                         $nombre = $cuenta;
-                        $clave = $m["origen"] . ":" . $cuenta;
+                        $clave = $m["origen"] === "CAJA" ? "CAJA:" . $m["cuenta_id"] : "BANCO";
                     } else {
                         $lista = &$porUsuario;
                         $nombre = $nombreUsuario;
@@ -27402,6 +27663,10 @@ $datos["pago_tipo"] =
 
             $ventas = null;
             $productos = [];
+            $clientes = [];
+            
+            $limiteProductos = $tipoReporte === "PRODUCTOS" ? 5001 : 10;
+            $limiteClientes = $tipoReporte === "CLIENTES" ? 5001 : 10;
 
             if ($caja !== "BANCO") {
 
@@ -27463,7 +27728,7 @@ $datos["pago_tipo"] =
                               si.unit_code
 
                      ORDER BY importe DESC, nombre ASC
-                     LIMIT 10",
+                     LIMIT " . $limiteProductos,
 
                     $parametros
                 );
@@ -27474,7 +27739,77 @@ $datos["pago_tipo"] =
                     );
                 }
 
+                $clientes = $this->filasCosteo(
+                    "SELECT
+                        s.cliente_id AS id,
+
+                        COALESCE(
+                            NULLIF(MAX(TRIM(s.client_name)), ''),
+                            CONCAT('Cliente #', s.cliente_id)
+                        ) AS nombre,
+
+                        COUNT(*) AS cantidad,
+
+                        COALESCE(
+                            SUM(s.total_amount), 0
+                        ) AS importe
+
+                     FROM sales s" . $where . "
+
+                     AND s.cliente_id IS NOT NULL
+                     AND s.cliente_id > 0
+
+                     GROUP BY s.cliente_id
+
+                     ORDER BY importe DESC,
+                              nombre ASC,
+                              s.cliente_id ASC
+
+                     LIMIT " . $limiteClientes,
+
+                    $parametros
+                );
+
+                foreach ($clientes as &$cliente) {
+
+                    $cliente["cantidad"] = (int)$cliente["cantidad"];
+
+                    $cliente["importe"] = $this->centavosReporte(
+                        $cliente["importe"]
+                    );
+                }
+
+                unset($cliente);
+
+                if (count($productos) > 5000 || count($clientes) > 5000) {
+
+                    throw new InvalidArgumentException(
+                        "El ranking supera los 5,000 registros. " .
+                        "Selecciona un periodo más corto."
+                    );
+                }
+
                 unset($p);
+            }
+
+            $estadoCuentas = $this->cuentasReporteFinanciero(
+                $corp,
+                $inicio,
+                $finExclusivo,
+                $caja,
+                $usuario,
+                $movimientos
+            );
+
+            $cartera = null;
+
+            if ($caja === "TODAS" && $usuario === "0") {
+
+                $cartera = $this->carteraReporteFinanciero(
+                    $corp,
+                    $inicio,
+                    $finExclusivo
+                );
             }
 
             // TERMINAR LA LECTURA
@@ -27515,7 +27850,11 @@ $datos["pago_tipo"] =
                     ],
                     "resumen" => $resumen,
                     "ventas" => $ventas,
-                    "productos" => $productos,
+                    "tipo_reporte" => $tipoReporte,
+"productos" => $productos,
+"clientes" => $clientes,
+"estado_cuentas" => $estadoCuentas,
+"cartera" => $cartera,
                     "concentrado" => array_values($concentrado),
                     "por_cuenta" => array_values($porCuenta),
                     "por_usuario" => array_values($porUsuario),

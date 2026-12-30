@@ -17535,6 +17535,35 @@ function iniciarReportesFinancieros(contexto, version) {
 
                 </div>
 
+                <div class="mt-3">
+
+    <label class="form-label fw-semibold"
+           for="rfTipo">
+        Tipo de reporte PDF
+    </label>
+
+    <select id="rfTipo" class="form-select">
+
+        <option value="GENERAL">
+            Reporte general
+        </option>
+
+        <option value="PRODUCTOS">
+            Reporte detallado de productos
+        </option>
+
+        <option value="CLIENTES">
+            Reporte detallado de clientes
+        </option>
+
+        <option value="MOVIMIENTOS">
+            Estado detallado de movimientos
+        </option>
+
+    </select>
+
+</div>
+
                 <div class="d-flex flex-wrap gap-2 mt-4">
 
                     <button type="submit"
@@ -17669,10 +17698,9 @@ function iniciarReportesFinancieros(contexto, version) {
         invalidarReporte();
     });
 
-    $("#rfCaja, #rfUsuario").on("change", function() {
+    $("#rfCaja, #rfUsuario, #rfTipo").on("change", function() {
         invalidarReporte();
     });
-
 
     function renderPagina() {
 
@@ -17699,13 +17727,19 @@ function iniciarReportesFinancieros(contexto, version) {
                 const $fila = $("<tr>");
 
                 [
-                    m.fecha,
-                    m.cuenta,
-                    m.usuario,
-                    m.grupo,
-                    m.folio || "—",
-                    m.concepto || "—"
-                ].forEach(function(valor) {
+    rfFechaMovimiento(m.fecha),
+    m.cuenta,
+    m.usuario,
+    m.grupo,
+
+    [...new Set([
+        m.folio,
+        m.referencia_externa,
+        m.identificador
+    ].filter(Boolean))].join(" / "),
+
+    m.concepto || "—"
+].forEach(function(valor) {
 
                     $("<td>")
                         .text(valor)
@@ -17714,12 +17748,12 @@ function iniciarReportesFinancieros(contexto, version) {
 
                 $("<td>")
                     .addClass("text-end text-success text-nowrap")
-                    .text(m.entrada ? rfMoneda(m.entrada) : "—")
+                    .text(m.entrada ? rfMoneda(m.entrada) : "")
                     .appendTo($fila);
 
                 $("<td>")
                     .addClass("text-end text-danger text-nowrap")
-                    .text(m.salida ? rfMoneda(m.salida) : "—")
+                    .text(m.salida ? rfMoneda(m.salida) : "")
                     .appendTo($fila);
 
                 $tbody.append($fila);
@@ -17792,11 +17826,26 @@ function iniciarReportesFinancieros(contexto, version) {
         $("#rfPdf").prop("disabled", true);
 
         const filtros = {
-            fecha_inicio: inicio,
-            fecha_fin: fin,
-            caja: $("#rfCaja").val(),
-            usuario: $("#rfUsuario").val()
-        };
+    fecha_inicio: inicio,
+    fecha_fin: fin,
+    caja: $("#rfCaja").val(),
+    usuario: $("#rfUsuario").val(),
+    tipo_reporte: $("#rfTipo").val()
+};
+
+if (
+    filtros.caja === "BANCO" &&
+    ["PRODUCTOS", "CLIENTES"].includes(filtros.tipo_reporte)
+) {
+
+    Swal.fire(
+        "Selecciona otro medio",
+        "El ranking de ventas no está disponible con el filtro exclusivamente bancario.",
+        "warning"
+    );
+
+    return;
+}
 
         $("#rfConsultar")
             .prop("disabled", true)
@@ -18061,22 +18110,7 @@ function renderResultadoReporteFinanciero(d) {
     }
 
     function concentrado(datos) {
-
-        return rfTabla(
-            ["Concepto", "Movimientos", "Entradas", "Salidas"],
-
-            datos.map(function(fila) {
-
-                return [
-                    fila.nombre,
-                    fila.cantidad,
-                    rfMoneda(fila.entradas),
-                    rfMoneda(fila.salidas)
-                ];
-            }),
-
-            [1, 2, 3]
-        );
+        return rfConcentradoVisual(datos);
     }
 
     function panel(titulo, contenido) {
@@ -18131,7 +18165,8 @@ function renderResultadoReporteFinanciero(d) {
             </h3>
 
             <p class="small text-secondary mb-0">
-                ${esc(d.periodo.inicio)} al ${esc(d.periodo.fin)}
+                ${esc(rfFechaMovimiento(d.periodo.inicio))}
+ al ${esc(rfFechaMovimiento(d.periodo.fin))}
                 · ${esc(d.filtros.caja)}
                 · ${esc(d.filtros.usuario)}
             </p>
@@ -18201,7 +18236,24 @@ function renderResultadoReporteFinanciero(d) {
         `;
     }
 
-        // GRÁFICAS AUTOMÁTICAS
+    // GRÁFICAS AUTOMÁTICAS
+
+        html += panel(
+    "Comparativo del periodo",
+
+    rfComparativoColumnas([
+        {
+            nombre: "Ingresos",
+            importe: r.ingresos,
+            color: "azul"
+        },
+        {
+            nombre: "Egresos",
+            importe: r.egresos,
+            color: "rojo"
+        }
+    ])
+);
 
     html += rfPanelFlujoAutomatico(
         d.analitica,
@@ -18275,107 +18327,32 @@ function renderResultadoReporteFinanciero(d) {
 
     if (d.ventas !== null) {
 
-        html += panel(
+    html += `
+        <div class="rf-rankings-grid mb-3">
 
-            "Productos más vendidos",
+            ${panel(
+                "Productos más vendidos por importe",
+                rfRankingVisual(d.productos, true)
+            )}
 
-            rfTabla(
-                ["Producto", "Cantidad", "Unidad", "Importe"],
+            ${panel(
+                "Clientes con mayores compras",
+                rfRankingVisual(d.clientes, false)
+            )}
 
-                d.productos.map(function(p) {
+        </div>
+    `;
+}
 
-                    return [
-                        p.nombre,
-                        p.cantidad,
-                        p.unidad,
-                        rfMoneda(p.importe)
-                    ];
-                }),
+html += panel(
+    "Cuentas por cobrar y pagar",
+    rfCarteraVisual(d.cartera)
+);
 
-                [1, 3]
-            ) + `
-                <p class="text-secondary small mb-0">
-                    Los 10 artículos con mayor importe vendido.
-                    Se excluyen fletes y ventas canceladas.
-                </p>
-            `
-        );
-    }
-
-    if (d.equilibrio) {
-
-        const e = d.equilibrio;
-
-        html += panel(
-            "Punto de equilibrio · Simulación",
-            `
-                <div class="row g-3 mb-3">
-
-                    ${tarjeta(
-                        "Costos fijos",
-                        e.costos_fijos,
-                        "bi-building",
-                        "text-secondary"
-                    )}
-
-                    ${tarjeta(
-                        "Ventas netas necesarias",
-                        e.objetivo,
-                        "bi-bullseye",
-                        "text-success",
-                        "Margen de contribución: " +
-                        e.margen + "%"
-                    )}
-
-                    ${tarjeta(
-                        "Resultado estimado",
-                        e.resultado_estimado,
-                        "bi-graph-up-arrow",
-                        e.resultado_estimado === null
-                            ? "text-secondary"
-                            : e.resultado_estimado >= 0
-                                ? "text-success"
-                                : "text-danger"
-                    )}
-
-                </div>
-
-                <canvas id="rfGraficaEquilibrio"
-                        width="700"
-                        height="250"
-                        class="rf-canvas"
-                        role="img"
-                        aria-label="Gráfica del punto de equilibrio">
-                </canvas>
-
-                <div class="d-flex flex-wrap gap-3 small mt-2 mb-3">
-
-                    <span class="text-success">
-                        <i class="bi bi-circle-fill me-1"></i>
-                        Ventas netas
-                    </span>
-
-                    <span class="text-danger">
-                        <i class="bi bi-circle-fill me-1"></i>
-                        Costos totales estimados
-                    </span>
-
-                </div>
-
-                ${e.faltante !== null ? `
-                    <p class="fw-semibold">
-                        Ventas adicionales necesarias:
-                        ${esc(rfMoneda(e.faltante))}
-                    </p>
-                ` : ""}
-
-                <p class="small text-secondary mb-0">
-                    Cálculo estimado según los datos ingresados.
-                    No representa la utilidad real de la empresa.
-                </p>
-            `
-        );
-    }
+html += panel(
+    "Estado de cuentas y cajas",
+    rfEstadoCuentasVisual(d.estado_cuentas)
+);
 
     html += `
         <section class="rf-panel mb-3">
@@ -19066,9 +19043,9 @@ function rfDibujarGraficaFlujo(canvasId, serie, acumulado) {
     }
 
     const colores = [
-        "#23875f",
-        "#cb7465"
-    ];
+    "#2d6fbe",
+    "#c14343"
+];
 
     if (!acumulado) {
 
@@ -19206,4 +19183,619 @@ function rfActivarGraficasFlujo(a, prefijo) {
     $(window)
         .off("resize.rfAnalitica")
         .on("resize.rfAnalitica", dibujar);
+}
+
+function rfPodio(datos, productos = true) {
+
+    const esc = vmEscapar;
+
+    if (!Array.isArray(datos) || !datos.length) {
+
+        return `
+            <div class="rf-ranking-vacio">
+                <i class="bi bi-trophy"></i>
+                <p>Sin registros en este periodo.</p>
+            </div>
+        `;
+    }
+
+    const principales = datos.slice(0, 3);
+
+    const maximo = Math.max(
+        1,
+        ...principales.map(p => Number(p.importe))
+    );
+
+    const lugares = [
+        { nombre: "Oro", clase: "oro" },
+        { nombre: "Plata", clase: "plata" },
+        { nombre: "Bronce", clase: "bronce" }
+    ];
+
+    return `
+        <div class="rf-podio">
+
+            ${[1, 0, 2].map(function(indice) {
+
+                const p = principales[indice];
+
+                if (!p) {
+
+                    return `
+                        <div class="rf-podio-ausente"
+                             aria-hidden="true"></div>
+                    `;
+                }
+
+                const lugar = lugares[indice];
+
+                const altura = Math.max(
+                    0,
+                    Math.min(
+                        100,
+                        Number(p.importe) / maximo * 100
+                    )
+                );
+
+                const cantidad = Number(
+                    p.cantidad
+                ).toLocaleString("es-MX", {
+                    maximumFractionDigits: 4
+                });
+
+                const detalle = productos
+                    ? cantidad + " " + esc(p.unidad)
+                    : cantidad + (
+                        Number(p.cantidad) === 1
+                            ? " compra"
+                            : " compras"
+                    );
+
+                return `
+                    <article class="rf-podio-item rf-${lugar.clase}"
+                             data-lugar="${indice + 1}"
+                             style="
+                                --altura:${altura}%;
+                                --demora:${(2 - indice) * 100}ms
+                             ">
+
+                        <div class="rf-podio-visual">
+
+                            <div class="rf-podio-premio">
+
+                                <i class="bi bi-trophy-fill"
+                                   aria-hidden="true"></i>
+
+                                <strong>
+                                    ${esc(rfMoneda(p.importe))}
+                                </strong>
+
+                            </div>
+
+                            <div class="rf-podio-barra">
+
+                                <span>${indice + 1}</span>
+
+                            </div>
+
+                        </div>
+
+                        <div class="rf-podio-nombre">
+                            ${esc(p.nombre)}
+                        </div>
+
+                        <div class="rf-podio-cantidad">
+                            ${detalle}
+                        </div>
+
+                        <span class="rf-podio-lugar">
+                            ${indice + 1}.º lugar
+                        </span>
+
+                    </article>
+                `;
+
+            }).join("")}
+
+        </div>
+    `;
+}
+
+function rfComparativoColumnas(datos) {
+
+    const esc = vmEscapar;
+
+    const maximo = Math.max(
+        1,
+        ...datos.map(d => Number(d.importe))
+    );
+
+    return `
+        <div class="rf-comparativo">
+
+            ${datos.map(function(d) {
+
+                const altura = Math.max(
+                    0,
+                    Math.min(
+                        100,
+                        Number(d.importe) / maximo * 100
+                    )
+                );
+
+                const color = d.color === "rojo"
+                    ? "rojo" : "azul";
+
+                return `
+                    <div class="rf-comparativo-item">
+
+                        <div class="rf-comparativo-zona">
+
+                            <div class="rf-comparativo-grupo"
+                                 style="--altura:${altura}%">
+
+                                <strong>
+                                    ${esc(rfMoneda(d.importe))}
+                                </strong>
+
+                                <div class="rf-comparativo-barra
+                                            rf-barra-${color}">
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                        <div class="rf-comparativo-etiqueta">
+                            ${esc(d.nombre)}
+                        </div>
+
+                    </div>
+                `;
+
+            }).join("")}
+
+        </div>
+    `;
+}
+
+function rfPastelConcentrado(datos, campo, titulo) {
+
+    const esc = vmEscapar;
+
+    const colores = [
+        "#2d6fbe",
+        "#198b69",
+        "#d9a33f",
+        "#8470b5",
+        "#8c99a2"
+    ];
+
+    let partes = datos
+
+        .map(function(d) {
+
+            return {
+                nombre: d.nombre,
+                importe: Number(d[campo]) || 0
+            };
+        })
+
+        .filter(d => d.importe > 0)
+
+        .sort((a, b) => b.importe - a.importe);
+
+    if (partes.length > 4) {
+
+        const otros = partes.slice(4).reduce(
+            (total, d) => total + d.importe,
+            0
+        );
+
+        partes = partes.slice(0, 4);
+
+        partes.push({
+            nombre: "Otros",
+            importe: otros
+        });
+    }
+
+    const total = partes.reduce(
+        (suma, d) => suma + d.importe,
+        0
+    );
+
+    if (!total) {
+
+        return `
+            <div class="rf-pastel-panel">
+                <h4>${esc(titulo)}</h4>
+                <p class="text-secondary small mb-0">
+                    Sin movimientos.
+                </p>
+            </div>
+        `;
+    }
+
+    let acumulado = 0;
+
+    const segmentos = partes.map(function(p, i) {
+
+        const inicio = acumulado;
+
+        acumulado += p.importe / total * 100;
+
+        const fin = i === partes.length - 1
+            ? 100 : acumulado;
+
+        return `${colores[i]} ${inicio}% ${fin}%`;
+    });
+
+    return `
+        <div class="rf-pastel-panel">
+
+            <h4>${esc(titulo)}</h4>
+
+            <div class="rf-pastel-contenido">
+
+                <div class="rf-pastel"
+                     aria-hidden="true"
+                     style="background:
+                         conic-gradient(${segmentos.join(",")})">
+
+                    <div class="rf-pastel-centro">
+
+                        <span>Total</span>
+
+                        <strong>
+                            ${esc(rfMoneda(total))}
+                        </strong>
+
+                    </div>
+
+                </div>
+
+                <div class="rf-pastel-leyenda">
+
+                    ${partes.map(function(p, i) {
+
+                        const porcentaje = (
+                            p.importe / total * 100
+                        ).toFixed(1);
+
+                        return `
+                            <div class="rf-pastel-fila">
+
+                                <span class="rf-pastel-punto"
+                                      style="background:${colores[i]}">
+                                </span>
+
+                                <div class="rf-pastel-nombre">
+
+                                    <strong>${esc(p.nombre)}</strong>
+
+                                    <span>
+                                        ${esc(rfMoneda(p.importe))}
+                                    </span>
+
+                                </div>
+
+                                <strong>${porcentaje}%</strong>
+
+                            </div>
+                        `;
+
+                    }).join("")}
+
+                </div>
+
+            </div>
+
+        </div>
+    `;
+}
+
+function rfConcentradoVisual(datos) {
+
+    return `
+        <div class="rf-pasteles-grid">
+
+            ${rfPastelConcentrado(
+                datos,
+                "entradas",
+                "Distribución de entradas"
+            )}
+
+            ${rfPastelConcentrado(
+                datos,
+                "salidas",
+                "Distribución de salidas"
+            )}
+
+        </div>
+
+        ${rfTabla(
+            ["Concepto", "Movimientos", "Entradas", "Salidas"],
+
+            datos.map(function(fila) {
+
+                return [
+                    fila.nombre,
+                    fila.cantidad,
+                    fila.entradas
+                        ? rfMoneda(fila.entradas) : "",
+                    fila.salidas
+                        ? rfMoneda(fila.salidas) : ""
+                ];
+            }),
+
+            [1, 2, 3]
+        )}
+    `;
+}
+
+function rfRankingVisual(datos, productos) {
+
+    const esc = vmEscapar;
+
+    const primeros = datos.slice(0, 10);
+
+    const titulos = productos
+
+        ? ["Lugar", "Producto", "Cantidad", "Unidad", "Importe"]
+
+        : ["Lugar", "Cliente", "Compras", "Importe"];
+
+    const filas = primeros.map(function(p, i) {
+
+        return productos
+
+            ? [
+                i + 1,
+                p.nombre,
+                Number(p.cantidad).toLocaleString("es-MX", {
+                    maximumFractionDigits: 4
+                }),
+                p.unidad,
+                rfMoneda(p.importe)
+            ]
+
+            : [
+                i + 1,
+                p.nombre,
+                p.cantidad,
+                rfMoneda(p.importe)
+            ];
+    });
+
+    return `
+        ${rfPodio(datos, productos)}
+
+        <details class="rf-ranking-detalle mt-4">
+
+            <summary>
+    <i class="bi bi-list-ol"></i>
+    Ver clasificación de los primeros 10 lugares
+</summary>
+
+            <div class="mt-3">
+
+                ${rfTabla(
+                    titulos,
+                    filas,
+                    productos ? [0, 2, 4] : [0, 2, 3]
+                )}
+
+                ${datos.length > 10 ? `
+                    <p class="small text-secondary">
+                        Vista de los primeros 10 lugares.
+                        El reporte PDF específico contiene
+                        ${esc(datos.length)} registros.
+                    </p>
+                ` : ""}
+
+            </div>
+
+        </details>
+    `;
+}
+
+function rfCarteraVisual(cartera) {
+
+    if (!cartera) {
+
+        return `
+            <p class="small text-secondary mb-0">
+                Selecciona todas las cajas y todos los usuarios
+                para consultar la cartera pendiente de la sucursal.
+            </p>
+        `;
+    }
+
+    const filas = [
+        [
+            "Del periodo",
+            cartera.cobrar.periodo.cantidad,
+            rfMoneda(cartera.cobrar.periodo.saldo),
+            cartera.pagar.periodo.cantidad,
+            rfMoneda(cartera.pagar.periodo.saldo)
+        ]
+    ];
+
+    if (
+        cartera.cobrar.anteriores.cantidad ||
+        cartera.pagar.anteriores.cantidad
+    ) {
+
+        filas.push([
+            "Periodos anteriores",
+
+            cartera.cobrar.anteriores.cantidad,
+            rfMoneda(cartera.cobrar.anteriores.saldo),
+
+            cartera.pagar.anteriores.cantidad,
+            rfMoneda(cartera.pagar.anteriores.saldo)
+        ]);
+    }
+
+    return `
+        ${rfComparativoColumnas([
+            {
+                nombre: "Por cobrar",
+                importe: cartera.cobrar.total,
+                color: "azul"
+            },
+            {
+                nombre: "Por pagar",
+                importe: cartera.pagar.total,
+                color: "rojo"
+            }
+        ])}
+
+        ${rfTabla(
+            [
+                "Origen",
+                "Cuentas",
+                "Por cobrar",
+                "Cuentas",
+                "Por pagar"
+            ],
+            filas,
+            [1, 2, 3, 4]
+        )}
+
+        <p class="small text-secondary mb-0">
+
+            Saldos pendientes vigentes a la fecha de consulta,
+            agrupados por fecha de origen.
+            No representan saldos históricos.
+
+        </p>
+    `;
+}
+
+function rfEstadoCuentasVisual(cuentas) {
+
+    const esc = vmEscapar;
+
+    if (!cuentas.length) {
+
+        return `
+            <p class="text-secondary mb-0">
+                Sin cuentas disponibles.
+            </p>
+        `;
+    }
+
+    return `
+        <div class="rf-cuentas-grid">
+
+            ${cuentas.map(function(c) {
+
+                return `
+                    <article class="rf-cuenta-card">
+
+                        <div class="rf-cuenta-cabecera">
+
+                            <div class="rf-cuenta-icono">
+
+                                <i class="bi ${
+                                    c.origen === "BANCO"
+                                        ? "bi-bank2"
+                                        : "bi-wallet2"
+                                }"></i>
+
+                            </div>
+
+                            <div>
+
+                                <h4>${esc(c.nombre)}</h4>
+
+                                <span class="small text-secondary">
+                                    ${c.origen === "BANCO"
+                                        ? "Movimientos bancarios"
+                                        : Number(c.activo) === 1
+                                            ? "Caja activa"
+                                            : "Caja inactiva"}
+                                </span>
+
+                            </div>
+
+                        </div>
+
+                        <div class="rf-cuenta-principal">
+
+                            <span>Saldo al corte</span>
+
+                            <strong>
+                                ${esc(rfMoneda(c.saldo_final))}
+                            </strong>
+
+                        </div>
+
+                        <div class="rf-cuenta-dato">
+
+                            <span>Saldo inicial</span>
+
+                            <strong>
+                                ${esc(rfMoneda(c.saldo_inicial))}
+                            </strong>
+
+                        </div>
+
+                        <div class="rf-cuenta-dato">
+
+                            <span>
+                                <i class="bi bi-arrow-down-left"></i>
+                                Entradas
+                            </span>
+
+                            <strong class="rf-texto-azul">
+                                ${esc(rfMoneda(c.entradas))}
+                            </strong>
+
+                        </div>
+
+                        <div class="rf-cuenta-dato">
+
+                            <span>
+                                <i class="bi bi-arrow-up-right"></i>
+                                Salidas
+                            </span>
+
+                            <strong class="text-danger">
+                                ${esc(rfMoneda(c.salidas))}
+                            </strong>
+
+                        </div>
+
+                    </article>
+                `;
+
+            }).join("")}
+
+        </div>
+
+        <p class="small text-secondary mt-3 mb-0">
+            Los movimientos incluyen ajustes de apertura.
+            Los saldos bancarios individuales requieren
+            identificar la cuenta bancaria de cada operación.
+        </p>
+    `;
+}
+
+function rfFechaMovimiento(fecha) {
+
+    const valor = String(fecha || "");
+
+    const partes = valor.match(
+        /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/
+    );
+
+    if (!partes) {
+        return valor;
+    }
+
+    return `${partes[3]}/${partes[2]}/${partes[1]}` +
+        (partes[4] ? ` ${partes[4]}` : "");
 }

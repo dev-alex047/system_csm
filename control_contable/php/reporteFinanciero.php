@@ -5,12 +5,19 @@ require_once __DIR__ . "/libs/fpdf/fpdf.php";
 class reporteFinanciero extends FPDF {
 
     private array $datos = [];
+    private string $folioReporte = "";
+private string $seccionActual = "Resumen ejecutivo";
+
+private const AZUL = [45, 111, 190];
+private const ROJO = [193, 67, 67];
+private const VERDE = [10, 105, 73];
 
     public static function generar(array $datos): string {
 
         $pdf = new self("P", "mm", "Letter");
 
         $pdf->datos = $datos;
+        $pdf->folioReporte = "RF-" . date("Ymd") . "-" . strtoupper(bin2hex(random_bytes(6)));
 
         $pdf->SetMargins(15, 12, 15);
         $pdf->SetAutoPageBreak(false);
@@ -148,7 +155,33 @@ class reporteFinanciero extends FPDF {
         $this->Line(15, 35, 200, 35);
 
         $this->SetLineWidth(0.2);
-        $this->SetY(41);
+        $this->SetXY(40, 27);
+$this->SetFont("Arial", "", 8);
+$this->SetTextColor(85, 98, 91);
+
+$this->Cell(
+    0,
+    5,
+    $this->texto(
+        $this->fecha($this->datos["periodo"]["inicio"]) .
+        " al " .
+        $this->fecha($this->datos["periodo"]["fin"])
+    ),
+    0,
+    1
+);
+
+$this->SetXY(15, 39);
+$this->SetFont("Arial", "B", 13);
+$this->SetTextColor(10, 105, 73);
+
+$this->Cell(
+    185,
+    8,
+    $this->texto($this->seccionActual),
+    0,
+    1
+);
     }
 
     public function Footer() {
@@ -175,6 +208,12 @@ class reporteFinanciero extends FPDF {
         if ($this->GetY() + $alto > 259) {
             $this->AddPage();
         }
+    }
+
+    private function nuevaSeccion(string $titulo): void {
+
+        $this->seccionActual = $titulo;
+        $this->AddPage();
     }
 
     private function seccion(string $titulo): void {
@@ -268,150 +307,183 @@ class reporteFinanciero extends FPDF {
     }
 
     private function cabeceraTabla(
-        array $titulos,
-        array $anchos
-    ): void {
+    array $titulos,
+    array $anchos,
+    array $derecha = []
+): void {
 
-        $this->SetX(15);
+    $x = 15;
+    $y = $this->GetY();
 
-        $this->SetFillColor(16, 105, 75);
-        $this->SetTextColor(255, 255, 255);
-        $this->SetFont("Arial", "B", 8);
+    $this->SetFillColor(16, 105, 75);
+    $this->SetTextColor(255, 255, 255);
+    $this->SetFont("Arial", "B", 8);
 
-        foreach ($titulos as $i => $titulo) {
+    $this->Rect(
+        $x,
+        $y,
+        array_sum($anchos),
+        6,
+        "F"
+    );
 
-            $this->Cell(
-                $anchos[$i],
-                7,
-                $this->recortar(
-                    $this->texto($titulo),
-                    $anchos[$i] - 3
-                ),
-                0,
-                0,
-                "L",
-                true
-            );
-        }
+    foreach ($titulos as $i => $titulo) {
 
-        $this->Ln(7);
+        $this->SetXY($x + 1, $y);
+
+        $this->Cell(
+            $anchos[$i] - 2,
+            6,
+            $this->recortar(
+                $this->texto($titulo),
+                $anchos[$i] - 4
+            ),
+            0,
+            0,
+            in_array($i, $derecha, true) ? "R" : "L"
+        );
+
+        $x += $anchos[$i];
     }
 
-    private function tabla(
-        array $titulos,
-        array $anchos,
-        array $filas,
-        array $derecha = []
-    ): void {
+    $this->SetXY(15, $y + 6);
+}
 
-        $this->espacio(16);
-        $this->cabeceraTabla($titulos, $anchos);
+
+private function tabla(
+    array $titulos,
+    array $anchos,
+    array $filas,
+    array $derecha = []
+): void {
+
+    $this->espacio(15);
+
+    $this->cabeceraTabla(
+        $titulos,
+        $anchos,
+        $derecha
+    );
+
+    if (!$filas) {
+
+        $this->SetFont("Arial", "", 8);
+        $this->SetTextColor(100, 110, 105);
+
+        $this->Cell(
+            array_sum($anchos),
+            7,
+            $this->texto("Sin registros."),
+            0,
+            1
+        );
+
+        return;
+    }
+
+    foreach ($filas as $indice => $fila) {
 
         $this->SetFont("Arial", "", 8);
 
-        if (!$filas) {
+        $celdas = [];
+        $maxLineas = 1;
 
-            $this->SetTextColor(100, 110, 105);
-            $this->Cell(
+        foreach ($fila as $i => $valor) {
+
+            $lineas = $this->envolver(
+                $this->texto($valor),
+                $anchos[$i] - 4
+            );
+
+            $celdas[$i] = $lineas;
+
+            $maxLineas = max(
+                $maxLineas,
+                count($lineas)
+            );
+        }
+
+        $alto = max(5.5, $maxLineas * 3.6 + 2);
+
+        if ($alto > 198) {
+
+            throw new RuntimeException(
+                "Un registro excede el espacio disponible."
+            );
+        }
+
+        if ($this->GetY() + $alto > 259) {
+
+            $this->AddPage();
+
+            $this->cabeceraTabla(
+                $titulos,
+                $anchos,
+                $derecha
+            );
+        }
+
+        $x = 15;
+        $y = $this->GetY();
+
+        $this->SetFont("Arial", "", 8);
+        $this->SetTextColor(35, 50, 42);
+
+        if ($indice % 2 === 0) {
+
+            $this->SetFillColor(244, 248, 246);
+
+            $this->Rect(
+                $x,
+                $y,
                 array_sum($anchos),
-                8,
-                $this->texto("Sin registros en el periodo."),
-                0,
-                1
+                $alto,
+                "F"
             );
-
-            return;
         }
 
-        foreach ($filas as $indice => $fila) {
+        foreach ($celdas as $i => $lineas) {
 
-            $this->SetFont("Arial", "", 8);
+            foreach ($lineas as $j => $linea) {
 
-            $celdas = [];
-            $maxLineas = 1;
-
-            foreach ($fila as $i => $valor) {
-
-                $celdas[$i] = $this->envolver(
-                    $this->texto($valor),
-                    $anchos[$i] - 4
+                $this->SetXY(
+                    $x + 1,
+                    $y + 1 + $j * 3.6
                 );
 
-                $maxLineas = max(
-                    $maxLineas,
-                    count($celdas[$i])
-                );
-            }
-
-            $alto = max(7, $maxLineas * 4 + 3);
-
-            if ($alto > 200) {
-                throw new RuntimeException(
-                    "Un movimiento excede el tamaño permitido."
+                $this->Cell(
+                    $anchos[$i] - 2,
+                    3.6,
+                    $linea,
+                    0,
+                    0,
+                    in_array($i, $derecha, true)
+                        ? "R" : "L"
                 );
             }
 
-            if ($this->GetY() + $alto > 259) {
-
-                $this->AddPage();
-
-                $this->cabeceraTabla($titulos, $anchos);
-            }
-
-            $this->SetFont("Arial", "", 8);
-            $this->SetTextColor(35, 50, 42);
-
-            $x = 15;
-            $y = $this->GetY();
-
-            if ($indice % 2 === 0) {
-
-                $this->SetFillColor(242, 247, 244);
-
-                $this->Rect(
-                    $x,
-                    $y,
-                    array_sum($anchos),
-                    $alto,
-                    "F"
-                );
-            }
-
-            foreach ($celdas as $i => $lineas) {
-
-                foreach ($lineas as $j => $linea) {
-
-                    $this->SetXY(
-                        $x + 1,
-                        $y + 1 + $j * 4
-                    );
-
-                    $this->Cell(
-                        $anchos[$i] - 2,
-                        4,
-                        $linea,
-                        0,
-                        0,
-                        in_array($i, $derecha, true)
-                            ? "R"
-                            : "L"
-                    );
-                }
-
-                $x += $anchos[$i];
-            }
-
-            $this->SetDrawColor(220, 229, 224);
-            $this->Line(
-                15,
-                $y + $alto,
-                15 + array_sum($anchos),
-                $y + $alto
-            );
-
-            $this->SetXY(15, $y + $alto);
+            $x += $anchos[$i];
         }
+
+        $this->SetDrawColor(225, 233, 228);
+
+        $this->Line(
+            15,
+            $y + $alto,
+            15 + array_sum($anchos),
+            $y + $alto
+        );
+
+        $this->SetXY(15, $y + $alto);
     }
+}
+
+private function dineroMovimiento($valor): string {
+
+    return (int)$valor === 0
+        ? ""
+        : $this->dinero($valor);
+}
 
     private function filasConcentrado(array $datos): array {
 
@@ -422,60 +494,117 @@ class reporteFinanciero extends FPDF {
             $filas[] = [
                 $r["nombre"],
                 $r["cantidad"],
-                $this->dinero($r["entradas"]),
-                $this->dinero($r["salidas"])
+                $this->dineroMovimiento($r["entradas"]),
+                $this->dineroMovimiento($r["salidas"])
             ];
         }
 
         return $filas;
     }
 
-    private function graficaFlujo(array $r): void {
+    private function graficaColumnas(
+    float $x,
+    float $y,
+    float $w,
+    float $h,
+    array $datos
+): void {
 
-        $this->espacio(35);
+    if (!$datos) {
+        return;
+    }
 
-        $maximo = max(
-            1,
-            $r["ingresos"],
-            $r["egresos"]
-        );
+    $maximo = max(
+        1,
+        ...array_column($datos, "importe")
+    );
 
-        foreach ([
-            ["Ingresos", $r["ingresos"], [24, 132, 87]],
-            ["Egresos", $r["egresos"], [184, 83, 69]]
-        ] as $barra) {
+    $base = $y + $h - 9;
+    $altoGrafica = max(1, $h - 20);
+    $paso = $w / count($datos);
+    $anchoBarra = min(27, $paso * 0.55);
 
-            $this->SetFont("Arial", "", 9);
-            $this->SetTextColor(35, 50, 42);
+    $this->SetLineWidth(0.15);
+    $this->SetDrawColor(220, 229, 224);
 
-            $this->Cell(
-                0,
-                6,
-                $this->texto(
-                    $barra[0] . ": " . $this->dinero($barra[1])
-                ),
-                0,
-                1
-            );
+    for ($i = 0; $i <= 4; $i++) {
 
-            $y = $this->GetY();
+        $yy = $base - $altoGrafica * $i / 4;
 
-            $this->SetFillColor(235, 239, 236);
-            $this->Rect(15, $y, 185, 5, "F");
+        $this->Line($x, $yy, $x + $w, $yy);
+    }
 
-            $this->SetFillColor(...$barra[2]);
+    foreach ($datos as $i => $barra) {
+
+        $centro = $x + $paso * ($i + 0.5);
+
+        $alto = $altoGrafica *
+            max(0, $barra["importe"]) / $maximo;
+
+        $this->SetFillColor(...$barra["color"]);
+
+        if ($alto > 0) {
 
             $this->Rect(
-                15,
-                $y,
-                185 * ($barra[1] / $maximo),
-                5,
+                $centro - $anchoBarra / 2,
+                $base - $alto,
+                $anchoBarra,
+                $alto,
                 "F"
             );
-
-            $this->SetY($y + 8);
         }
+
+        $importe = $this->dinero($barra["importe"]);
+
+        $tamano = 8;
+
+        $this->SetFont("Arial", "B", $tamano);
+
+        while (
+            $this->GetStringWidth($importe) > $paso - 2 &&
+            $tamano > 5
+        ) {
+
+            $tamano--;
+
+            $this->SetFont("Arial", "B", $tamano);
+        }
+
+        $this->SetTextColor(35, 50, 42);
+
+        $this->SetXY(
+            $x + $paso * $i,
+            $base - $alto - 5
+        );
+
+        $this->Cell(
+            $paso,
+            4,
+            $importe,
+            0,
+            0,
+            "C"
+        );
+
+        $this->SetFont("Arial", "", 8);
+
+        $this->SetXY(
+            $x + $paso * $i,
+            $base + 2
+        );
+
+        $this->Cell(
+            $paso,
+            5,
+            $this->texto($barra["nombre"]),
+            0,
+            0,
+            "C"
+        );
     }
+
+    $this->SetXY(15, $y + $h);
+}
 
     private function graficaEquilibrio(array $e): void {
 
@@ -548,312 +677,1200 @@ class reporteFinanciero extends FPDF {
         );
     }
 
-    private function contenido(): void {
+    private function fichaReporte(
+    float $x,
+    float $y,
+    float $w,
+    string $titulo,
+    array $datos
+): float {
 
-        $d = $this->datos;
-        $r = $d["resumen"];
+    $this->SetFont("Arial", "", 8);
 
-        $this->SetFont("Arial", "B", 17);
-        $this->SetTextColor(25, 45, 34);
+    $lineas = [];
+
+    foreach ($datos as $etiqueta => $valor) {
+
+        foreach ($this->envolver(
+            $this->texto($etiqueta . ": " . $valor),
+            $w - 8
+        ) as $linea) {
+
+            $lineas[] = $linea;
+        }
+    }
+
+    $alto = 13 + count($lineas) * 4;
+
+    $this->SetFillColor(245, 248, 247);
+    $this->SetDrawColor(218, 229, 223);
+
+    $this->Rect($x, $y, $w, $alto, "DF");
+
+    $this->SetXY($x + 3, $y + 2);
+    $this->SetFont("Arial", "B", 9);
+    $this->SetTextColor(10, 105, 73);
+
+    $this->Cell(
+        $w - 6,
+        6,
+        $this->texto($titulo)
+    );
+
+    $this->SetFont("Arial", "", 8);
+    $this->SetTextColor(35, 50, 42);
+
+    foreach ($lineas as $i => $linea) {
+
+        $this->SetXY(
+            $x + 3,
+            $y + 9 + $i * 4
+        );
 
         $this->Cell(
+            $w - 6,
+            4,
+            $linea
+        );
+    }
+
+    return $y + $alto;
+}
+
+
+private function datosDocumento(): void {
+
+    $d = $this->datos;
+    $e = $d["empresa"];
+
+    $direccion = implode(", ", array_filter([
+        $e["direccion"] ?? "",
+        $e["colonia"] ?? "",
+        $e["municipio"] ?? "",
+        $e["estado"] ?? "",
+        $e["codigo_postal"] ?? ""
+    ]));
+
+    $tipos = [
+        "GENERAL" => "General",
+        "PRODUCTOS" => "Productos",
+        "CLIENTES" => "Clientes",
+        "MOVIMIENTOS" => "Movimientos"
+    ];
+
+    $y = $this->GetY() + 3;
+
+    $izquierda = $this->fichaReporte(
+        15,
+        $y,
+        90,
+        "Datos del reporte",
+        [
+            "Folio" => $this->folioReporte,
+            "Tipo" => $tipos[$d["tipo_reporte"]],
+            "Sucursal" => $d["sucursal"],
+            "Expedido por" => $d["operador"],
+            "Emisión" => date(
+                "d/m/Y H:i",
+                strtotime($d["generado"])
+            ),
+            "Caja" => $d["filtros"]["caja"],
+            "Usuario" => $d["filtros"]["usuario"]
+        ]
+    );
+
+    $derecha = $this->fichaReporte(
+        110,
+        $y,
+        90,
+        "Datos de la empresa",
+        [
+            "Razón social" => $e["razon_social"]
+                ?: $e["nombre"],
+
+            "RFC" => $e["rfc"] ?: "No registrado",
+
+            "Domicilio registrado" => $direccion
+                ?: "No registrado",
+
+            "Periodo" => $this->fecha(
+                $d["periodo"]["inicio"]
+            ) . " al " . $this->fecha(
+                $d["periodo"]["fin"]
+            ),
+
+            "Moneda" => "MXN"
+        ]
+    );
+
+    $this->SetXY(
+        15,
+        max($izquierda, $derecha) + 3
+    );
+}
+
+private function graficaAcumuladaReporte(array $a): void {
+
+    $this->espacio(80);
+
+    $serie = array_merge([
+        [
+            "periodo" => "Inicio",
+            "ingresos_acumulados" => 0,
+            "egresos_acumulados" => 0
+        ]
+    ], $a["serie"]);
+
+    $x = 48;
+    $y = $this->GetY() + 5;
+    $w = 149;
+    $h = 48;
+
+    $maximo = max(
+        100,
+        $a["ingresos"],
+        $a["egresos"]
+    );
+
+    $paso = $w / max(1, count($serie) - 1);
+
+    $this->SetFont("Arial", "", 7);
+    $this->SetTextColor(100, 110, 105);
+
+    for ($i = 0; $i <= 4; $i++) {
+
+        $valor = $maximo * $i / 4;
+        $yy = $y + $h - $h * $i / 4;
+
+        $this->SetDrawColor(222, 230, 225);
+        $this->SetLineWidth(0.15);
+
+        $this->Line($x, $yy, $x + $w, $yy);
+
+        $this->SetXY(15, $yy - 2);
+
+        $this->Cell(
+            31,
+            4,
+            $this->dinero($valor),
             0,
-            10,
-            $this->texto("Reporte financiero"),
             0,
-            1
+            "R"
         );
+    }
 
-        $direccion = implode(", ", array_filter([
-            $d["empresa"]["direccion"],
-            $d["empresa"]["colonia"],
-            $d["empresa"]["municipio"],
-            $d["empresa"]["estado"],
-            $d["empresa"]["codigo_postal"]
-        ]));
+    foreach ([
+        ["ingresos_acumulados", self::AZUL],
+        ["egresos_acumulados", self::ROJO]
+    ] as $config) {
 
-        $this->parrafo(
-            $direccion !== ""
-                ? $direccion
-                : "Domicilio de sucursal no configurado."
-        );
+        $campo = $config[0];
 
-        $this->parrafo(
-            "RFC: " . ($d["empresa"]["rfc"] ?: "No registrado")
-        );
+        $this->SetDrawColor(...$config[1]);
+        $this->SetLineWidth(0.65);
 
-        $this->parrafo(
-            "Periodo: "
-            . $this->fecha($d["periodo"]["inicio"])
-            . " al "
-            . $this->fecha($d["periodo"]["fin"])
-        );
+        for ($i = 1; $i < count($serie); $i++) {
 
-        $this->parrafo("Caja: " . $d["filtros"]["caja"]);
-        $this->parrafo("Usuario: " . $d["filtros"]["usuario"]);
-        $this->parrafo("Generado por: " . $d["operador"]);
+            $this->Line(
+                $x + ($i - 1) * $paso,
 
-        $this->parrafo(
-            "Emisión: " . $d["generado"] . " | Moneda: MXN"
-        );
+                $y + $h -
+                    $h * $serie[$i - 1][$campo] / $maximo,
 
-        $this->seccion("Resumen de movimientos");
+                $x + $i * $paso,
 
-        $this->tabla(
-            ["Concepto", "Importe"],
-            [135, 50],
-            [
-                [
-                    "Saldo inicial de efectivo",
-                    $this->dinero($r["saldo_inicial"])
-                ],
-                [
-                    "Ingresos en efectivo",
-                    $this->dinero($r["caja_ingresos"])
-                ],
-                [
-                    "Ingresos bancarios",
-                    $this->dinero($r["banco_ingresos"])
-                ],
-                [
-                    "Egresos en efectivo",
-                    $this->dinero($r["caja_egresos"])
-                ],
-                [
-                    "Egresos bancarios",
-                    $this->dinero($r["banco_egresos"])
-                ],
-                [
-                    "Flujo neto del periodo",
-                    $this->dinero($r["flujo_neto"])
-                ],
-                [
-                    "Ajustes de apertura: entradas",
-                    $this->dinero($r["ajustes_entrada"])
-                ],
-                [
-                    "Ajustes de apertura: salidas",
-                    $this->dinero($r["ajustes_salida"])
-                ],
-                [
-                    "Saldo de efectivo al corte",
-                    $this->dinero($r["saldo_final"])
-                ]
-            ],
-            [1]
-        );
-
-        $this->parrafo(
-            "Saldos de efectivo reconstruidos. No incluyen saldos " .
-            "bancarios ni representan utilidad contable."
-        );
-
-        if ($r["conciliado"] === false) {
-            $this->parrafo(
-                "Advertencia: los movimientos no concilian con el saldo."
+                $y + $h -
+                    $h * $serie[$i][$campo] / $maximo
             );
         }
+    }
 
-        if ($d["ventas"] !== null) {
+    $salto = max(
+        1,
+        (int)ceil((count($serie) - 1) / 5)
+    );
 
-            $this->parrafo(
-                "Ventas registradas: "
-                . $this->dinero($d["ventas"]["importe"])
-                . " | Operaciones: "
-                . $d["ventas"]["cantidad"]
-            );
+    foreach ($serie as $i => $fila) {
 
-            $this->parrafo(
-                "Las ventas se atribuyen por fecha de registro, " .
-                "usuario que registró la venta y caja original, " .
-                "cuando corresponda."
-            );
+        $ultimo = count($serie) - 1;
+
+        if ($i !== $ultimo && (
+            $i % $salto !== 0 ||
+            $ultimo - $i < $salto
+        )) {
+
+            continue;
         }
 
-        $this->seccion("Comparativo de ingresos y egresos");
-        $this->graficaFlujo($r);
+        $etiqueta = $fila["periodo"];
 
-        $this->seccion("Concentrado por concepto");
+        if (strlen($etiqueta) === 10) {
 
-        $this->tabla(
-            ["Concepto", "Movs.", "Entradas", "Salidas"],
-            [88, 19, 39, 39],
-            $this->filasConcentrado($d["concentrado"]),
-            [1, 2, 3]
+            $etiqueta = $this->fecha($etiqueta);
+
+        } elseif (strlen($etiqueta) === 7) {
+
+            $etiqueta = substr($etiqueta, 5, 2)
+                . "/" . substr($etiqueta, 0, 4);
+        }
+
+        $this->SetXY(
+            min(178, max(15, $x + $i * $paso - 11)),
+            $y + $h + 2
         );
 
-        $this->seccion("Concentrado por caja y medio");
-
-        $this->tabla(
-            ["Cuenta", "Movs.", "Entradas", "Salidas"],
-            [88, 19, 39, 39],
-            $this->filasConcentrado($d["por_cuenta"]),
-            [1, 2, 3]
+        $this->Cell(
+            22,
+            4,
+            $this->texto($etiqueta),
+            0,
+            0,
+            "C"
         );
+    }
 
-        $this->seccion("Concentrado por usuario");
+    $this->SetLineWidth(0.2);
+    $this->SetXY(15, $y + $h + 10);
 
-        $this->tabla(
-            ["Usuario", "Movs.", "Entradas", "Salidas"],
-            [88, 19, 39, 39],
-            $this->filasConcentrado($d["por_usuario"]),
-            [1, 2, 3]
+    foreach ([
+        ["Ingresos acumulados", self::AZUL],
+        ["Egresos acumulados", self::ROJO]
+    ] as $i => $item) {
+
+        $xx = 15 + $i * 95;
+        $yy = $this->GetY();
+
+        $this->SetFillColor(...$item[1]);
+
+        $this->Rect($xx, $yy + 1, 4, 3, "F");
+
+        $this->SetXY($xx + 6, $yy);
+        $this->SetFont("Arial", "", 8);
+        $this->SetTextColor(35, 50, 42);
+
+        $this->Cell(
+            85,
+            5,
+            $this->texto($item[0])
         );
+    }
 
-        $this->seccion("Evolución del flujo de dinero");
+    $this->Ln(8);
+    $this->SetX(15);
+}
 
-        $filas = [];
 
-        foreach ($d["tendencia"] as $t) {
+private function datosPastel(
+    array $datos,
+    string $campo
+): array {
 
-            $filas[] = [
-                $t["periodo"],
-                $this->dinero($t["entradas"]),
-                $this->dinero($t["salidas"]),
-                $this->dinero(
-                    $t["entradas"] - $t["salidas"]
-                )
+    $partes = [];
+
+    foreach ($datos as $fila) {
+
+        $importe = (int)$fila[$campo];
+
+        if ($importe > 0) {
+
+            $partes[] = [
+                "nombre" => $fila["nombre"],
+                "importe" => $importe
             ];
         }
+    }
 
-        $this->tabla(
-            ["Periodo", "Ingresos", "Egresos", "Flujo neto"],
-            [50, 45, 45, 45],
-            $filas,
-            [1, 2, 3]
+    usort($partes, function ($a, $b) {
+
+        return $b["importe"] <=> $a["importe"];
+    });
+
+    if (count($partes) > 4) {
+
+        $otros = array_sum(
+            array_column(
+                array_slice($partes, 4),
+                "importe"
+            )
         );
 
-        if ($d["ventas"] !== null) {
+        $partes = array_slice($partes, 0, 4);
 
-            $this->seccion("Productos más vendidos por importe");
+        $partes[] = [
+            "nombre" => "Otros",
+            "importe" => $otros
+        ];
+    }
 
-            $filas = [];
+    return $partes;
+}
 
-            foreach ($d["productos"] as $p) {
 
-                $filas[] = [
-                    $p["nombre"],
-                    $p["cantidad"],
-                    $p["unidad"],
-                    $this->dinero($p["importe"])
-                ];
-            }
+private function pastelReporte(
+    float $x,
+    float $y,
+    string $titulo,
+    array $partes
+): void {
 
-            $this->tabla(
-                ["Producto", "Cantidad", "Unidad", "Importe"],
-                [90, 25, 25, 45],
-                $filas,
-                [1, 3]
+    $this->SetXY($x, $y);
+    $this->SetFont("Arial", "B", 9);
+    $this->SetTextColor(35, 50, 42);
+
+    $this->Cell(
+        90,
+        6,
+        $this->texto($titulo),
+        0,
+        0,
+        "C"
+    );
+
+    $total = array_sum(
+        array_column($partes, "importe")
+    );
+
+    if ($total <= 0) {
+
+        $this->SetXY($x, $y + 16);
+
+        $this->Cell(
+            90,
+            6,
+            $this->texto("Sin movimientos"),
+            0,
+            0,
+            "C"
+        );
+
+        return;
+    }
+
+    $colores = [
+        [45, 111, 190],
+        [26, 139, 105],
+        [217, 163, 63],
+        [132, 112, 181],
+        [140, 153, 162]
+    ];
+
+    $cx = $x + 18;
+    $cy = $y + 25;
+    $radio = 15;
+    $grados = -90;
+
+    foreach ($partes as $i => $parte) {
+
+        $angulo = 360 * $parte["importe"] / $total;
+        $fin = $grados + $angulo;
+
+        $color = $colores[$i];
+
+        $this->SetDrawColor(...$color);
+        $this->SetLineWidth(0.35);
+
+        // Dibujar el sector circular en el PDF.
+
+        $pasos = max(1, (int)ceil($angulo / 0.5));
+
+        for ($j = 0; $j <= $pasos; $j++) {
+
+            $rad = deg2rad(
+                $grados + $angulo * $j / $pasos
             );
 
-            $this->parrafo(
-                "Excluye artículos de flete y ventas canceladas."
+            $this->Line(
+                $cx,
+                $cy,
+                $cx + cos($rad) * $radio,
+                $cy + sin($rad) * $radio
             );
         }
 
-        $this->seccion("Equilibrio de flujo");
+        $grados = $fin;
 
-        $a = $d["analitica"];
+        $this->SetFillColor(...$color);
 
-        $cobertura = $a["cobertura"] === null
-            ? "No aplica"
-            : number_format(
-                $a["cobertura"], 1, ".", ","
-            ) . "%";
+        $this->Rect(
+            $x + 37,
+            $y + 9 + $i * 7,
+            3,
+            3,
+            "F"
+        );
 
-        $estados = [
-            "CUBIERTO" => "Egresos cubiertos",
-            "DEFICIT" => "Egresos superiores a ingresos",
-            "SIN_EGRESOS" => "Sin egresos registrados",
-            "SIN_MOVIMIENTOS" => "Sin movimientos"
+        $this->SetXY(
+            $x + 42,
+            $y + 8 + $i * 7
+        );
+
+        $this->SetFont("Arial", "", 7);
+
+        $this->Cell(
+            35,
+            5,
+            $this->recortar(
+                $this->texto($parte["nombre"]),
+                34
+            )
+        );
+
+        $this->Cell(
+            13,
+            5,
+            number_format(
+                $parte["importe"] / $total * 100,
+                1
+            ) . "%",
+            0,
+            0,
+            "R"
+        );
+    }
+
+    $this->SetLineWidth(0.2);
+}
+
+private function seccionConcentrado(
+    string $titulo,
+    string $columna,
+    array $datos
+): void {
+
+    $this->nuevaSeccion($titulo);
+
+    $y = $this->GetY() + 3;
+
+    $this->pastelReporte(
+        15,
+        $y,
+        "Distribución de entradas",
+        $this->datosPastel($datos, "entradas")
+    );
+
+    $this->pastelReporte(
+        110,
+        $y,
+        "Distribución de salidas",
+        $this->datosPastel($datos, "salidas")
+    );
+
+    $this->SetXY(15, $y + 50);
+
+    $this->tabla(
+        [$columna, "Movs.", "Entradas", "Salidas"],
+        [97, 20, 34, 34],
+        $this->filasConcentrado($datos),
+        [1, 2, 3]
+    );
+
+    $this->parrafo(
+        "Los concentrados incluyen ajustes de apertura. " .
+        "Cada gráfica representa únicamente su propio total."
+    );
+}
+
+private function trofeoReporte(
+    float $x,
+    float $y,
+    array $color
+): void {
+
+    $this->SetFillColor(...$color);
+    $this->SetDrawColor(...$color);
+    $this->SetLineWidth(0.9);
+
+    $this->Rect($x + 2, $y, 8, 5, "F");
+
+    $this->Line($x + 2, $y + 4, $x + 6, $y + 8);
+    $this->Line($x + 10, $y + 4, $x + 6, $y + 8);
+
+    $this->Line($x, $y + 1, $x + 2, $y + 1);
+    $this->Line($x, $y + 1, $x + 1, $y + 4);
+    $this->Line($x + 1, $y + 4, $x + 3, $y + 5);
+
+    $this->Line($x + 10, $y + 1, $x + 12, $y + 1);
+    $this->Line($x + 12, $y + 1, $x + 11, $y + 4);
+    $this->Line($x + 11, $y + 4, $x + 9, $y + 5);
+
+    $this->Rect($x + 5, $y + 7, 2, 3, "F");
+    $this->Rect($x + 2, $y + 10, 8, 2, "F");
+
+    $this->SetLineWidth(0.2);
+}
+
+
+private function podioReporte(
+    array $datos,
+    bool $productos
+): void {
+
+    if (!$datos) {
+        return;
+    }
+
+    $this->espacio(82);
+
+    $datos = array_slice($datos, 0, 3);
+
+    $maximo = max(
+        1,
+        ...array_column($datos, "importe")
+    );
+
+    $colores = [
+        [211, 161, 49],
+        [143, 158, 174],
+        [184, 118, 74]
+    ];
+
+    $y = $this->GetY() + 3;
+    $base = $y + 60;
+    $w = 185 / 3;
+
+    foreach ([1, 0, 2] as $posicion => $indice) {
+
+        if (!isset($datos[$indice])) {
+            continue;
+        }
+
+        $item = $datos[$indice];
+
+        $x = 15 + $posicion * $w;
+        $centro = $x + $w / 2;
+
+        $alto = 35 * max(
+            0, $item["importe"]
+        ) / $maximo;
+
+        $color = $colores[$indice];
+
+        $this->trofeoReporte(
+            $centro - 6,
+            $base - $alto - 21,
+            $color
+        );
+
+        $this->SetXY(
+            $x,
+            $base - $alto - 8
+        );
+
+        $this->SetFont("Arial", "B", 9);
+        $this->SetTextColor(35, 50, 42);
+
+        $this->Cell(
+            $w,
+            6,
+            $this->dinero($item["importe"]),
+            0,
+            0,
+            "C"
+        );
+
+        if ($alto > 0) {
+
+            $this->SetFillColor(...$color);
+
+            $this->Rect(
+                $centro - 23,
+                $base - $alto,
+                46,
+                $alto,
+                "F"
+            );
+        }
+
+        if ($alto >= 10) {
+
+            $this->SetXY(
+                $x,
+                $base - $alto / 2 - 4
+            );
+
+            $this->SetFont("Arial", "B", 17);
+            $this->SetTextColor(255, 255, 255);
+
+            $this->Cell(
+                $w,
+                8,
+                (string)($indice + 1),
+                0,
+                0,
+                "C"
+            );
+        }
+
+        $this->SetXY($x, $base + 2);
+        $this->SetFont("Arial", "B", 8);
+        $this->SetTextColor(35, 50, 42);
+
+        $this->Cell(
+            $w,
+            5,
+            $this->recortar(
+                $this->texto(
+                    ($indice + 1) . ". " . $item["nombre"]
+                ),
+                $w - 4
+            ),
+            0,
+            0,
+            "C"
+        );
+
+        $cantidad = $productos
+
+            ? rtrim(rtrim(
+                number_format(
+                    (float)$item["cantidad"],
+                    4,
+                    ".",
+                    ","
+                ),
+                "0"
+            ), ".") . " " . $item["unidad"]
+
+            : $item["cantidad"] . " compras";
+
+        $this->SetXY($x, $base + 8);
+        $this->SetFont("Arial", "", 8);
+
+        $this->Cell(
+            $w,
+            5,
+            $this->texto($cantidad),
+            0,
+            0,
+            "C"
+        );
+    }
+
+    $this->SetXY(15, $base + 17);
+}
+
+private function seccionRanking(
+    string $titulo,
+    array $datos,
+    bool $productos
+): void {
+
+    $this->nuevaSeccion($titulo);
+
+    $this->podioReporte(
+        $datos,
+        $productos
+    );
+
+    $filas = [];
+
+    foreach ($datos as $i => $item) {
+
+        if ($productos) {
+
+            $filas[] = [
+                $i + 1,
+                $item["nombre"],
+                $item["cantidad"],
+                $item["unidad"],
+                $this->dinero($item["importe"])
+            ];
+
+        } else {
+
+            $filas[] = [
+                $i + 1,
+                $item["nombre"],
+                $item["cantidad"],
+                $this->dinero($item["importe"])
+            ];
+        }
+    }
+
+    if ($productos) {
+
+        $this->tabla(
+            ["Lugar", "Producto", "Cantidad", "Unidad", "Importe"],
+            [13, 84, 28, 20, 40],
+            $filas,
+            [0, 2, 4]
+        );
+
+        $this->parrafo(
+            "Clasificación por importe de artículos. " .
+            "Excluye fletes y ventas canceladas."
+        );
+
+    } else {
+
+        $this->tabla(
+            ["Lugar", "Cliente", "Compras", "Importe"],
+            [13, 107, 25, 40],
+            $filas,
+            [0, 2, 3]
+        );
+
+        $this->parrafo(
+            "Clasificación por importe de ventas registradas " .
+            "a clientes identificados. Excluye ventas anónimas " .
+            "de mostrador y ventas canceladas."
+        );
+    }
+}
+
+private function seccionCarteraReporte(
+    array $cartera
+): void {
+
+    $this->nuevaSeccion(
+        "Cuentas por cobrar y pagar"
+    );
+
+    $this->graficaColumnas(
+        35,
+        $this->GetY() + 3,
+        145,
+        63,
+        [
+            [
+                "nombre" => "Por cobrar",
+                "importe" => $cartera["cobrar"]["total"],
+                "color" => self::AZUL
+            ],
+            [
+                "nombre" => "Por pagar",
+                "importe" => $cartera["pagar"]["total"],
+                "color" => self::ROJO
+            ]
+        ]
+    );
+
+    $filas = [];
+
+    foreach ([
+        "periodo" => "Del periodo",
+        "anteriores" => "Periodos anteriores"
+    ] as $clave => $titulo) {
+
+        $cobrar = $cartera["cobrar"][$clave];
+        $pagar = $cartera["pagar"][$clave];
+
+        if (
+            $clave === "anteriores" &&
+            $cobrar["cantidad"] === 0 &&
+            $pagar["cantidad"] === 0
+        ) {
+
+            continue;
+        }
+
+        $filas[] = [
+            $titulo,
+            $cobrar["cantidad"],
+            $this->dinero($cobrar["saldo"]),
+            $pagar["cantidad"],
+            $this->dinero($pagar["saldo"])
         ];
+    }
+
+    $this->tabla(
+        ["Origen", "Ctas.", "Por cobrar", "Ctas.", "Por pagar"],
+        [65, 15, 45, 15, 45],
+        $filas,
+        [1, 2, 3, 4]
+    );
+
+    $this->parrafo(
+        "Saldos pendientes vigentes al " .
+        date(
+            "d/m/Y H:i",
+            strtotime($cartera["consultado"])
+        ) .
+        ", correspondientes a documentos originados dentro " .
+        "del periodo seleccionado o antes de éste."
+    );
+
+    $this->parrafo(
+        "No representa una reconstrucción histórica de la cartera. " .
+        "Las cuentas canceladas y liquidadas se excluyen."
+    );
+}
+
+private function seccionEstadoCuentas(
+    array $cuentas
+): void {
+
+    $this->nuevaSeccion(
+        "Estado de cuentas y cajas"
+    );
+
+    $filas = [];
+
+    foreach ($cuentas as $cuenta) {
+
+        $nombre = $cuenta["nombre"];
+
+        if ($cuenta["activo"] === 0) {
+
+            $nombre .= " (inactiva)";
+        }
+
+        $filas[] = [
+            $nombre,
+            $this->dinero($cuenta["saldo_inicial"]),
+            $this->dinero($cuenta["entradas"]),
+            $this->dinero($cuenta["salidas"]),
+            $this->dinero($cuenta["saldo_final"])
+        ];
+    }
+
+    $this->tabla(
+        ["Cuenta", "Inicial", "Entradas", "Salidas", "Al corte"],
+        [49, 34, 34, 34, 34],
+        $filas,
+        [1, 2, 3, 4]
+    );
+
+    $this->parrafo(
+        "Los saldos de caja se reconstruyen con el saldo registrado " .
+        "y su historial de movimientos."
+    );
+
+    $this->parrafo(
+        "Las entradas y salidas incluyen ajustes de apertura. " .
+        "Los saldos bancarios individuales y traspasos entre " .
+        "cuentas no están disponibles en el registro actual."
+    );
+
+    $this->parrafo(
+        "Los folios y referencias disponibles se incluyen " .
+        "en el detalle de movimientos."
+    );
+}
+
+private function seccionDetalleReporte(
+    array $movimientos
+): void {
+
+    $this->nuevaSeccion(
+        "Detalle de movimientos"
+    );
+
+    $filas = [];
+
+    foreach ($movimientos as $m) {
+
+        $referencias = array_unique(array_filter([
+            $m["folio"] ?? "",
+            $m["referencia_externa"] ?? "",
+            $m["identificador"] ?? ""
+        ]));
+
+        $filas[] = [
+            date(
+                "d/m/Y H:i",
+                strtotime($m["fecha"])
+            ),
+
+            $m["cuenta"],
+
+            $m["usuario"],
+
+            implode(" / ", $referencias),
+
+            $m["grupo"] . " - " . $m["concepto"],
+
+            $this->dineroMovimiento($m["entrada"]),
+
+            $this->dineroMovimiento($m["salida"])
+        ];
+    }
+
+    $this->tabla(
+        [
+            "Fecha",
+            "Cuenta",
+            "Usuario",
+            "Referencias",
+            "Concepto",
+            "Ingreso",
+            "Egreso"
+        ],
+        [23, 22, 24, 29, 37, 25, 25],
+        $filas,
+        [5, 6]
+    );
+
+    $this->parrafo(
+        "CF identifica el registro interno de caja. " .
+        "AM identifica el movimiento contable bancario. " .
+        "Los folios y referencias adicionales corresponden " .
+        "a los datos registrados en el sistema."
+    );
+
+    $this->parrafo(
+        "Documento de control interno. " .
+        "No sustituye un estado bancario ni un estado de resultados."
+    );
+}
+
+    private function contenido(): void {
+
+    $d = $this->datos;
+    $r = $d["resumen"];
+    $a = $d["analitica"];
+
+    $this->datosDocumento();
+
+    $this->espacio(82);
+    $this->seccion("Resumen de movimientos");
+
+    $y = $this->GetY();
+
+    $this->tabla(
+        ["Concepto", "Importe"],
+        [70, 42],
+        [
+            [
+                "Saldo inicial de efectivo",
+                $this->dinero($r["saldo_inicial"])
+            ],
+            [
+                "Ingresos en efectivo",
+                $this->dinero($r["caja_ingresos"])
+            ],
+            [
+                "Ingresos bancarios",
+                $this->dinero($r["banco_ingresos"])
+            ],
+            [
+                "Egresos en efectivo",
+                $this->dinero($r["caja_egresos"])
+            ],
+            [
+                "Egresos bancarios",
+                $this->dinero($r["banco_egresos"])
+            ],
+            [
+                "Flujo neto",
+                $this->dinero($r["flujo_neto"])
+            ],
+            [
+                "Ajustes de apertura (+)",
+                $this->dinero($r["ajustes_entrada"])
+            ],
+            [
+                "Ajustes de apertura (-)",
+                $this->dinero($r["ajustes_salida"])
+            ],
+            [
+                "Saldo de efectivo al corte",
+                $this->dinero($r["saldo_final"])
+            ]
+        ],
+        [1]
+    );
+
+    $finTabla = $this->GetY();
+
+    $this->graficaColumnas(
+        132,
+        $y,
+        68,
+        56,
+        [
+            [
+                "nombre" => "Ingresos",
+                "importe" => $r["ingresos"],
+                "color" => self::AZUL
+            ],
+            [
+                "nombre" => "Egresos",
+                "importe" => $r["egresos"],
+                "color" => self::ROJO
+            ]
+        ]
+    );
+
+    $this->SetXY(
+        15,
+        max($finTabla, $y + 56) + 3
+    );
+
+    $this->parrafo(
+        "Saldos de efectivo reconstruidos, sin incluir " .
+        "saldos bancarios. El flujo neto no representa " .
+        "utilidad contable."
+    );
+
+    if ($r["conciliado"] === false) {
+
+        $this->parrafo(
+            "Advertencia: el saldo no concilia " .
+            "con los movimientos registrados."
+        );
+    }
+
+    if ($d["ventas"] !== null) {
+
+        $this->seccion("Actividad comercial");
 
         $this->tabla(
             ["Indicador", "Resultado"],
-            [135, 50],
+            [125, 60],
             [
                 [
-                    "Ingresos recibidos",
-                    $this->dinero($a["ingresos"])
+                    "Ventas registradas",
+                    $this->dinero($d["ventas"]["importe"])
                 ],
                 [
-                    "Egresos pagados",
-                    $this->dinero($a["egresos"])
-                ],
-                [
-                    "Flujo neto",
-                    $this->dinero($a["neto"])
-                ],
-                [
-                    "Cobertura de egresos",
-                    $cobertura
-                ],
-                [
-                    "Excedente de flujo",
-                    $this->dinero($a["excedente"])
-                ],
-                [
-                    "Faltante para cubrir egresos",
-                    $this->dinero($a["faltante"])
+                    "Número de ventas",
+                    $d["ventas"]["cantidad"]
                 ]
             ],
             [1]
         );
 
         $this->parrafo(
-            $estados[$a["estado"]] ?? "Sin información"
-        );
-
-        $this->parrafo(
-            "Análisis automático de los cobros y pagos registrados. " .
-            "No representa la utilidad contable."
-        );
-
-        $this->AddPage();
-        $this->seccion("Detalle de movimientos");
-
-        $filas = [];
-
-        foreach ($d["movimientos"] as $m) {
-
-            $filas[] = [
-                $m["fecha"],
-                $m["cuenta"],
-                $m["usuario"],
-                $m["grupo"] . " | " . $m["folio"]
-                    . " | " . $m["concepto"],
-                $m["entrada"]
-                    ? $this->dinero($m["entrada"])
-                    : "-",
-                $m["salida"]
-                    ? $this->dinero($m["salida"])
-                    : "-"
-            ];
-        }
-
-        $this->tabla(
-            [
-                "Fecha",
-                "Cuenta",
-                "Usuario",
-                "Concepto / Referencia",
-                "Entrada",
-                "Salida"
-            ],
-            [27, 24, 30, 50, 27, 27],
-            $filas,
-            [4, 5]
-        );
-
-        $this->parrafo(
-            "Efectivo por fecha del registro en caja; banco por fecha " .
-            "del movimiento contable. Los concentrados y el detalle " .
-            "incluyen ajustes de apertura, identificados por separado."
-        );
-
-        $this->parrafo(
-            "Documento de control interno. No sustituye un estado " .
-            "de resultados contable ni un estado bancario."
+            "Las ventas incluyen operaciones a crédito. " .
+            "No equivalen necesariamente a cobros recibidos."
         );
     }
+
+    // REPORTES ESPECÍFICOS
+
+    if ($d["tipo_reporte"] === "PRODUCTOS") {
+
+        $this->seccionRanking(
+            "Ranking de productos",
+            $d["productos"],
+            true
+        );
+
+        return;
+    }
+
+    if ($d["tipo_reporte"] === "CLIENTES") {
+
+        $this->seccionRanking(
+            "Ranking de clientes",
+            $d["clientes"],
+            false
+        );
+
+        return;
+    }
+
+    if ($d["tipo_reporte"] === "MOVIMIENTOS") {
+
+        $this->seccionDetalleReporte(
+            $d["movimientos"]
+        );
+
+        return;
+    }
+
+    // REPORTE GENERAL
+
+    $this->nuevaSeccion(
+        "Comportamiento financiero"
+    );
+
+    $this->graficaAcumuladaReporte($a);
+
+    $this->seccion("Equilibrio de flujo");
+
+    $cobertura = $a["cobertura"] === null
+
+        ? "No aplica"
+
+        : number_format(
+            $a["cobertura"],
+            1,
+            ".",
+            ","
+        ) . "%";
+
+    $this->tabla(
+        ["Indicador", "Resultado"],
+        [130, 55],
+        [
+            [
+                "Ingresos recibidos",
+                $this->dinero($a["ingresos"])
+            ],
+            [
+                "Egresos pagados",
+                $this->dinero($a["egresos"])
+            ],
+            [
+                "Cobertura de egresos",
+                $cobertura
+            ],
+            [
+                "Excedente",
+                $this->dinero($a["excedente"])
+            ],
+            [
+                "Faltante",
+                $this->dinero($a["faltante"])
+            ]
+        ],
+        [1]
+    );
+
+    $this->parrafo(
+        "La gráfica compara cobros y pagos acumulados, " .
+        "excluyendo ajustes de apertura. No es un cálculo " .
+        "del punto de equilibrio económico."
+    );
+
+    $this->seccionConcentrado(
+        "Concentrado por concepto",
+        "Concepto",
+        $d["concentrado"]
+    );
+
+    $this->seccionConcentrado(
+        "Concentrado por caja y medio",
+        "Cuenta",
+        $d["por_cuenta"]
+    );
+
+    $this->seccionConcentrado(
+        "Concentrado por usuario",
+        "Usuario",
+        $d["por_usuario"]
+    );
+
+    if ($d["ventas"] !== null) {
+
+        $this->seccionRanking(
+            "Productos más vendidos",
+            $d["productos"],
+            true
+        );
+
+        $this->seccionRanking(
+            "Clientes con mayores compras",
+            $d["clientes"],
+            false
+        );
+    }
+
+    if ($d["cartera"] !== null) {
+
+        $this->seccionCarteraReporte(
+            $d["cartera"]
+        );
+    }
+
+    $this->seccionEstadoCuentas(
+        $d["estado_cuentas"]
+    );
+
+    $this->seccionDetalleReporte(
+        $d["movimientos"]
+    );
+}
 }
