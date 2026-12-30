@@ -9886,11 +9886,13 @@ async function configurarImpresionTicket() {
             "usb-symbol",
             "Requiere un controlador USB compatible"
         ],
-        LOCAL: [
-            "Servicio local",
+                LOCAL: [
+            actual === "WINDOWS"
+                ? "SM Corp Print"
+                : "Servicio local",
             "hdd-network",
             actual === "WINDOWS"
-                ? "Recomendado para impresoras USB de Windows"
+                ? "Impresión directa · Impresoras instaladas en Windows"
                 : "Requiere aplicación instalada"
         ]
     };
@@ -10037,7 +10039,7 @@ async function configurarImpresionTicket() {
             avance: Number($("#csmAvance").val()),
             velocidad: Number($("#csmVelocidad").val()),
 
-            algoritmo: modo === "LOCAL"
+                        algoritmo: modo === "LOCAL" && actual !== "WINDOWS"
                 ? Number($("#csmAlgoritmo").val())
                 : 0
 
@@ -10105,12 +10107,17 @@ async function configurarImpresionTicket() {
             modo !== "SERIAL"
         );
 
-        $("#csmAlgoritmoBox, #csmDescarga").toggleClass(
+                $("#csmAlgoritmoBox").toggleClass(
+            "d-none",
+            modo !== "LOCAL" || actual === "WINDOWS"
+        );
+
+        $("#csmDescarga").toggleClass(
             "d-none",
             modo !== "LOCAL"
         );
 
-                $("#csmEstado").text(
+                        $("#csmEstado").text(
 
             sistema !== actual
                 ? "Abre SM Corp desde el equipo seleccionado."
@@ -10122,11 +10129,14 @@ async function configurarImpresionTicket() {
                         ? "No hay una conexión compatible en este navegador."
 
                         : modo === "LOCAL"
-                            ? "Ejecuta el servicio local y selecciona tu impresora instalada."
+                            ? (
+                                actual === "WINDOWS"
+                                    ? "Abre SM Corp Print y selecciona tu impresora de Windows."
+                                    : "Ejecuta el servicio local y selecciona tu impresora instalada."
+                            )
 
                             : dispositivo
                                 ? "Dispositivo autorizado. Realiza una prueba."
-
                                 : "Conecta y enciende la impresora antes de seleccionarla."
 
         );
@@ -10274,16 +10284,21 @@ async function configurarImpresionTicket() {
                             aria-label="Impresora del sistema">
                     </select>
 
-                    <div id="csmDescarga"
+                                        <div id="csmDescarga"
                          class="d-none mb-3">
 
-                        <a href="https://parzibyte.me/http-esc-pos-desktop-docs/es/guia/descargar.html"
+                        <a href="${actual === "WINDOWS"
+                                ? "recursos/SMCorpPrint-Windows.zip"
+                                : "https://parzibyte.me/http-esc-pos-desktop-docs/es/guia/descargar.html"}"
                            target="_blank"
                            rel="noopener noreferrer"
                            class="small link-success">
 
                             <i class="bi bi-download me-1"></i>
-                            Descargar servicio compatible
+
+                            ${actual === "WINDOWS"
+                                ? "Descargar SM Corp Print para Windows"
+                                : "Descargar servicio compatible"}
 
                         </a>
 
@@ -10706,7 +10721,7 @@ async function configurarImpresionTicket() {
                             );
 
                         }
-                        
+
 
                         t.enfatizar(true)
                             .escribirLinea("SM CORP")
@@ -11762,7 +11777,7 @@ function generarTicketTermico(datos, config) {
         "Renta de maquinaria y materiales para construccion"
     );
 
-    escribir("RFC: QUSA8001193T1");
+    escribir("RFC: PEBH790202CP5");
 
     escribir("Tel. 220 286 2755 / 951 287 04 99");
 

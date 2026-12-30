@@ -2,7 +2,16 @@
    SERVICIO DE IMPRESIÓN TÉRMICA - SM CORP
 ========================================== */
 
-const CSM_PLUGIN_IMPRESION = "http://localhost:8000";
+const CSM_PRINT_WINDOWS = /Win/i.test(
+    navigator.userAgentData?.platform ||
+    navigator.platform ||
+    ""
+);
+
+const CSM_PLUGIN_IMPRESION = CSM_PRINT_WINDOWS
+    ? "http://localhost:8765"
+    : "http://localhost:8000";
+
 const CSM_SERIAL_IMPRESION = "";
 
 const CSM_COMANDOS_IMPRESION = {
@@ -76,7 +85,7 @@ class Impresora {
 
     // COMUNICACIÓN CON EL SERVICIO LOCAL
 
-    static peticion(ruta, datos = null, tiempo = 15000) {
+        static peticion(ruta, datos = null, tiempo = 15000) {
 
         return new Promise(function(resolve, reject) {
 
@@ -94,7 +103,13 @@ class Impresora {
 
                 contentType: datos === null
                     ? false
-                    : "text/plain; charset=UTF-8",
+                    : CSM_PRINT_WINDOWS
+                        ? "application/json; charset=UTF-8"
+                        : "text/plain; charset=UTF-8",
+
+                headers: CSM_PRINT_WINDOWS && datos !== null
+                    ? {"X-SMCorp-Print": "1"}
+                    : {},
 
                 crossDomain: true,
                 global: false,
@@ -124,8 +139,11 @@ class Impresora {
 
                 } else if (xhr.status === 0) {
 
-                    mensaje = "No se pudo conectar con el servicio local. " +
-                        "Verifica que esté abierto y tenga los permisos necesarios.";
+                    mensaje = CSM_PRINT_WINDOWS
+                        ? "No se pudo conectar con SM Corp Print. " +
+                            "Verifica que esté abierto y que Chrome tenga permiso de acceso local."
+                        : "No se pudo conectar con el servicio local. " +
+                            "Verifica que esté abierto y tenga los permisos necesarios.";
 
                 } else if (estado === "parsererror") {
 
@@ -139,7 +157,18 @@ class Impresora {
 
                 }
 
-                reject(new Error(mensaje));
+                const error = new Error(mensaje);
+
+                if (
+                    CSM_PRINT_WINDOWS &&
+                    xhr.responseJSON?.sinEnvio === true
+                ) {
+
+                    error.sinEnvio = true;
+
+                }
+
+                reject(error);
 
             });
 
@@ -147,9 +176,48 @@ class Impresora {
 
     }
 
+        // IDENTIFICAR EL SERVICIO SM CORP PRINT
+
+    static async verificarServicioPropio() {
+
+        try {
+
+            const salud = await Impresora.peticion(
+                "/salud", null, 10000
+            );
+
+            if (
+                salud?.ok !== true ||
+                salud.servicio !== "SM Corp Print" ||
+                salud.api !== 1
+            ) {
+
+                throw new Error(
+                    "El servicio no es SM Corp Print o su versión es incompatible."
+                );
+
+            }
+
+            return salud;
+
+        } catch (error) {
+
+            error.sinEnvio = true;
+            throw error;
+
+        }
+
+    }
+
     // CONSULTAR IMPRESORAS DISPONIBLES
 
     static async obtenerImpresoras() {
+
+        if (CSM_PRINT_WINDOWS) {
+
+            await Impresora.verificarServicioPropio();
+
+        }
 
         const respuesta = await Impresora.peticion(
             "/impresoras"
@@ -461,6 +529,8 @@ corte(lineas = 1) {
 
     // ENVIAR OPERACIONES AL SERVICIO
 
+        // ENVIAR OPERACIONES AL SERVICIO
+
     static async imprimir(impresora, operaciones) {
 
         if (
@@ -493,23 +563,91 @@ corte(lineas = 1) {
 
         }
 
-        const respuesta = await Impresora.peticion(
-            "/imprimir",
-            {
+        let datos;
+
+        if (CSM_PRINT_WINDOWS) {
+
+            try {
+
+                // GENERAR COMANDOS ESC/POS
+
+                const bytes = await ImpresoraDirecta.codificar(
+                    operaciones
+                );
+
+                // CONVERTIR LOS COMANDOS A BASE64
+
+                let binario = "";
+
+                for (let i = 0; i < bytes.length; i += 8192) {
+
+                    binario += String.fromCharCode(
+                        ...bytes.subarray(i, i + 8192)
+                    );
+
+                }
+
+                datos = {
+                    nombreImpresora: impresora,
+                    datosBase64: btoa(binario)
+                };
+
+                // VERIFICAR EL SERVICIO LOCAL
+
+                await Impresora.verificarServicioPropio();
+
+            } catch (error) {
+
+                error.sinEnvio = true;
+                throw error;
+
+            }
+
+        } else {
+
+            // COMPATIBILIDAD CON EL SERVICIO ANTERIOR
+
+            datos = {
                 serial: CSM_SERIAL_IMPRESION,
                 nombreImpresora: impresora,
                 operaciones: operaciones
-            },
+            };
+
+        }
+
+        // ENVIAR EL TRABAJO DE IMPRESIÓN
+
+        const respuesta = await Impresora.peticion(
+            "/imprimir",
+            datos,
             90000
         );
 
-        if (!respuesta || respuesta.ok !== true) {
+        if (
+            !respuesta ||
+            respuesta.ok !== true ||
+            (CSM_PRINT_WINDOWS && (
+                !Number.isSafeInteger(respuesta.jobId) ||
+                respuesta.jobId <= 0
+            ))
+        ) {
 
-            throw new Error(
+            const error = new Error(
                 typeof respuesta?.message === "string"
                     ? respuesta.message
                     : "El servicio no confirmó el envío del ticket."
             );
+
+            if (
+                CSM_PRINT_WINDOWS &&
+                respuesta?.sinEnvio === true
+            ) {
+
+                error.sinEnvio = true;
+
+            }
+
+            throw error;
 
         }
 
