@@ -568,6 +568,14 @@ class ImpresoraDirecta {
                 filters: [{classCode: 7}]
             });
 
+        // COMPROBAR ACCESO REAL AL DISPOSITIVO USB
+
+        if (modo === "USB") {
+
+            await this.comprobarUSB(equipo);
+
+        }
+
         return {modo, equipo};
 
     }
@@ -941,31 +949,75 @@ class ImpresoraDirecta {
 
     // ENVIAR POR USB DIRECTO
 
-    static async enviarUSB(equipo, datos) {
+        // COMPROBAR CONEXIÓN USB SIN IMPRIMIR
 
-        const opciones = [];
+    static async comprobarUSB(equipo) {
 
-        for (const c of equipo.configurations) {
+        const comprobar = () => this.enviarUSB(equipo, null);
 
-            for (const i of c.interfaces) {
+        if (!navigator.locks) {
 
-                for (const a of i.alternates) {
+            return comprobar();
 
-                    if (a.interfaceClass !== 7) continue;
+        }
 
-                    for (const e of a.endpoints) {
+        return navigator.locks.request(
+            "csm-ticket-impresion",
+            {ifAvailable: true},
+            async function(lock) {
 
-                        if (
-                            e.direction === "out" &&
-                            e.type === "bulk"
-                        ) {
+                if (!lock) {
 
-                            opciones.push({
-                                config: c.configurationValue,
-                                interfaz: i.interfaceNumber,
-                                alternativa: a.alternateSetting,
-                                endpoint: e.endpointNumber
-                            });
+                    throw new Error(
+                        "Otra pestaña está utilizando la impresora."
+                    );
+
+                }
+
+                return comprobar();
+
+            }
+        );
+
+    }
+
+    // ENVIAR POR USB DIRECTO
+
+    static async enviarUSB(equipo, datos = null) {
+
+        let abierto = false;
+        let envioIniciado = false;
+        let fallo = null;
+
+        try {
+
+            const opciones = [];
+
+            for (const c of equipo.configurations) {
+
+                for (const i of c.interfaces) {
+
+                    for (const a of i.alternates) {
+
+                        if (a.interfaceClass !== 7) continue;
+
+                        for (const e of a.endpoints) {
+
+                            if (
+                                e.direction === "out" &&
+                                e.type === "bulk"
+                            ) {
+
+                                opciones.push({
+
+                                    config: c.configurationValue,
+                                    interfaz: i.interfaceNumber,
+                                    alternativa: a.alternateSetting,
+                                    endpoint: e.endpointNumber
+
+                                });
+
+                            }
 
                         }
 
@@ -975,35 +1027,39 @@ class ImpresoraDirecta {
 
             }
 
-        }
+            if (opciones.length !== 1) {
 
-        if (opciones.length !== 1) {
+                throw new Error(
+                    "La interfaz USB requiere un perfil específico."
+                );
 
-            throw new Error(
-                "La interfaz USB requiere un perfil específico."
-            );
+            }
 
-        }
+            if (equipo.opened) {
 
-        const p = opciones[0];
+                throw new Error(
+                    "El dispositivo USB está ocupado."
+                );
 
-        await equipo.open();
+            }
 
-        try {
+            const p = opciones[0];
+
+            // ABRIR DISPOSITIVO
+
+            await equipo.open();
+
+            abierto = true;
 
             if (
                 equipo.configuration?.configurationValue !== p.config
             ) {
 
-                await equipo.selectConfiguration(
-                    p.config
-                );
+                await equipo.selectConfiguration(p.config);
 
             }
 
-            await equipo.claimInterface(
-                p.interfaz
-            );
+            await equipo.claimInterface(p.interfaz);
 
             const interfaz = equipo.configuration.interfaces.find(
                 i => i.interfaceNumber === p.interfaz
@@ -1020,33 +1076,109 @@ class ImpresoraDirecta {
 
             }
 
-            for (let i = 0; i < datos.length; i += 1024) {
+            // SI NO HAY DATOS, SOLO COMPROBAR CONEXIÓN
 
-                const bloque = datos.subarray(i, i + 1024);
+            if (datos !== null) {
 
-                const r = await equipo.transferOut(
-                    p.endpoint,
-                    bloque
-                );
+                for (let i = 0; i < datos.length; i += 1024) {
 
-                if (
-                    r.status !== "ok" ||
-                    r.bytesWritten !== bloque.length
-                ) {
+                    const bloque = datos.subarray(i, i + 1024);
 
-                    throw new Error(
-                        "Transferencia USB incompleta."
+                    envioIniciado = true;
+
+                    const r = await equipo.transferOut(
+                        p.endpoint,
+                        bloque
                     );
+
+                    if (
+                        r.status !== "ok" ||
+                        r.bytesWritten !== bloque.length
+                    ) {
+
+                        throw new Error(
+                            "Transferencia USB incompleta."
+                        );
+
+                    }
 
                 }
 
             }
 
+        } catch (error) {
+
+            const plataforma =
+                navigator.userAgentData?.platform ||
+                navigator.platform ||
+                "";
+
+            const windows = /Win/i.test(plataforma);
+
+            const accesoDenegado =
+                /access denied|acceso denegado|not allowed/i.test(
+                    error.message || ""
+                ) ||
+                ["SecurityError", "NotAllowedError"]
+                    .includes(error.name);
+
+            fallo = new Error(
+
+                !envioIniciado && accesoDenegado
+
+                    ? windows
+
+                        ? "Windows no permite el acceso USB directo. " +
+                          "Selecciona Servicio local y conserva el " +
+                          "controlador de la impresora."
+
+                        : "El sistema no permite abrir la impresora USB. " +
+                          "Comprueba el controlador y que no esté ocupada."
+
+                    : error.message ||
+                        "No fue posible acceder al dispositivo USB."
+
+            );
+
+            fallo.codigo = envioIniciado
+                ? "USB_TRANSFERENCIA"
+                : "USB_NO_DISPONIBLE";
+
+            fallo.sinEnvio = !envioIniciado;
+
         } finally {
 
-            await equipo.close();
+            // LIBERAR EL DISPOSITIVO USB
+
+            if (abierto) {
+
+                try {
+
+                    await equipo.close();
+
+                } catch (error) {
+
+                    if (!fallo) {
+
+                        fallo = new Error(
+                            "No se pudo cerrar la conexión USB."
+                        );
+
+                        fallo.codigo = envioIniciado
+                            ? "USB_TRANSFERENCIA"
+                            : "USB_NO_DISPONIBLE";
+
+                        fallo.sinEnvio = !envioIniciado;
+
+                    }
+
+                }
+
+            }
 
         }
+
+        if (fallo) throw fallo;
 
     }
 

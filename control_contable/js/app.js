@@ -9867,7 +9867,7 @@ async function configurarImpresionTicket() {
     };
 
     const permitidos = {
-        WINDOWS: ["SERIAL", "USB", "LOCAL"],
+        WINDOWS: ["LOCAL", "SERIAL", "USB"],
         MAC: ["SERIAL", "USB"],
         ANDROID: ["USB", "LOCAL"],
         IOS: [],
@@ -9884,12 +9884,14 @@ async function configurarImpresionTicket() {
         USB: [
             "USB directo",
             "usb-symbol",
-            "Impresora USB compatible"
+            "Requiere un controlador USB compatible"
         ],
         LOCAL: [
             "Servicio local",
             "hdd-network",
-            "Requiere aplicación instalada"
+            actual === "WINDOWS"
+                ? "Recomendado para impresoras USB de Windows"
+                : "Requiere aplicación instalada"
         ]
     };
 
@@ -10108,7 +10110,7 @@ async function configurarImpresionTicket() {
             modo !== "LOCAL"
         );
 
-        $("#csmEstado").text(
+                $("#csmEstado").text(
 
             sistema !== actual
                 ? "Abre SM Corp desde el equipo seleccionado."
@@ -10119,10 +10121,13 @@ async function configurarImpresionTicket() {
                     : !disponible(modo)
                         ? "No hay una conexión compatible en este navegador."
 
-                        : dispositivo
-                            ? "Dispositivo autorizado. Realiza una prueba."
+                        : modo === "LOCAL"
+                            ? "Ejecuta el servicio local y selecciona tu impresora instalada."
 
-                            : "Conecta y enciende la impresora antes de seleccionarla."
+                            : dispositivo
+                                ? "Dispositivo autorizado. Realiza una prueba."
+
+                                : "Conecta y enciende la impresora antes de seleccionarla."
 
         );
 
@@ -10179,6 +10184,36 @@ async function configurarImpresionTicket() {
         dispositivo = anterior
             ? await dispositivoTicketActual(anterior)
             : null;
+
+        let errorConexionUSB = "";
+
+        if (dispositivo?.modo === "USB") {
+
+            try {
+
+                await ImpresoraDirecta.comprobarUSB(
+                    dispositivo.equipo
+                );
+
+            } catch (error) {
+
+                dispositivo = null;
+
+                errorConexionUSB = error.message ||
+                    "No se pudo abrir la impresora USB.";
+
+            }
+
+        }
+
+        const preferenciaInicial =
+            actual === "WINDOWS" &&
+            anterior?.modo === "USB" &&
+            !dispositivo
+
+                ? "LOCAL"
+
+                : anterior?.modo;
 
         const equipos = Object.fromEntries(
             Object.entries(sistemas).filter(([id]) =>
@@ -10503,7 +10538,13 @@ async function configurarImpresionTicket() {
 
                 columnas(anterior?.columnas);
 
-                actualizarSistema(anterior?.modo);
+                actualizarSistema(preferenciaInicial);
+
+                if (errorConexionUSB) {
+
+                    $("#csmEstado").text(errorConexionUSB);
+
+                }
 
                 // EVENTOS DE LAS TARJETAS
 
@@ -10695,13 +10736,26 @@ async function configurarImpresionTicket() {
 
                     } catch (error) {
 
+                        if (error.codigo === "USB_NO_DISPONIBLE") {
+
+                            dispositivo = null;
+
+                        }
+
                         $("#csmEstado").text(
 
                             (
                                 error.message ||
                                 "Prueba no confirmada."
                             ) +
-                            " Revisa la impresora antes de reintentar."
+
+                            (
+                                error.sinEnvio === true
+
+                                    ? " No se enviaron datos a la impresora."
+
+                                    : " Revisa la impresora antes de reintentar."
+                            )
 
                         );
 
@@ -12091,6 +12145,12 @@ async function imprimirTicketDirecto(
         return true;
 
     } catch (error) {
+
+        if (error.sinEnvio === true) {
+
+            envioIniciado = false;
+
+        }
 
         const mensaje = error.responseJSON?.answer ||
             error.message ||
