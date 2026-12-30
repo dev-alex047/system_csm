@@ -10706,6 +10706,7 @@ async function configurarImpresionTicket() {
                             );
 
                         }
+                        
 
                         t.enfatizar(true)
                             .escribirLinea("SM CORP")
