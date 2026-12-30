@@ -79,7 +79,7 @@ private const VERDE = [10, 105, 73];
         return $texto . "...";
     }
 
-    public function Header() {
+        public function Header() {
 
         $empresa = $this->datos["empresa"];
 
@@ -104,84 +104,104 @@ private const VERDE = [10, 105, 73];
         if ($info && $info[0] > 0 && $info[1] > 0) {
 
             $escala = min(
-                20 / $info[0],
-                20 / $info[1]
+                16 / $info[0],
+                16 / $info[1]
             );
 
             $this->Image(
                 $logo,
                 15,
-                11,
+                9,
                 $info[0] * $escala,
                 $info[1] * $escala
             );
         }
 
-        $this->SetTextColor(10, 105, 73);
-        $this->SetFont("Arial", "B", 14);
+        // DATOS DE LA EMPRESA
 
-        $this->SetXY(40, 13);
+        $this->SetXY(35, 10);
+        $this->SetFont("Arial", "B", 13);
+        $this->SetTextColor(10, 105, 73);
 
         $this->Cell(
-            0,
+            110,
             7,
             $this->recortar(
                 $this->texto(
                     $empresa["razon_social"]
                     ?: $empresa["nombre"]
                 ),
-                158
+                106
             )
         );
 
-        $this->SetXY(40, 21);
+        $this->SetXY(35, 17);
         $this->SetFont("Arial", "", 9);
         $this->SetTextColor(85, 98, 91);
 
         $this->Cell(
-            0,
+            110,
             5,
             $this->recortar(
                 $this->texto(
                     "Sucursal: " . $this->datos["sucursal"]
                 ),
-                158
+                106
             )
         );
 
-        $this->SetDrawColor(10, 105, 73);
-        $this->SetLineWidth(0.7);
+        // PERIODO ALINEADO A LA DERECHA
 
-        $this->Line(15, 35, 200, 35);
+        $this->SetXY(150, 10);
+        $this->SetFont("Arial", "B", 8);
+
+        $this->Cell(
+            50,
+            5,
+            $this->texto("Periodo del reporte"),
+            0,
+            0,
+            "R"
+        );
+
+        $this->SetXY(150, 16);
+        $this->SetFont("Arial", "", 8);
+
+        $this->Cell(
+            50,
+            5,
+            $this->texto(
+                $this->fecha($this->datos["periodo"]["inicio"]) .
+                " al " .
+                $this->fecha($this->datos["periodo"]["fin"])
+            ),
+            0,
+            0,
+            "R"
+        );
+
+        // SEPARADOR CORPORATIVO
+
+        $this->SetDrawColor(10, 105, 73);
+        $this->SetLineWidth(0.5);
+
+        $this->Line(15, 27, 200, 27);
 
         $this->SetLineWidth(0.2);
-        $this->SetXY(40, 27);
-$this->SetFont("Arial", "", 8);
-$this->SetTextColor(85, 98, 91);
 
-$this->Cell(
-    0,
-    5,
-    $this->texto(
-        $this->fecha($this->datos["periodo"]["inicio"]) .
-        " al " .
-        $this->fecha($this->datos["periodo"]["fin"])
-    ),
-    0,
-    1
-);
+        // TÍTULO DE LA SECCIÓN
 
-$this->SetXY(15, 39);
-$this->SetFont("Arial", "B", 13);
-$this->SetTextColor(10, 105, 73);
+        $this->SetXY(15, 30);
+        $this->SetFont("Arial", "B", 12);
+        $this->SetTextColor(10, 105, 73);
 
-$this->Cell(
-    185,
-    8,
-    $this->texto($this->seccionActual),
-    0,
-    1
-);
+        $this->Cell(
+            185,
+            7,
+            $this->texto($this->seccionActual),
+            0,
+            1
+        );
     }
 
     public function Footer() {
@@ -210,10 +230,99 @@ $this->Cell(
         }
     }
 
-    private function nuevaSeccion(string $titulo): void {
+    private function nuevaSeccion(
+        string $titulo,
+        float $altoMinimo = 30
+    ): void {
+
+        $requierePagina =
+            $this->GetY() + 12 + $altoMinimo > 259;
 
         $this->seccionActual = $titulo;
-        $this->AddPage();
+
+        if ($requierePagina) {
+
+            $this->AddPage();
+
+            return;
+        }
+
+        $this->Ln(5);
+
+        $this->SetX(15);
+        $this->SetFont("Arial", "B", 12);
+        $this->SetTextColor(10, 105, 73);
+
+        $this->Cell(
+            185,
+            7,
+            $this->texto($titulo),
+            0,
+            1
+        );
+    }
+
+        private function reservaTabla(
+        array $anchos,
+        array $filas,
+        float $antes = 0,
+        float $despues = 0
+    ): float {
+
+        $this->SetFont("Arial", "", 8);
+
+        $capacidad = 222;
+
+        if (!$filas) {
+
+            return min(
+                $capacidad,
+                $antes + 13 + $despues
+            );
+        }
+
+        $total = $antes + 6 + $despues;
+        $primeraFila = null;
+
+        foreach ($filas as $fila) {
+
+            $maxLineas = 1;
+
+            foreach ($fila as $i => $valor) {
+
+                $lineas = $this->envolver(
+                    $this->texto($valor),
+                    $anchos[$i] - 4
+                );
+
+                $maxLineas = max(
+                    $maxLineas,
+                    count($lineas)
+                );
+            }
+
+            $alto = max(
+                5.5,
+                $maxLineas * 3.6 + 2
+            );
+
+            if ($primeraFila === null) {
+
+                $primeraFila = $alto;
+            }
+
+            $total += $alto;
+
+            if ($total > $capacidad) {
+
+                return min(
+                    $capacidad,
+                    $antes + 6 + $primeraFila
+                );
+            }
+        }
+
+        return $total;
     }
 
     private function seccion(string $titulo): void {
@@ -357,15 +466,15 @@ private function tabla(
     array $derecha = []
 ): void {
 
-    $this->espacio(15);
-
-    $this->cabeceraTabla(
-        $titulos,
-        $anchos,
-        $derecha
-    );
 
     if (!$filas) {
+        $this->espacio(13);
+
+        $this->cabeceraTabla(
+            $titulos,
+            $anchos,
+            $derecha
+        );
 
         $this->SetFont("Arial", "", 8);
         $this->SetTextColor(100, 110, 105);
@@ -380,6 +489,8 @@ private function tabla(
 
         return;
     }
+
+    $primeraFila = true;
 
     foreach ($filas as $indice => $fila) {
 
@@ -412,15 +523,20 @@ private function tabla(
             );
         }
 
-        if ($this->GetY() + $alto > 259) {
+        if (
+            $primeraFila ||
+            $this->GetY() + $alto > 259
+        ) {
 
-            $this->AddPage();
+            $this->espacio(6 + $alto);
 
             $this->cabeceraTabla(
                 $titulos,
                 $anchos,
                 $derecha
             );
+
+            $primeraFila = false;
         }
 
         $x = 15;
@@ -1055,8 +1171,8 @@ private function pastelReporte(
     ];
 
     $cx = $x + 18;
-    $cy = $y + 25;
-    $radio = 15;
+    $cy = $y + 20;
+    $radio = 12;
     $grados = -90;
 
     foreach ($partes as $i => $parte) {
@@ -1093,7 +1209,7 @@ private function pastelReporte(
 
         $this->Rect(
             $x + 37,
-            $y + 9 + $i * 7,
+            $y + 9 + $i * 5.5,
             3,
             3,
             "F"
@@ -1101,7 +1217,7 @@ private function pastelReporte(
 
         $this->SetXY(
             $x + 42,
-            $y + 8 + $i * 7
+            $y + 8 + $i * 5.5
         );
 
         $this->SetFont("Arial", "", 7);
@@ -1131,44 +1247,62 @@ private function pastelReporte(
     $this->SetLineWidth(0.2);
 }
 
-private function seccionConcentrado(
-    string $titulo,
-    string $columna,
-    array $datos
-): void {
+    private function seccionConcentrado(
+        string $titulo,
+        string $columna,
+        array $datos
+    ): void {
 
-    $this->nuevaSeccion($titulo);
+        $anchos = [97, 20, 34, 34];
 
-    $y = $this->GetY() + 3;
+        $filas = $this->filasConcentrado($datos);
 
-    $this->pastelReporte(
-        15,
-        $y,
-        "Distribución de entradas",
-        $this->datosPastel($datos, "entradas")
-    );
+        $this->nuevaSeccion(
+            $titulo,
+            $this->reservaTabla(
+                $anchos,
+                $filas,
+                41,
+                12
+            )
+        );
 
-    $this->pastelReporte(
-        110,
-        $y,
-        "Distribución de salidas",
-        $this->datosPastel($datos, "salidas")
-    );
+        $y = $this->GetY() + 3;
 
-    $this->SetXY(15, $y + 50);
+        $this->pastelReporte(
+            15,
+            $y,
+            "Distribución de entradas",
+            $this->datosPastel(
+                $datos,
+                "entradas"
+            )
+        );
 
-    $this->tabla(
-        [$columna, "Movs.", "Entradas", "Salidas"],
-        [97, 20, 34, 34],
-        $this->filasConcentrado($datos),
-        [1, 2, 3]
-    );
+        $this->pastelReporte(
+            110,
+            $y,
+            "Distribución de salidas",
+            $this->datosPastel(
+                $datos,
+                "salidas"
+            )
+        );
 
-    $this->parrafo(
-        "Los concentrados incluyen ajustes de apertura. " .
-        "Cada gráfica representa únicamente su propio total."
-    );
-}
+        $this->SetXY(15, $y + 38);
+
+        $this->tabla(
+            [$columna, "Movs.", "Entradas", "Salidas"],
+            $anchos,
+            $filas,
+            [1, 2, 3]
+        );
+
+        $this->parrafo(
+            "Los concentrados incluyen ajustes de apertura. " .
+            "Cada gráfica representa únicamente su propio total."
+        );
+    }
 
 private function trofeoReporte(
     float $x,
@@ -1331,7 +1465,11 @@ private function podioReporte(
                 "0"
             ), ".") . " " . $item["unidad"]
 
-            : $item["cantidad"] . " compras";
+                : $item["cantidad"] . (
+        (int)$item["cantidad"] === 1
+            ? " compra"
+            : " compras"
+    );
 
         $this->SetXY($x, $base + 8);
         $this->SetFont("Arial", "", 8);
@@ -1349,81 +1487,107 @@ private function podioReporte(
     $this->SetXY(15, $base + 17);
 }
 
-private function seccionRanking(
-    string $titulo,
-    array $datos,
-    bool $productos
-): void {
+    private function seccionRanking(
+        string $titulo,
+        array $datos,
+        bool $productos
+    ): void {
 
-    $this->nuevaSeccion($titulo);
+        $filas = [];
 
-    $this->podioReporte(
-        $datos,
-        $productos
-    );
+        foreach ($datos as $i => $item) {
 
-    $filas = [];
+            if ($productos) {
 
-    foreach ($datos as $i => $item) {
+                $filas[] = [
+                    $i + 1,
+                    $item["nombre"],
+                    $item["cantidad"],
+                    $item["unidad"],
+                    $this->dinero($item["importe"])
+                ];
+
+            } else {
+
+                $filas[] = [
+                    $i + 1,
+                    $item["nombre"],
+                    $item["cantidad"],
+                    $this->dinero($item["importe"])
+                ];
+            }
+        }
+
+        $anchos = $productos
+
+            ? [13, 84, 28, 20, 40]
+
+            : [13, 107, 25, 40];
+
+        $this->nuevaSeccion(
+            $titulo,
+            $this->reservaTabla(
+                $anchos,
+                $filas,
+                $datos ? 82 : 0,
+                12
+            )
+        );
+
+        $this->podioReporte(
+            $datos,
+            $productos
+        );
 
         if ($productos) {
 
-            $filas[] = [
-                $i + 1,
-                $item["nombre"],
-                $item["cantidad"],
-                $item["unidad"],
-                $this->dinero($item["importe"])
-            ];
+            $this->tabla(
+                [
+                    "Lugar",
+                    "Producto",
+                    "Cantidad",
+                    "Unidad",
+                    "Importe"
+                ],
+                $anchos,
+                $filas,
+                [0, 2, 4]
+            );
+
+            $this->parrafo(
+                "Clasificación por importe de artículos. " .
+                "Excluye fletes y ventas canceladas."
+            );
 
         } else {
 
-            $filas[] = [
-                $i + 1,
-                $item["nombre"],
-                $item["cantidad"],
-                $this->dinero($item["importe"])
-            ];
+            $this->tabla(
+                [
+                    "Lugar",
+                    "Cliente",
+                    "Compras",
+                    "Importe"
+                ],
+                $anchos,
+                $filas,
+                [0, 2, 3]
+            );
+
+            $this->parrafo(
+                "Clasificación por importe de ventas registradas " .
+                "a clientes identificados. Excluye ventas anónimas " .
+                "de mostrador y ventas canceladas."
+            );
         }
     }
-
-    if ($productos) {
-
-        $this->tabla(
-            ["Lugar", "Producto", "Cantidad", "Unidad", "Importe"],
-            [13, 84, 28, 20, 40],
-            $filas,
-            [0, 2, 4]
-        );
-
-        $this->parrafo(
-            "Clasificación por importe de artículos. " .
-            "Excluye fletes y ventas canceladas."
-        );
-
-    } else {
-
-        $this->tabla(
-            ["Lugar", "Cliente", "Compras", "Importe"],
-            [13, 107, 25, 40],
-            $filas,
-            [0, 2, 3]
-        );
-
-        $this->parrafo(
-            "Clasificación por importe de ventas registradas " .
-            "a clientes identificados. Excluye ventas anónimas " .
-            "de mostrador y ventas canceladas."
-        );
-    }
-}
 
 private function seccionCarteraReporte(
     array $cartera
 ): void {
 
     $this->nuevaSeccion(
-        "Cuentas por cobrar y pagar"
+        "Cuentas por cobrar y pagar",
+        110
     );
 
     $this->graficaColumnas(
@@ -1501,7 +1665,8 @@ private function seccionEstadoCuentas(
 ): void {
 
     $this->nuevaSeccion(
-        "Estado de cuentas y cajas"
+        "Estado de cuentas y cajas",
+        65
     );
 
     $filas = [];
@@ -1553,7 +1718,8 @@ private function seccionDetalleReporte(
 ): void {
 
     $this->nuevaSeccion(
-        "Detalle de movimientos"
+        "Detalle de movimientos",
+        60
     );
 
     $filas = [];
@@ -1773,7 +1939,8 @@ private function seccionDetalleReporte(
     // REPORTE GENERAL
 
     $this->nuevaSeccion(
-        "Comportamiento financiero"
+        "Comportamiento financiero",
+        135
     );
 
     $this->graficaAcumuladaReporte($a);

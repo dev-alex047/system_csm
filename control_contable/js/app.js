@@ -17949,6 +17949,25 @@ if (
                 Preparando PDF...
             `);
 
+        Swal.fire({
+            title: "Generando reporte financiero",
+
+            text: "Estamos preparando las gráficas y el documento PDF. Espera un momento.",
+
+            allowOutsideClick: false,
+            allowEscapeKey: false,
+            showConfirmButton: false,
+
+            didOpen: function(popup) {
+
+                if (Swal.getPopup() === popup) {
+                    Swal.showLoading();
+                }
+            }
+        });
+
+        const popupCarga = Swal.getPopup();
+
         try {
 
             const blob = await descargarReporteFinanciero(filtros);
@@ -17973,6 +17992,21 @@ if (
                 URL.revokeObjectURL(url);
             }, 30000);
 
+            if (Swal.getPopup() === popupCarga) {
+
+                Swal.fire({
+                    icon: "success",
+
+                    title: "Reporte generado",
+
+                    text: "Se inició la descarga del PDF.",
+
+                    timer: 2000,
+
+                    showConfirmButton: false
+                });
+            }
+
         } catch (error) {
 
             if (activo() && actual === revision) {
@@ -17985,6 +18019,11 @@ if (
             }
 
         } finally {
+
+             if (Swal.getPopup() === popupCarga) {
+
+                Swal.close();
+            }
 
             descargando = false;
 
@@ -18172,7 +18211,7 @@ function renderResultadoReporteFinanciero(d) {
             </p>
 
         </div>
-        
+
 
         <div class="row g-3 mb-4">
 
