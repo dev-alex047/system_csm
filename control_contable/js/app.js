@@ -10694,8 +10694,20 @@ async function configurarImpresionTicket() {
                         t.iniciar()
                             .fuente(0)
                             .tamanoFuente(1, 1)
-                            .alinear(1)
-                            .enfatizar(true)
+                            .alinear(1);
+
+                        if (c.logo) {
+
+                            t.imagen(
+                                await prepararLogoTicket(c.ancho),
+                                c.ancho === 58 ? 128 : 160,
+                                c.algoritmo,
+                                false
+                            );
+
+                        }
+
+                        t.enfatizar(true)
                             .escribirLinea("SM CORP")
                             .enfatizar(false)
                             .escribirLinea("PRUEBA DE IMPRESION")
@@ -11379,6 +11391,98 @@ function mostrarPdfTicket(ticket) {
     });
 }
 
+async function prepararLogoTicket(ancho) {
+
+    const limite = ancho === 58 ? 128 : 160;
+
+    try {
+
+        const respuesta = await fetch(
+            new URL("recursos/logo.png", window.location.href),
+            {
+                credentials: "same-origin",
+                signal: AbortSignal.timeout(10000)
+            }
+        );
+
+        if (!respuesta.ok) {
+
+            throw new Error("No se encontró el logotipo.");
+
+        }
+
+        const imagen = await createImageBitmap(
+            await respuesta.blob()
+        );
+
+        try {
+
+            const escala = limite / Math.max(
+                imagen.width,
+                imagen.height
+            );
+
+            const canvas = document.createElement("canvas");
+
+            canvas.width = Math.max(
+                1, Math.round(imagen.width * escala)
+            );
+
+            canvas.height = Math.max(
+                1, Math.round(imagen.height * escala)
+            );
+
+            const ctx = canvas.getContext("2d");
+
+            ctx.fillStyle = "#ffffff";
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.drawImage(
+                imagen, 0, 0, canvas.width, canvas.height
+            );
+
+            const pixeles = ctx.getImageData(
+                0, 0, canvas.width, canvas.height
+            );
+
+            const rgba = pixeles.data;
+
+            for (let i = 0; i < rgba.length; i += 4) {
+
+                const gris = rgba[i] * 0.299 +
+                    rgba[i + 1] * 0.587 +
+                    rgba[i + 2] * 0.114;
+
+                const color = gris < 190 ? 0 : 255;
+
+                rgba[i] = color;
+                rgba[i + 1] = color;
+                rgba[i + 2] = color;
+                rgba[i + 3] = 255;
+
+            }
+
+            ctx.putImageData(pixeles, 0, 0);
+
+            return canvas.toDataURL("image/png").split(",")[1];
+
+        } finally {
+
+            imagen.close();
+
+        }
+
+    } catch (error) {
+
+        throw new Error(
+            "No se pudo preparar el logotipo. " +
+            "Verifica recursos/logo.png o desactiva temporalmente el logotipo."
+        );
+
+    }
+
+}
+
 async function solicitarDatosTicket(idVenta, config) {
 
     idVenta = Number(idVenta);
@@ -11407,7 +11511,7 @@ async function solicitarDatosTicket(idVenta, config) {
             id: idVenta,
             ancho: config.ancho,
             formato: "DATOS",
-            logo: config.logo ? "1" : "0"
+            logo: "0"
         }
 
     });
@@ -11427,6 +11531,10 @@ async function solicitarDatosTicket(idVenta, config) {
         );
 
     }
+
+    r.results.logo_base64 = config.logo
+        ? await prepararLogoTicket(config.ancho)
+        : null;
 
     return r.results;
 
@@ -11632,7 +11740,7 @@ function generarTicketTermico(datos, config) {
 
         ticket.imagen(
             datos.logo_base64,
-            112,
+            config.ancho === 58 ? 128 : 160,
             config.algoritmo,
             false
         );
