@@ -5263,66 +5263,356 @@ function monedaMXN(valor) {
 }
 
 function renderResumenInicial(datos) {
-    const html = `
-        <form id="formFiltroResumen" class="d-flex flex-wrap gap-3 align-items-end mb-4">
-            <div><label for="resumenFechaInicio" class="form-label small fw-semibold">Desde</label><input type="date" id="resumenFechaInicio" class="form-control" required></div>
-            <div><label for="resumenFechaFin" class="form-label small fw-semibold">Hasta</label><input type="date" id="resumenFechaFin" class="form-control" required></div>
-            <button type="submit" id="btnFiltrarResumen" class="btn btn-success"><i class="bi bi-search me-2"></i>Consultar</button>
-        </form>
-        <div class="row g-3 mb-4" id="tarjetasResumen"></div>
-        <div class="row g-3">
-            <div class="col-xl-6"><div class="border rounded-4 p-3 p-md-4 h-100"><h3 class="h6 fw-bold mb-3">Ventas recientes</h3><div class="table-responsive"><table class="table table-hover align-middle small"><thead><tr><th>Fecha</th><th>Cliente</th><th class="text-end">Total</th></tr></thead><tbody id="tablaVentasResumen"></tbody></table></div></div></div>
-            <div class="col-xl-6"><div class="border rounded-4 p-3 p-md-4 h-100"><h3 class="h6 fw-bold mb-3">Movimientos contables</h3><div class="table-responsive"><table class="table table-hover align-middle small"><thead><tr><th>Fecha</th><th>Movimiento</th><th>Estado</th><th class="text-end">Monto</th></tr></thead><tbody id="tablaMovimientosResumen"></tbody></table></div></div></div>
+
+    const a = datos.analitica;
+    const esc = vmEscapar;
+
+    function tarjeta(titulo, valor, icono, detalle, color = "") {
+
+        return `
+            <div class="rs-indicador">
+
+                <div class="rf-icono ${color}">
+                    <i class="bi ${icono}"></i>
+                </div>
+
+                <div class="rs-indicador-titulo">
+                    ${esc(titulo)}
+                </div>
+
+                <div class="rs-indicador-valor ${color}">
+                    ${esc(valor)}
+                </div>
+
+                <div class="small text-secondary">
+                    ${esc(detalle)}
+                </div>
+
+            </div>
+        `;
+    }
+
+    $("#contenidoModulo").html(`
+
+        <div class="sm-reportes sm-resumen">
+
+            <form id="formFiltroResumen"
+                  class="rf-panel mb-4">
+
+                <div class="rf-periodos mb-3">
+
+                    ${[
+                        ["HOY", "Hoy"],
+                        ["SEMANA", "Semana"],
+                        ["MES", "Mes"],
+                        ["ANIO", "Año"],
+                        ["PERSONALIZADO", "Personalizado"]
+                    ].map(function(p) {
+
+                        return `
+                            <button type="button"
+                                    class="rf-periodo"
+                                    data-rs-periodo="${p[0]}">
+                                ${p[1]}
+                            </button>
+                        `;
+
+                    }).join("")}
+
+                </div>
+
+                <div class="row g-3 align-items-end">
+
+                    <div class="col-sm-6 col-lg-4">
+
+                        <label for="resumenFechaInicio"
+                               class="form-label fw-semibold">
+                            Desde
+                        </label>
+
+                        <input type="date"
+                               id="resumenFechaInicio"
+                               class="form-control"
+                               max="${esc(datos.hoy)}"
+                               required>
+
+                    </div>
+
+                    <div class="col-sm-6 col-lg-4">
+
+                        <label for="resumenFechaFin"
+                               class="form-label fw-semibold">
+                            Hasta
+                        </label>
+
+                        <input type="date"
+                               id="resumenFechaFin"
+                               class="form-control"
+                               max="${esc(datos.hoy)}"
+                               required>
+
+                    </div>
+
+                    <div class="col-lg-4">
+
+                        <button type="submit"
+                                id="btnFiltrarResumen"
+                                class="btn btn-success w-100">
+
+                            <i class="bi bi-search me-2"></i>
+                            Consultar
+
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </form>
+
+            <div class="rs-seccion-titulo">
+                <h3>Resultados del periodo</h3>
+                <span class="small text-secondary">
+                    ${esc(datos.periodo.inicio)}
+                    al ${esc(datos.periodo.fin)}
+                </span>
+            </div>
+
+            <div class="rs-kpis mb-4">
+
+                ${tarjeta(
+                    "Ventas registradas",
+                    monedaMXN(datos.ventas.importe),
+                    "bi-receipt",
+                    datos.ventas.cantidad + " operaciones"
+                )}
+
+                ${tarjeta(
+                    "Ingresos recibidos",
+                    rfMoneda(a.ingresos),
+                    "bi-arrow-down-left",
+                    "Efectivo y banco",
+                    "text-success"
+                )}
+
+                ${tarjeta(
+                    "Egresos pagados",
+                    rfMoneda(a.egresos),
+                    "bi-arrow-up-right",
+                    "Pagos realizados",
+                    "text-danger"
+                )}
+
+                ${tarjeta(
+                    "Flujo neto",
+                    rfMoneda(a.neto),
+                    "bi-graph-up-arrow",
+                    "Ingresos menos egresos",
+                    a.neto >= 0
+                        ? "text-success"
+                        : "text-danger"
+                )}
+
+            </div>
+
+            ${rfPanelFlujoAutomatico(a, "resumen")}
+
+            <div class="rs-seccion-titulo mt-4">
+
+                <h3>Saldos actuales</h3>
+
+                <span class="small text-secondary">
+                    Al ${esc(datos.hoy)}
+                </span>
+
+            </div>
+
+            <div class="rs-kpis mb-4">
+
+                ${tarjeta(
+                    "Disponible en cajas",
+                    monedaMXN(datos.caja.saldo),
+                    "bi-wallet2",
+                    datos.caja.cantidad + " cajas activas",
+                    "text-success"
+                )}
+
+                ${tarjeta(
+                    "Cuentas por cobrar",
+                    monedaMXN(datos.cobrar.saldo),
+                    "bi-person-check",
+                    datos.cobrar.cantidad + " cuentas pendientes"
+                )}
+
+                ${tarjeta(
+                    "Cuentas por pagar",
+                    monedaMXN(datos.pagar.saldo),
+                    "bi-credit-card",
+                    datos.pagar.cantidad + " cuentas pendientes"
+                )}
+
+            </div>
+
+            <div class="row g-3">
+
+                <div class="col-xl-6">
+
+                    <section class="rf-panel h-100">
+
+                        <h3 class="h6 fw-bold mb-3">
+                            Ventas recientes
+                        </h3>
+
+                        ${rfTabla(
+                            ["Fecha", "Cliente", "Total"],
+
+                            datos.ultimas_ventas.map(function(v) {
+
+                                return [
+                                    v.created_at,
+                                    v.client_name || "Mostrador",
+                                    monedaMXN(v.total_amount)
+                                ];
+                            }),
+
+                            [2]
+                        )}
+
+                    </section>
+
+                </div>
+
+                <div class="col-xl-6">
+
+                    <section class="rf-panel h-100">
+
+                        <h3 class="h6 fw-bold mb-3">
+                            Movimientos recientes
+                        </h3>
+
+                        ${rfTabla(
+                            ["Fecha", "Movimiento", "Estado", "Monto"],
+
+                            datos.movimientos.map(function(m) {
+
+                                return [
+                                    m.date,
+                                    m.type + " · " + m.origin,
+                                    m.status,
+                                    monedaMXN(m.amount)
+                                ];
+                            }),
+
+                            [3]
+                        )}
+
+                    </section>
+
+                </div>
+
+            </div>
+
+            <p class="small text-secondary mt-3 mb-0">
+
+                Las ventas registradas pueden incluir créditos.
+                Los saldos actuales no corresponden necesariamente
+                al último día del periodo consultado.
+
+            </p>
+
         </div>
-        <p class="text-secondary small mt-3 mb-0">Las ventas representan importes registrados, no necesariamente cobrados. Los saldos de caja y cuentas son actuales. Las salidas provienen de movimientos contables marcados como pagados.</p>
-    `;
-    $("#contenidoModulo").html(html);
+
+    `);
+
     $("#resumenFechaInicio").val(datos.periodo.inicio);
     $("#resumenFechaFin").val(datos.periodo.fin);
 
-    const tarjetas = [
-        {titulo:"Ventas del periodo",valor:datos.ventas.importe,detalle:datos.ventas.cantidad+" ventas registradas",icono:"bi-receipt"},
-        {titulo:"Saldo registrado en cajas",valor:datos.caja.saldo,detalle:datos.caja.cantidad+" cajas activas",icono:"bi-wallet2"},
-        {titulo:"Salidas pagadas del periodo",valor:datos.salidas.importe,detalle:datos.salidas.cantidad+" movimientos",icono:"bi-arrow-up-right"},
-        {titulo:"Cuentas por cobrar",valor:datos.cobrar.saldo,detalle:datos.cobrar.cantidad+" cuentas pendientes",icono:"bi-person-check"},
-        {titulo:"Cuentas por pagar",valor:datos.pagar.saldo,detalle:datos.pagar.cantidad+" cuentas pendientes",icono:"bi-credit-card"}
-    ];
+    function fechasPeriodo(periodo) {
 
-    tarjetas.forEach(function(item) {
-        const $col = $('<div class="col-sm-6 col-xl-4"></div>');
-        const $card = $('<div class="border bg-white rounded-4 p-4 h-100"></div>');
-        $card.append($('<i>').addClass('bi '+item.icono+' fs-3 text-success'));
-        $card.append($('<p class="text-secondary small mt-3 mb-1"></p>').text(item.titulo));
-        $card.append($('<h3 class="h4 fw-bold mb-1"></h3>').text(monedaMXN(item.valor)));
-        $card.append($('<small class="text-secondary"></small>').text(item.detalle));
-        $("#tarjetasResumen").append($col.append($card));
-    });
+        const hoy = new Date(datos.hoy + "T12:00:00Z");
+        const inicio = new Date(hoy);
 
-    if (!datos.ultimas_ventas.length) {
-        $("#tablaVentasResumen").append('<tr><td colspan="3" class="text-center text-secondary py-4">Sin ventas en este periodo</td></tr>');
+        if (periodo === "SEMANA") {
+
+            const dia = (hoy.getUTCDay() + 6) % 7;
+
+            inicio.setUTCDate(
+                inicio.getUTCDate() - dia
+            );
+
+        } else if (periodo === "MES") {
+
+            inicio.setUTCDate(1);
+
+        } else if (periodo === "ANIO") {
+
+            inicio.setUTCMonth(0, 1);
+        }
+
+        return {
+            inicio: inicio.toISOString().slice(0, 10),
+            fin: datos.hoy
+        };
     }
-    datos.ultimas_ventas.forEach(function(venta) {
-        const $fila = $("<tr></tr>");
-        $fila.append($("<td></td>").text(venta.created_at));
-        $fila.append($("<td></td>").text(venta.client_name || "Mostrador"));
-        $fila.append($('<td class="text-end fw-semibold"></td>').text(monedaMXN(venta.total_amount)));
-        $("#tablaVentasResumen").append($fila);
+
+    function activarPeriodo(periodo) {
+
+        $("[data-rs-periodo]").each(function() {
+
+            const activo =
+                $(this).data("rs-periodo") === periodo;
+
+            $(this)
+                .toggleClass("active", activo)
+                .attr("aria-pressed", activo);
+        });
+    }
+
+    const periodoActivo = [
+        "MES",
+        "SEMANA",
+        "HOY",
+        "ANIO"
+    ].find(function(periodo) {
+
+        const fechas = fechasPeriodo(periodo);
+
+        return fechas.inicio === datos.periodo.inicio &&
+               fechas.fin === datos.periodo.fin;
+
+    }) || "PERSONALIZADO";
+
+    activarPeriodo(periodoActivo);
+
+    $("[data-rs-periodo]").on("click", function() {
+
+        const periodo = $(this).data("rs-periodo");
+
+        activarPeriodo(periodo);
+
+        if (periodo === "PERSONALIZADO") {
+
+            $("#resumenFechaInicio").trigger("focus");
+            return;
+        }
+
+        const fechas = fechasPeriodo(periodo);
+
+        $("#resumenFechaInicio").val(fechas.inicio);
+        $("#resumenFechaFin").val(fechas.fin);
+
+        $("#formFiltroResumen").trigger("submit");
     });
 
-    if (!datos.movimientos.length) {
-        $("#tablaMovimientosResumen").append('<tr><td colspan="4" class="text-center text-secondary py-4">Sin movimientos en este periodo</td></tr>');
-    }
-    datos.movimientos.forEach(function(movimiento) {
-        const $fila = $("<tr></tr>");
-        $fila.append($("<td></td>").text(movimiento.date));
-        $fila.append($("<td></td>").text(movimiento.type+" · "+movimiento.origin));
-        $fila.append($("<td></td>").text(movimiento.status));
-        $fila.append($('<td class="text-end fw-semibold"></td>').text(monedaMXN(movimiento.amount)));
-        $("#tablaMovimientosResumen").append($fila);
-    });
+    $("#resumenFechaInicio, #resumenFechaFin")
+        .on("change", function() {
+
+            activarPeriodo("PERSONALIZADO");
+
+        });
+
+    rfActivarGraficasFlujo(a, "resumen");
 }
-
-
 
 function mostrarErrorConsulta(mensaje) {
     $("#contenidoModulo").html('<div class="alert alert-danger mb-0">No fue posible cargar la información.</div>');
@@ -17245,99 +17535,6 @@ function iniciarReportesFinancieros(contexto, version) {
 
                 </div>
 
-                <details id="rfEquilibrio" class="rf-avanzado mt-4">
-
-                    <summary>
-
-                        <i class="bi bi-graph-up me-2"></i>
-                        Simular punto de equilibrio
-
-                    </summary>
-
-                    <div class="pt-3">
-
-                        <p class="small text-secondary">
-                            Introduce los valores correspondientes al
-                            periodo seleccionado, sin IVA.
-                        </p>
-
-                        <div class="row g-3">
-
-                            <div class="col-md-4">
-
-                                <label for="rfFijos" class="form-label">
-                                    Costos fijos del periodo
-                                </label>
-
-                                <div class="input-group">
-
-                                    <span class="input-group-text">$</span>
-
-                                    <input type="number"
-                                           id="rfFijos"
-                                           class="form-control"
-                                           min="0"
-                                           max="9999999999.99"
-                                           step="0.01"
-                                           placeholder="0.00">
-
-                                </div>
-
-                            </div>
-
-                            <div class="col-md-4">
-
-                                <label for="rfMargen" class="form-label">
-                                    Margen de contribución
-                                </label>
-
-                                <div class="input-group">
-
-                                    <input type="number"
-                                           id="rfMargen"
-                                           class="form-control"
-                                           min="0.01"
-                                           max="100"
-                                           step="0.01"
-                                           placeholder="25">
-
-                                    <span class="input-group-text">%</span>
-
-                                </div>
-
-                            </div>
-
-                            <div class="col-md-4">
-
-                                <label for="rfVentasNetas"
-                                       class="form-label">
-
-                                    Ventas netas (opcional)
-
-                                </label>
-
-                                <div class="input-group">
-
-                                    <span class="input-group-text">$</span>
-
-                                    <input type="number"
-                                           id="rfVentasNetas"
-                                           class="form-control"
-                                           min="0"
-                                           max="9999999999.99"
-                                           step="0.01"
-                                           placeholder="0.00">
-
-                                </div>
-
-                            </div>
-
-                        </div>
-
-                    </div>
-
-                </details>
-
                 <div class="d-flex flex-wrap gap-2 mt-4">
 
                     <button type="submit"
@@ -17459,18 +17656,6 @@ function iniciarReportesFinancieros(contexto, version) {
         );
     }
 
-    function actualizarEquilibrio() {
-
-        const disponible =
-            $("#rfCaja").val() === "TODAS" &&
-            $("#rfUsuario").val() === "0";
-
-        $("#rfEquilibrio").prop("hidden", !disponible);
-
-        $("#rfFijos, #rfMargen, #rfVentasNetas")
-            .prop("disabled", !disponible);
-    }
-
     $(".rf-periodo").on("click", function() {
 
         seleccionarPeriodo($(this).data("periodo"));
@@ -17485,13 +17670,9 @@ function iniciarReportesFinancieros(contexto, version) {
     });
 
     $("#rfCaja, #rfUsuario").on("change", function() {
-
-        actualizarEquilibrio();
         invalidarReporte();
     });
 
-    $("#rfFijos, #rfMargen, #rfVentasNetas")
-        .on("input", invalidarReporte);
 
     function renderPagina() {
 
@@ -17610,27 +17791,11 @@ function iniciarReportesFinancieros(contexto, version) {
         filtrosConsultados = null;
         $("#rfPdf").prop("disabled", true);
 
-        const permiteEquilibrio =
-            $("#rfCaja").val() === "TODAS" &&
-            $("#rfUsuario").val() === "0";
-
         const filtros = {
             fecha_inicio: inicio,
             fecha_fin: fin,
             caja: $("#rfCaja").val(),
-            usuario: $("#rfUsuario").val(),
-
-            costos_fijos: permiteEquilibrio
-                ? $("#rfFijos").val()
-                : "",
-
-            margen_contribucion: permiteEquilibrio
-                ? $("#rfMargen").val()
-                : "",
-
-            ventas_netas: permiteEquilibrio
-                ? $("#rfVentasNetas").val()
-                : ""
+            usuario: $("#rfUsuario").val()
         };
 
         $("#rfConsultar")
@@ -17789,7 +17954,6 @@ function iniciarReportesFinancieros(contexto, version) {
     // CONSULTA AUTOMÁTICA DEL MES ACTUAL
 
     seleccionarPeriodo("MES");
-    actualizarEquilibrio();
 
     $("#rfFormulario").trigger("submit");
 }
@@ -18037,157 +18201,77 @@ function renderResultadoReporteFinanciero(d) {
         `;
     }
 
+        // GRÁFICAS AUTOMÁTICAS
+
+    html += rfPanelFlujoAutomatico(
+        d.analitica,
+        "reporte"
+    );
+
+    html += panel(
+
+        "Resumen por medio de pago",
+
+        rfTabla(
+            ["Concepto", "Importe"],
+            [
+                [
+                    "Ingresos en efectivo",
+                    rfMoneda(r.caja_ingresos)
+                ],
+                [
+                    "Ingresos bancarios",
+                    rfMoneda(r.banco_ingresos)
+                ],
+                [
+                    "Egresos en efectivo",
+                    rfMoneda(r.caja_egresos)
+                ],
+                [
+                    "Egresos bancarios",
+                    rfMoneda(r.banco_egresos)
+                ],
+                [
+                    "Ajustes de apertura (+)",
+                    rfMoneda(r.ajustes_entrada)
+                ],
+                [
+                    "Ajustes de apertura (-)",
+                    rfMoneda(r.ajustes_salida)
+                ]
+            ],
+            [1]
+        )
+    );
+
+    html += panel(
+        "Concentrado de movimientos",
+        concentrado(d.concentrado)
+    );
+
     html += `
         <div class="row g-3 mb-3">
 
             <div class="col-xl-6">
 
-                <div class="rf-panel h-100">
-
-                    <h3 class="h6 fw-bold mb-4">
-                        Ingresos y egresos
-                    </h3>
-
-                    ${barra(
-                        "Ingresos recibidos",
-                        r.ingresos,
-                        maxFlujo,
-                        "rf-barra-ingreso"
-                    )}
-
-                    ${barra(
-                        "Egresos pagados",
-                        r.egresos,
-                        maxFlujo,
-                        "rf-barra-egreso"
-                    )}
-
-                    <div class="rf-total mt-4">
-
-                        <span>Flujo neto</span>
-
-                        <strong>
-                            ${esc(rfMoneda(r.flujo_neto))}
-                        </strong>
-
-                    </div>
-
-                </div>
-
-            </div>
-
-            <div class="col-xl-6">
-
-                <div class="rf-panel h-100">
-
-                    <h3 class="h6 fw-bold mb-3">
-                        Resumen por medio de pago
-                    </h3>
-
-                    ${rfTabla(
-                        ["Concepto", "Importe"],
-                        [
-                            [
-                                "Ingresos en efectivo",
-                                rfMoneda(r.caja_ingresos)
-                            ],
-                            [
-                                "Ingresos bancarios",
-                                rfMoneda(r.banco_ingresos)
-                            ],
-                            [
-                                "Egresos en efectivo",
-                                rfMoneda(r.caja_egresos)
-                            ],
-                            [
-                                "Egresos bancarios",
-                                rfMoneda(r.banco_egresos)
-                            ],
-                            [
-                                "Ajustes de apertura (+)",
-                                rfMoneda(r.ajustes_entrada)
-                            ],
-                            [
-                                "Ajustes de apertura (−)",
-                                rfMoneda(r.ajustes_salida)
-                            ]
-                        ],
-                        [1]
-                    )}
-
-                </div>
-
-            </div>
-
-        </div>
-
-        ${panel(
-            "Concentrado de movimientos",
-            concentrado(d.concentrado)
-        )}
-
-        <div class="row g-3 mb-3">
-
-            <div class="col-xl-6">
                 ${panel(
                     "Por caja y medio de cobro",
                     concentrado(d.por_cuenta)
                 )}
+
             </div>
 
             <div class="col-xl-6">
+
                 ${panel(
                     "Por usuario",
                     concentrado(d.por_usuario)
                 )}
+
             </div>
 
         </div>
     `;
-
-    const maxTendencia = Math.max(
-        1,
-        ...d.tendencia.flatMap(function(t) {
-            return [t.entradas, t.salidas];
-        })
-    );
-
-    html += panel(
-
-        "Evolución del flujo de dinero",
-
-        d.tendencia.length
-
-            ? d.tendencia.map(function(t) {
-
-                return `
-                    <div class="rf-tendencia">
-
-                        <div class="fw-semibold small mb-3">
-                            ${esc(t.periodo)}
-                        </div>
-
-                        ${barra(
-                            "Ingresos",
-                            t.entradas,
-                            maxTendencia,
-                            "rf-barra-ingreso"
-                        )}
-
-                        ${barra(
-                            "Egresos",
-                            t.salidas,
-                            maxTendencia,
-                            "rf-barra-egreso"
-                        )}
-
-                    </div>
-                `;
-
-            }).join("")
-
-            : '<p class="text-secondary small">Sin movimientos.</p>'
-    );
 
     if (d.ventas !== null) {
 
@@ -18369,9 +18453,10 @@ function renderResultadoReporteFinanciero(d) {
 
     $("#rfResultados").html(html);
 
-    if (d.equilibrio) {
-        dibujarEquilibrioReporte(d.equilibrio);
-    }
+    rfActivarGraficasFlujo(
+        d.analitica,
+        "reporte"
+    );
 }
 
 
@@ -18635,4 +18720,490 @@ async function descargarReporteFinanciero(filtros) {
             ));
         });
     });
+}
+
+function rfPanelFlujoAutomatico(a, prefijo) {
+
+    const esc = vmEscapar;
+
+    const estados = {
+        CUBIERTO: {
+            titulo: "Egresos cubiertos",
+            mensaje: "Los ingresos cubren los pagos del periodo.",
+            clase: "rs-cobertura-ok"
+        },
+
+        DEFICIT: {
+            titulo: "Egresos superiores a ingresos",
+            mensaje: "Los cobros del periodo no cubren todos los pagos.",
+            clase: "rs-cobertura-alerta"
+        },
+
+        SIN_EGRESOS: {
+            titulo: "Sin egresos registrados",
+            mensaje: "No se registraron pagos durante este periodo.",
+            clase: "rs-cobertura-neutra"
+        },
+
+        SIN_MOVIMIENTOS: {
+            titulo: "Sin movimientos",
+            mensaje: "No hay ingresos ni egresos para estas fechas.",
+            clase: "rs-cobertura-neutra"
+        }
+    };
+
+    const estado = estados[a.estado] ||
+        estados.SIN_MOVIMIENTOS;
+
+    const porcentaje = a.cobertura === null
+        ? "No aplica"
+        : Number(a.cobertura).toLocaleString("es-MX", {
+            maximumFractionDigits: 1
+        }) + "%";
+
+    return `
+        <div class="rf-graficas mb-4">
+
+            <section class="rf-panel">
+
+                <h3 class="h6 fw-bold mb-1">
+                    Comportamiento financiero
+                </h3>
+
+                <p class="small text-secondary mb-3">
+                    ${a.agrupacion === "MES"
+                        ? "Ingresos y egresos mensuales"
+                        : "Ingresos y egresos diarios"}
+                </p>
+
+                <canvas id="${prefijo}GraficaFlujo"
+                        class="rs-grafica"
+                        role="img"
+                        aria-label="Comparativo de ingresos y egresos">
+                </canvas>
+
+                <div class="rs-leyenda">
+
+                    <span>
+                        <i class="rs-punto-ingreso"></i>
+                        Ingresos
+                    </span>
+
+                    <span>
+                        <i class="rs-punto-egreso"></i>
+                        Egresos
+                    </span>
+
+                </div>
+
+            </section>
+
+            <section class="rf-panel">
+
+                <h3 class="h6 fw-bold mb-1">
+                    Equilibrio de flujo
+                </h3>
+
+                <p class="small text-secondary mb-3">
+                    Ingresos y egresos acumulados
+                </p>
+
+                <canvas id="${prefijo}GraficaAcumulada"
+                        class="rs-grafica"
+                        role="img"
+                        aria-label="Evolución acumulada de cobros y pagos">
+                </canvas>
+
+                <div class="rs-leyenda">
+
+                    <span>
+                        <i class="rs-punto-ingreso"></i>
+                        Ingresos acumulados
+                    </span>
+
+                    <span>
+                        <i class="rs-punto-egreso"></i>
+                        Egresos acumulados
+                    </span>
+
+                </div>
+
+            </section>
+
+        </div>
+
+        <section class="rf-panel mb-4">
+
+            <div class="rs-cobertura ${estado.clase}">
+
+                <div>
+
+                    <h3 class="h6 fw-bold mb-1">
+                        ${esc(estado.titulo)}
+                    </h3>
+
+                    <div class="small">
+                        ${esc(estado.mensaje)}
+                    </div>
+
+                </div>
+
+                <div class="rs-cobertura-valor">
+
+                    <span>Cobertura de egresos</span>
+                    <strong>${esc(porcentaje)}</strong>
+
+                </div>
+
+            </div>
+
+            <div class="rs-kpis mt-3">
+
+                <div class="rs-indicador">
+
+                    <div class="rs-indicador-titulo">
+                        Ingresos recibidos
+                    </div>
+
+                    <div class="rs-indicador-valor text-success">
+                        ${esc(rfMoneda(a.ingresos))}
+                    </div>
+
+                </div>
+
+                <div class="rs-indicador">
+
+                    <div class="rs-indicador-titulo">
+                        Egresos pagados
+                    </div>
+
+                    <div class="rs-indicador-valor text-danger">
+                        ${esc(rfMoneda(a.egresos))}
+                    </div>
+
+                </div>
+
+                <div class="rs-indicador">
+
+                    <div class="rs-indicador-titulo">
+                        ${a.neto >= 0
+                            ? "Excedente de flujo"
+                            : "Faltante para cubrir egresos"}
+                    </div>
+
+                    <div class="rs-indicador-valor
+                                ${a.neto >= 0
+                                    ? "text-success"
+                                    : "text-danger"}">
+
+                        ${esc(rfMoneda(
+                            a.neto >= 0
+                                ? a.excedente
+                                : a.faltante
+                        ))}
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <details class="mt-3">
+
+                <summary class="small fw-semibold text-success">
+                    Ver importes por periodo
+                </summary>
+
+                <div class="pt-3">
+
+                    ${rfTabla(
+                        [
+                            "Periodo",
+                            "Ingresos",
+                            "Egresos",
+                            "Flujo acumulado"
+                        ],
+
+                        a.serie.map(function(t) {
+
+                            return [
+                                t.periodo,
+                                rfMoneda(t.entradas),
+                                rfMoneda(t.salidas),
+                                rfMoneda(t.flujo_acumulado)
+                            ];
+                        }),
+
+                        [1, 2, 3]
+                    )}
+
+                </div>
+
+            </details>
+
+            <p class="small text-secondary mt-3 mb-0">
+
+                Calculado con los cobros y pagos registrados,
+                sin ajustes de apertura. No representa la utilidad
+                contable ni el punto de equilibrio económico.
+
+            </p>
+
+        </section>
+    `;
+}
+
+
+function rfDibujarGraficaFlujo(canvasId, serie, acumulado) {
+
+    const canvas = document.getElementById(canvasId);
+
+    if (!canvas) return;
+
+    const ancho = canvas.clientWidth;
+
+    if (!ancho) return;
+
+    const alto = 250;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    canvas.width = ancho * dpr;
+    canvas.height = alto * dpr;
+
+    const ctx = canvas.getContext("2d");
+
+    if (!ctx) return;
+
+    ctx.scale(dpr, dpr);
+
+    const w = ancho;
+    const h = alto;
+
+    const datos = acumulado
+
+        ? [
+            {periodo: "Inicio", valor1: 0, valor2: 0},
+
+            ...serie.map(function(t) {
+
+                return {
+                    periodo: t.periodo,
+                    valor1: Number(t.ingresos_acumulados),
+                    valor2: Number(t.egresos_acumulados)
+                };
+            })
+        ]
+
+        : serie.map(function(t) {
+
+            return {
+                periodo: t.periodo,
+                valor1: Number(t.entradas),
+                valor2: Number(t.salidas)
+            };
+        });
+
+    ctx.clearRect(0, 0, w, h);
+
+    if (!datos.length) return;
+
+    const maximo = Math.max(
+        100,
+        ...datos.flatMap(t => [t.valor1, t.valor2])
+    );
+
+    const izquierda = 70;
+    const derecha = w - 20;
+    const superior = 20;
+    const inferior = h - 35;
+
+    const anchoGrafica = Math.max(
+        1, derecha - izquierda
+    );
+
+    const altoGrafica = inferior - superior;
+
+    const y = valor =>
+        inferior - (valor / maximo) * altoGrafica;
+
+    const paso = anchoGrafica / datos.length;
+
+    const x = indice => acumulado
+        ? izquierda + indice * anchoGrafica /
+            Math.max(1, datos.length - 1)
+        : izquierda + paso * (indice + 0.5);
+
+    const abreviar = new Intl.NumberFormat("es-MX", {
+        notation: "compact",
+        maximumFractionDigits: 1
+    });
+
+    ctx.font = "11px system-ui";
+    ctx.fillStyle = "#748378";
+
+    // EJES Y CUADRÍCULA
+
+    for (let i = 0; i <= 4; i++) {
+
+        const valor = maximo * i / 4;
+        const yy = y(valor);
+
+        ctx.strokeStyle = "#e3eae5";
+        ctx.lineWidth = 1;
+
+        ctx.beginPath();
+        ctx.moveTo(izquierda, yy);
+        ctx.lineTo(derecha, yy);
+        ctx.stroke();
+
+        ctx.textAlign = "right";
+
+        ctx.fillText(
+            "$" + abreviar.format(valor / 100),
+            izquierda - 9,
+            yy + 4
+        );
+    }
+
+    const colores = [
+        "#23875f",
+        "#cb7465"
+    ];
+
+    if (!acumulado) {
+
+        // GRÁFICA DE BARRAS AGRUPADAS
+
+        const anchoBarra = Math.min(24, paso * 0.32);
+
+        datos.forEach(function(t, i) {
+
+            const xx = x(i);
+
+            ctx.fillStyle = colores[0];
+
+            ctx.fillRect(
+                xx - anchoBarra - 1,
+                y(t.valor1),
+                anchoBarra,
+                inferior - y(t.valor1)
+            );
+
+            ctx.fillStyle = colores[1];
+
+            ctx.fillRect(
+                xx + 1,
+                y(t.valor2),
+                anchoBarra,
+                inferior - y(t.valor2)
+            );
+        });
+
+    } else {
+
+        // GRÁFICA ACUMULADA DE AMBAS SERIES
+
+        ["valor1", "valor2"].forEach(function(campo, i) {
+
+            ctx.strokeStyle = colores[i];
+            ctx.lineWidth = 2.5;
+
+            ctx.setLineDash(i === 1 ? [5, 4] : []);
+
+            ctx.beginPath();
+
+            datos.forEach(function(t, j) {
+
+                if (j === 0) {
+                    ctx.moveTo(x(j), y(t[campo]));
+                } else {
+                    ctx.lineTo(x(j), y(t[campo]));
+                }
+            });
+
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            const ultimo = datos.length - 1;
+
+            ctx.fillStyle = colores[i];
+
+            ctx.beginPath();
+            ctx.arc(
+                x(ultimo),
+                y(datos[ultimo][campo]),
+                4,
+                0,
+                Math.PI * 2
+            );
+            ctx.fill();
+        });
+    }
+
+    // ETIQUETAS DE FECHAS
+
+    const maxEtiquetas = Math.max(
+        2, Math.floor(anchoGrafica / 65)
+    );
+
+    const salto = Math.max(
+        1, Math.ceil(datos.length / maxEtiquetas)
+    );
+
+    ctx.fillStyle = "#748378";
+    ctx.textAlign = "center";
+
+    datos.forEach(function(t, i) {
+
+        if (
+            i % salto !== 0 &&
+            i !== datos.length - 1
+        ) return;
+
+        let etiqueta = t.periodo;
+
+        if (etiqueta.length === 10) {
+
+            etiqueta =
+                etiqueta.slice(8, 10) + "/" +
+                etiqueta.slice(5, 7);
+
+        } else if (etiqueta.length === 7) {
+
+            etiqueta =
+                etiqueta.slice(5, 7) + "/" +
+                etiqueta.slice(0, 4);
+        }
+
+        ctx.fillText(
+            etiqueta,
+            Math.min(w - 25, Math.max(25, x(i))),
+            inferior + 20
+        );
+    });
+}
+
+
+function rfActivarGraficasFlujo(a, prefijo) {
+
+    function dibujar() {
+
+        rfDibujarGraficaFlujo(
+            prefijo + "GraficaFlujo",
+            a.serie,
+            false
+        );
+
+        rfDibujarGraficaFlujo(
+            prefijo + "GraficaAcumulada",
+            a.serie,
+            true
+        );
+    }
+
+    requestAnimationFrame(dibujar);
+
+    $(window)
+        .off("resize.rfAnalitica")
+        .on("resize.rfAnalitica", dibujar);
 }

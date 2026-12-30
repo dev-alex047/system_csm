@@ -751,54 +751,63 @@ class reporteFinanciero extends FPDF {
             );
         }
 
-        $this->seccion("Punto de equilibrio");
+        $this->seccion("Equilibrio de flujo");
 
-        if ($d["equilibrio"] !== null) {
+        $a = $d["analitica"];
 
-            $e = $d["equilibrio"];
+        $cobertura = $a["cobertura"] === null
+            ? "No aplica"
+            : number_format(
+                $a["cobertura"], 1, ".", ","
+            ) . "%";
 
-            $this->tabla(
-                ["Indicador", "Resultado"],
-                [135, 50],
+        $estados = [
+            "CUBIERTO" => "Egresos cubiertos",
+            "DEFICIT" => "Egresos superiores a ingresos",
+            "SIN_EGRESOS" => "Sin egresos registrados",
+            "SIN_MOVIMIENTOS" => "Sin movimientos"
+        ];
+
+        $this->tabla(
+            ["Indicador", "Resultado"],
+            [135, 50],
+            [
                 [
-                    [
-                        "Costos fijos del periodo",
-                        $this->dinero($e["costos_fijos"])
-                    ],
-                    [
-                        "Margen de contribución",
-                        $e["margen"] . "%"
-                    ],
-                    [
-                        "Ventas netas necesarias",
-                        $this->dinero($e["objetivo"])
-                    ],
-                    [
-                        "Ventas netas indicadas",
-                        $this->dinero($e["ventas_netas"])
-                    ],
-                    [
-                        "Resultado estimado",
-                        $this->dinero($e["resultado_estimado"])
-                    ]
+                    "Ingresos recibidos",
+                    $this->dinero($a["ingresos"])
                 ],
-                [1]
-            );
+                [
+                    "Egresos pagados",
+                    $this->dinero($a["egresos"])
+                ],
+                [
+                    "Flujo neto",
+                    $this->dinero($a["neto"])
+                ],
+                [
+                    "Cobertura de egresos",
+                    $cobertura
+                ],
+                [
+                    "Excedente de flujo",
+                    $this->dinero($a["excedente"])
+                ],
+                [
+                    "Faltante para cubrir egresos",
+                    $this->dinero($a["faltante"])
+                ]
+            ],
+            [1]
+        );
 
-            $this->graficaEquilibrio($e);
+        $this->parrafo(
+            $estados[$a["estado"]] ?? "Sin información"
+        );
 
-            $this->parrafo(
-                "Simulación basada en los valores introducidos " .
-                "por el usuario. No constituye un cálculo de utilidad real."
-            );
-
-        } else {
-
-            $this->parrafo(
-                "No se configuraron los datos necesarios para " .
-                "simular el punto de equilibrio."
-            );
-        }
+        $this->parrafo(
+            "Análisis automático de los cobros y pagos registrados. " .
+            "No representa la utilidad contable."
+        );
 
         $this->AddPage();
         $this->seccion("Detalle de movimientos");

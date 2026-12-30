@@ -130,7 +130,7 @@ public function getResumenInicial($data = []) {
             );
         }
 
-        if ($fechaInicio->diff($fechaFin)->days > 366) {
+        if ($fechaInicio->diff($fechaFin)->days > 365) {
             throw new InvalidArgumentException(
                 "El periodo máximo permitido es de 366 días."
             );
@@ -239,9 +239,12 @@ public function getResumenInicial($data = []) {
             );
         }
 
+        $analitica = $this->tendenciaResumenFinanciero($corp, $inicio, $fin);
+
         $json["status"] = "ok";
         $json["answer"] = "Resumen consultado correctamente.";
         $json["results"] = [
+            "hoy" => date("Y-m-d"),
             "periodo" => [
                 "inicio" => $inicio,
                 "fin" => $fin
@@ -252,7 +255,8 @@ public function getResumenInicial($data = []) {
             "cobrar" => $resultados["cobrar"],
             "pagar" => $resultados["pagar"],
             "ultimas_ventas" => $resultados["ultimas_ventas"],
-            "movimientos" => $resultados["movimientos"]
+            "movimientos" => $resultados["movimientos"],
+            "analitica" => $analitica
         ];
         $json["code"] = 200;
 
@@ -26680,7 +26684,195 @@ $datos["pago_tipo"] =
             : $centavos;
     }
 
-        private function grupoMovimientoReporte(array $m): string {
+        private function analizarTendenciaReporte(
+        array $tendencia,
+        string $inicio,
+        string $fin
+    ): array {
+
+        $desde = new DateTimeImmutable($inicio);
+        $hasta = new DateTimeImmutable($fin);
+
+        $mensual = $desde->diff($hasta)->days > 31;
+
+        $formato = $mensual ? "Y-m" : "Y-m-d";
+
+        $cursor = $mensual
+            ? $desde->modify("first day of this month")
+            : $desde;
+
+        $registros = array_column(
+            $tendencia,
+            null,
+            "periodo"
+        );
+
+        $serie = [];
+        $ingresos = 0;
+        $egresos = 0;
+
+        while ($cursor <= $hasta) {
+
+            $periodo = $cursor->format($formato);
+
+            $fila = $registros[$periodo] ?? [];
+
+            $entradas = (int)($fila["entradas"] ?? 0);
+            $salidas = (int)($fila["salidas"] ?? 0);
+
+            $ingresos += $entradas;
+            $egresos += $salidas;
+
+            $serie[] = [
+                "periodo" => $periodo,
+                "entradas" => $entradas,
+                "salidas" => $salidas,
+                "ingresos_acumulados" => $ingresos,
+                "egresos_acumulados" => $egresos,
+                "flujo_acumulado" => $ingresos - $egresos
+            ];
+
+            $cursor = $cursor->modify(
+                $mensual ? "+1 month" : "+1 day"
+            );
+        }
+
+        $estado = "SIN_MOVIMIENTOS";
+
+        if ($ingresos > 0 || $egresos > 0) {
+
+            if ($egresos === 0) {
+                $estado = "SIN_EGRESOS";
+            } else {
+                $estado = $ingresos >= $egresos
+                    ? "CUBIERTO"
+                    : "DEFICIT";
+            }
+        }
+
+        return [
+            "agrupacion" => $mensual ? "MES" : "DIA",
+            "ingresos" => $ingresos,
+            "egresos" => $egresos,
+            "neto" => $ingresos - $egresos,
+            "cobertura" => $egresos > 0
+                ? round(($ingresos / $egresos) * 100, 1)
+                : null,
+            "faltante" => max(0, $egresos - $ingresos),
+            "excedente" => max(0, $ingresos - $egresos),
+            "estado" => $estado,
+            "serie" => $serie
+        ];
+    }
+
+    private function tendenciaResumenFinanciero(
+        string $corp,
+        string $inicio,
+        string $fin
+    ): array {
+
+        $desde = new DateTimeImmutable($inicio);
+        $hasta = new DateTimeImmutable($fin);
+
+        $finExclusivo = $hasta
+            ->modify("+1 day")
+            ->format("Y-m-d");
+
+        $formato = $desde->diff($hasta)->days > 31
+            ? "%Y-%m"
+            : "%Y-%m-%d";
+
+        $filas = $this->filasCosteo(
+            "SELECT
+                DATE_FORMAT(t.fecha, '$formato') AS periodo,
+
+                COALESCE(SUM(
+                    CASE
+                        WHEN t.sentido = 'IN' THEN t.importe
+                        ELSE 0
+                    END
+                ), 0) AS entradas,
+
+                COALESCE(SUM(
+                    CASE
+                        WHEN t.sentido = 'OUT' THEN t.importe
+                        ELSE 0
+                    END
+                ), 0) AS salidas
+
+             FROM (
+
+                 SELECT
+                     f.created_at AS fecha,
+                     f.type AS sentido,
+                     f.amount AS importe
+
+                 FROM cash_flows f
+
+                 INNER JOIN cash_registers r
+                    ON r.corp_id = f.corp_id
+                   AND r.id = f.cash_register_id
+                   AND r.kind = 'CASH'
+
+                 WHERE f.corp_id = ?
+                   AND f.created_at >= ?
+                   AND f.created_at < ?
+                   AND f.type IN ('IN', 'OUT')
+                   AND COALESCE(f.reference, '') <> 'AJUSTE_APERTURA'
+
+                 UNION ALL
+
+                 SELECT
+                     m.date AS fecha,
+
+                     CASE
+                         WHEN m.type = 'SALIDA' THEN 'OUT'
+                         ELSE 'IN'
+                     END AS sentido,
+
+                     m.amount AS importe
+
+                 FROM account_moves m
+
+                 WHERE m.corp_id = ?
+                   AND m.origin = 'BANCO'
+                   AND m.status = 'PAGADO'
+                   AND m.type IN ('VENTA', 'ENTRADA', 'SALIDA')
+                   AND m.date >= ?
+                   AND m.date < ?
+
+             ) t
+
+             GROUP BY periodo
+             ORDER BY periodo ASC",
+
+            [
+                $corp, $inicio, $finExclusivo,
+                $corp, $inicio, $finExclusivo
+            ]
+        );
+
+        foreach ($filas as &$fila) {
+
+            $fila["entradas"] = $this->centavosReporte(
+                $fila["entradas"]
+            );
+
+            $fila["salidas"] = $this->centavosReporte(
+                $fila["salidas"]
+            );
+        }
+
+        unset($fila);
+
+        return $this->analizarTendenciaReporte(
+            $filas,
+            $inicio,
+            $fin
+        );
+    }
+
+    private function grupoMovimientoReporte(array $m): string {
 
         if (
             $m["origen"] === "CAJA" &&
@@ -27290,12 +27482,12 @@ $datos["pago_tipo"] =
             $this->conn->commit();
             $transaccion = false;
 
-            // SIMULACIÓN DEL PUNTO DE EQUILIBRIO
+            // ANÁLISIS AUTOMÁTICO DEL FLUJO DEL PERIODO
 
-            $equilibrio = $this->calcularEquilibrioReporte(
-                $data,
-                $caja,
-                $usuario
+            $analitica = $this->analizarTendenciaReporte(
+                array_values($tendencia),
+                $inicio,
+                $fin
             );
 
             return [
@@ -27329,7 +27521,8 @@ $datos["pago_tipo"] =
                     "por_usuario" => array_values($porUsuario),
                     "tendencia" => array_values($tendencia),
                     "movimientos" => $movimientos,
-                    "equilibrio" => $equilibrio
+                    "equilibrio" => null,
+                    "analitica" => $analitica
                 ]
             ];
 
