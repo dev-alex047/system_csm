@@ -4478,3 +4478,228 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     }
 
 }
+
+/* ==============================
+   REPORTES FINANCIEROS
+   ============================== */
+
+.sm-reportes {
+    --rf-verde: #096b49;
+    --rf-verde-suave: #e8f3ed;
+    --rf-borde: #dce5df;
+    --rf-texto: #26372e;
+
+    width: 100%;
+    min-width: 0;
+    color: var(--rf-texto);
+}
+
+.rf-panel {
+    background: #fff;
+    border: 1px solid var(--rf-borde);
+    border-radius: 18px;
+    padding: 24px;
+    min-width: 0;
+}
+
+.rf-icono {
+    width: 46px;
+    height: 46px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--rf-verde-suave);
+    color: var(--rf-verde);
+    border-radius: 13px;
+    font-size: 21px;
+    flex-shrink: 0;
+}
+
+.rf-periodos {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.rf-periodo {
+    padding: 10px 19px;
+    color: #52675b;
+    background: #f4f7f5;
+    border: 1px solid var(--rf-borde);
+    border-radius: 10px;
+    font-weight: 600;
+    transition: background .18s, color .18s, border-color .18s;
+}
+
+.rf-periodo:hover {
+    background: #e8f3ed;
+    color: var(--rf-verde);
+    border-color: #9bc9af;
+}
+
+.rf-periodo.active {
+    color: #fff;
+    background: var(--rf-verde);
+    border-color: var(--rf-verde);
+}
+
+.rf-periodo:focus-visible {
+    outline: 3px solid #a3d4ba;
+    outline-offset: 3px;
+}
+
+.rf-kpi {
+    background: #fff;
+    padding: 22px;
+    height: 100%;
+    border: 1px solid var(--rf-borde);
+    border-radius: 16px;
+    transition: border-color .18s, box-shadow .18s;
+    min-width: 0;
+}
+
+.rf-kpi:hover {
+    border-color: #b6cebf;
+    box-shadow: 0 6px 20px rgba(24, 63, 42, .05);
+}
+
+.rf-importe {
+    font-size: clamp(21px, 2vw, 29px);
+    font-weight: 750;
+    letter-spacing: -.04em;
+    margin: 5px 0;
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+.rf-avanzado {
+    padding: 15px 17px;
+    background: #f6f8f7;
+    border: 1px solid var(--rf-borde);
+    border-radius: 12px;
+}
+
+.rf-avanzado summary {
+    font-weight: 600;
+    color: var(--rf-verde);
+    cursor: pointer;
+}
+
+.rf-avanzado[hidden] {
+    display: none !important;
+}
+
+.rf-barra {
+    height: 12px;
+    border-radius: 8px;
+    background: #edf1ee;
+    overflow: hidden;
+}
+
+.rf-barra > div {
+    height: 100%;
+    border-radius: inherit;
+    transition: width .35s ease;
+}
+
+.rf-barra-ingreso {
+    background: #278e65;
+}
+
+.rf-barra-egreso {
+    background: #ce7869;
+}
+
+.rf-total {
+    background: var(--rf-verde-suave);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px;
+    border-radius: 12px;
+    color: var(--rf-verde);
+}
+
+.rf-total strong {
+    font-size: 19px;
+    font-variant-numeric: tabular-nums;
+}
+
+.rf-tabla {
+    font-size: 13px;
+    margin-bottom: 0;
+}
+
+.rf-tabla thead th {
+    background: #f3f6f4;
+    color: #52675b;
+    font-weight: 600;
+    padding: 12px;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--rf-borde);
+}
+
+.rf-tabla tbody td {
+    padding: 12px;
+    vertical-align: middle;
+}
+
+.rf-tendencia {
+    border-bottom: 1px solid var(--rf-borde);
+    padding: 14px 0;
+}
+
+.rf-tendencia:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+}
+
+.rf-canvas {
+    display: block;
+    width: 100%;
+    height: auto;
+    background: #f8faf9;
+    border: 1px solid var(--rf-borde);
+    border-radius: 14px;
+}
+
+#rfDetalle {
+    min-width: 950px;
+}
+
+@media (max-width: 576px) {
+
+    .rf-panel {
+        padding: 16px;
+        border-radius: 14px;
+    }
+
+    .rf-kpi {
+        padding: 17px;
+    }
+
+    .rf-periodo {
+        flex: 1 1 auto;
+        padding: 10px 12px;
+        font-size: 13px;
+    }
+
+    #rfConsultar,
+    #rfPdf {
+        width: 100%;
+    }
+
+    .rf-total {
+        flex-wrap: wrap;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .rf-periodo,
+    .rf-kpi,
+    .rf-barra > div {
+        transition: none;
+    }
+}

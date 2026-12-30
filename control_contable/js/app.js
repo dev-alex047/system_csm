@@ -2101,6 +2101,11 @@ if (modulo === "caja" && submodulo === "egresos") { renderEgresos(); return; }
         return;
     }
 
+    if (modulo === "panel" && submodulo === "reportes") {
+        renderReportesFinancieros();
+        return;
+    }
+
 
 if (modulo === "cuentas" && submodulo === "cobrar") { renderCuentas("COBRAR"); return; }
 if (modulo === "cuentas" && submodulo === "pagar") { renderCuentas("PAGAR"); return; }
@@ -17023,3 +17028,1611 @@ $(document).on(
         $("#evGuardar").prop("disabled", true);
     }
 );
+
+// REPORTES FINANCIEROS
+
+function renderReportesFinancieros() {
+
+    const version = state.versionVista;
+    const $contenido = $("#contenidoModulo");
+
+    const activo = () => version === state.versionVista;
+
+    if (!window.CSM_ES_ADMIN) {
+
+        $contenido.html(`
+            <div class="text-center py-5">
+                <i class="bi bi-shield-lock fs-1 text-secondary"></i>
+                <h4 class="h6 mt-3">Acceso restringido</h4>
+                <p class="text-secondary mb-0">
+                    Solicita acceso a un administrador.
+                </p>
+            </div>
+        `);
+
+        return;
+    }
+
+    $contenido.html(`
+        <div class="text-center py-5">
+            <div class="spinner-border text-success"></div>
+            <p class="text-secondary mt-3">
+                Cargando reportes...
+            </p>
+        </div>
+    `);
+
+    $.ajax({
+        url: "php/index.php",
+        type: "POST",
+        dataType: "json",
+        data: {
+            action: "getContextoReportes"
+        }
+    }).done(function(respuesta) {
+
+        if (!activo()) return;
+
+        if (respuesta.status !== "ok") {
+
+            $contenido.empty().append(
+                $("<div>")
+                    .addClass("alert alert-warning")
+                    .text(respuesta.answer || "Consulta no disponible.")
+            );
+
+            return;
+        }
+
+        iniciarReportesFinancieros(respuesta.results, version);
+
+    }).fail(function(xhr) {
+
+        if (!activo()) return;
+
+        $contenido.empty().append(
+            $("<div>")
+                .addClass("alert alert-danger")
+                .text(
+                    xhr.responseJSON?.answer ||
+                    "No fue posible cargar los reportes."
+                )
+        );
+
+    });
+}
+
+
+function iniciarReportesFinancieros(contexto, version) {
+
+    let revision = 0;
+    let filtrosConsultados = null;
+    let descargando = false;
+    let pagina = 1;
+    let movimientos = [];
+
+    const activo = () =>
+        state.versionVista === version &&
+        $("#rfFormulario").length > 0;
+
+    $("#contenidoModulo").html(`
+        <div class="sm-reportes">
+
+            <form id="rfFormulario" class="rf-panel mb-4">
+
+                <div class="d-flex align-items-center gap-3 mb-4">
+
+                    <div class="rf-icono">
+                        <i class="bi bi-bar-chart-line"></i>
+                    </div>
+
+                    <div>
+                        <h3 class="h5 fw-bold mb-1">
+                            Reporte financiero
+                        </h3>
+
+                        <div class="text-secondary small"
+                             id="rfSucursal"></div>
+                    </div>
+
+                </div>
+
+                <label class="form-label fw-semibold">
+                    Periodo de consulta
+                </label>
+
+                <div class="rf-periodos mb-3">
+
+                    <button type="button"
+                            class="rf-periodo"
+                            data-periodo="HOY">
+                        Hoy
+                    </button>
+
+                    <button type="button"
+                            class="rf-periodo"
+                            data-periodo="SEMANA">
+                        Semana
+                    </button>
+
+                    <button type="button"
+                            class="rf-periodo active"
+                            data-periodo="MES">
+                        Mes
+                    </button>
+
+                    <button type="button"
+                            class="rf-periodo"
+                            data-periodo="ANIO">
+                        Año
+                    </button>
+
+                    <button type="button"
+                            class="rf-periodo"
+                            data-periodo="PERSONALIZADO">
+                        Personalizado
+                    </button>
+
+                </div>
+
+                <div class="row g-3">
+
+                    <div class="col-sm-6 col-xl-3">
+
+                        <label class="form-label fw-semibold"
+                               for="rfInicio">
+                            Desde
+                        </label>
+
+                        <input id="rfInicio"
+                               type="date"
+                               class="form-control"
+                               required>
+
+                    </div>
+
+                    <div class="col-sm-6 col-xl-3">
+
+                        <label class="form-label fw-semibold"
+                               for="rfFin">
+                            Hasta
+                        </label>
+
+                        <input id="rfFin"
+                               type="date"
+                               class="form-control"
+                               required>
+
+                    </div>
+
+                    <div class="col-sm-6 col-xl-3">
+
+                        <label class="form-label fw-semibold"
+                               for="rfCaja">
+                            Caja o medio de cobro
+                        </label>
+
+                        <select id="rfCaja" class="form-select">
+
+                            <option value="TODAS">
+                                Todas las cajas y bancos
+                            </option>
+
+                            <option value="BANCO">
+                                Banco
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                    <div class="col-sm-6 col-xl-3">
+
+                        <label class="form-label fw-semibold"
+                               for="rfUsuario">
+                            Usuario
+                        </label>
+
+                        <select id="rfUsuario" class="form-select">
+
+                            <option value="0">
+                                Todos los usuarios
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+                <details id="rfEquilibrio" class="rf-avanzado mt-4">
+
+                    <summary>
+
+                        <i class="bi bi-graph-up me-2"></i>
+                        Simular punto de equilibrio
+
+                    </summary>
+
+                    <div class="pt-3">
+
+                        <p class="small text-secondary">
+                            Introduce los valores correspondientes al
+                            periodo seleccionado, sin IVA.
+                        </p>
+
+                        <div class="row g-3">
+
+                            <div class="col-md-4">
+
+                                <label for="rfFijos" class="form-label">
+                                    Costos fijos del periodo
+                                </label>
+
+                                <div class="input-group">
+
+                                    <span class="input-group-text">$</span>
+
+                                    <input type="number"
+                                           id="rfFijos"
+                                           class="form-control"
+                                           min="0"
+                                           max="9999999999.99"
+                                           step="0.01"
+                                           placeholder="0.00">
+
+                                </div>
+
+                            </div>
+
+                            <div class="col-md-4">
+
+                                <label for="rfMargen" class="form-label">
+                                    Margen de contribución
+                                </label>
+
+                                <div class="input-group">
+
+                                    <input type="number"
+                                           id="rfMargen"
+                                           class="form-control"
+                                           min="0.01"
+                                           max="100"
+                                           step="0.01"
+                                           placeholder="25">
+
+                                    <span class="input-group-text">%</span>
+
+                                </div>
+
+                            </div>
+
+                            <div class="col-md-4">
+
+                                <label for="rfVentasNetas"
+                                       class="form-label">
+
+                                    Ventas netas (opcional)
+
+                                </label>
+
+                                <div class="input-group">
+
+                                    <span class="input-group-text">$</span>
+
+                                    <input type="number"
+                                           id="rfVentasNetas"
+                                           class="form-control"
+                                           min="0"
+                                           max="9999999999.99"
+                                           step="0.01"
+                                           placeholder="0.00">
+
+                                </div>
+
+                            </div>
+
+                        </div>
+
+                    </div>
+
+                </details>
+
+                <div class="d-flex flex-wrap gap-2 mt-4">
+
+                    <button type="submit"
+                            id="rfConsultar"
+                            class="btn btn-success px-4">
+
+                        <i class="bi bi-search me-2"></i>
+                        Generar reporte
+
+                    </button>
+
+                    <button type="button"
+                            id="rfPdf"
+                            class="btn btn-outline-secondary px-4"
+                            disabled>
+
+                        <i class="bi bi-file-earmark-pdf me-2"></i>
+                        Descargar PDF
+
+                    </button>
+
+                </div>
+
+                <div id="rfMensaje"
+                     class="small text-secondary mt-3"
+                     role="status"
+                     aria-live="polite"></div>
+
+            </form>
+
+            <div id="rfResultados" aria-live="polite"></div>
+
+        </div>
+    `);
+
+    $("#rfSucursal").text(contexto.sucursal);
+
+    $("#rfInicio, #rfFin").attr("max", contexto.hoy);
+
+    contexto.cajas.forEach(function(caja) {
+
+        const nombre = Number(caja.activo) === 1
+            ? caja.nombre
+            : caja.nombre + " (inactiva)";
+
+        $("<option>")
+            .val(caja.id)
+            .text(nombre)
+            .appendTo("#rfCaja");
+    });
+
+    contexto.usuarios.forEach(function(usuario) {
+
+        $("<option>")
+            .val(usuario.id)
+            .text(usuario.nombre)
+            .appendTo("#rfUsuario");
+    });
+
+    function seleccionarPeriodo(periodo) {
+
+        const hoy = new Date(contexto.hoy + "T12:00:00Z");
+        const inicio = new Date(hoy);
+
+        if (periodo === "SEMANA") {
+
+            const dia = (hoy.getUTCDay() + 6) % 7;
+
+            inicio.setUTCDate(
+                inicio.getUTCDate() - dia
+            );
+
+        } else if (periodo === "MES") {
+
+            inicio.setUTCDate(1);
+
+        } else if (periodo === "ANIO") {
+
+            inicio.setUTCMonth(0, 1);
+        }
+
+        if (periodo !== "PERSONALIZADO") {
+
+            $("#rfInicio").val(
+                inicio.toISOString().slice(0, 10)
+            );
+
+            $("#rfFin").val(contexto.hoy);
+        }
+
+        $(".rf-periodo").each(function() {
+
+            const seleccionado =
+                $(this).data("periodo") === periodo;
+
+            $(this)
+                .toggleClass("active", seleccionado)
+                .attr("aria-pressed", seleccionado);
+        });
+    }
+
+    function invalidarReporte() {
+
+        revision++;
+        filtrosConsultados = null;
+
+        $("#rfPdf").prop("disabled", true);
+
+        $("#rfConsultar")
+            .prop("disabled", false)
+            .html(
+                '<i class="bi bi-search me-2"></i>Generar reporte'
+            );
+
+        $("#rfResultados").empty();
+
+        $("#rfMensaje").text(
+            "Genera el reporte para actualizar los resultados."
+        );
+    }
+
+    function actualizarEquilibrio() {
+
+        const disponible =
+            $("#rfCaja").val() === "TODAS" &&
+            $("#rfUsuario").val() === "0";
+
+        $("#rfEquilibrio").prop("hidden", !disponible);
+
+        $("#rfFijos, #rfMargen, #rfVentasNetas")
+            .prop("disabled", !disponible);
+    }
+
+    $(".rf-periodo").on("click", function() {
+
+        seleccionarPeriodo($(this).data("periodo"));
+
+        invalidarReporte();
+    });
+
+    $("#rfInicio, #rfFin").on("change", function() {
+
+        seleccionarPeriodo("PERSONALIZADO");
+        invalidarReporte();
+    });
+
+    $("#rfCaja, #rfUsuario").on("change", function() {
+
+        actualizarEquilibrio();
+        invalidarReporte();
+    });
+
+    $("#rfFijos, #rfMargen, #rfVentasNetas")
+        .on("input", invalidarReporte);
+
+    function renderPagina() {
+
+        const limite = 25;
+
+        const totalPaginas = Math.max(
+            1,
+            Math.ceil(movimientos.length / limite)
+        );
+
+        pagina = Math.min(
+            totalPaginas,
+            Math.max(1, pagina)
+        );
+
+        const inicio = (pagina - 1) * limite;
+
+        const $tbody = $("#rfDetalle tbody").empty();
+
+        movimientos
+            .slice(inicio, inicio + limite)
+            .forEach(function(m) {
+
+                const $fila = $("<tr>");
+
+                [
+                    m.fecha,
+                    m.cuenta,
+                    m.usuario,
+                    m.grupo,
+                    m.folio || "—",
+                    m.concepto || "—"
+                ].forEach(function(valor) {
+
+                    $("<td>")
+                        .text(valor)
+                        .appendTo($fila);
+                });
+
+                $("<td>")
+                    .addClass("text-end text-success text-nowrap")
+                    .text(m.entrada ? rfMoneda(m.entrada) : "—")
+                    .appendTo($fila);
+
+                $("<td>")
+                    .addClass("text-end text-danger text-nowrap")
+                    .text(m.salida ? rfMoneda(m.salida) : "—")
+                    .appendTo($fila);
+
+                $tbody.append($fila);
+            });
+
+        if (!movimientos.length) {
+
+            $tbody.append(`
+                <tr>
+                    <td colspan="8"
+                        class="text-center text-secondary py-4">
+
+                        No hay movimientos para los filtros seleccionados.
+
+                    </td>
+                </tr>
+            `);
+        }
+
+        $("#rfPaginacion").text(
+            `Página ${pagina} de ${totalPaginas} · ` +
+            `${movimientos.length} movimientos`
+        );
+
+        $("#rfAnterior").prop("disabled", pagina <= 1);
+
+        $("#rfSiguiente").prop(
+            "disabled",
+            pagina >= totalPaginas
+        );
+    }
+
+    $("#rfResultados")
+        .on("click", "#rfAnterior", function() {
+
+            pagina--;
+            renderPagina();
+
+        })
+        .on("click", "#rfSiguiente", function() {
+
+            pagina++;
+            renderPagina();
+
+        });
+
+    $("#rfFormulario").on("submit", function(evento) {
+
+        evento.preventDefault();
+
+        if (!activo()) return;
+
+        const inicio = $("#rfInicio").val();
+        const fin = $("#rfFin").val();
+
+        if (!inicio || !fin || inicio > fin) {
+
+            Swal.fire(
+                "Revisa las fechas",
+                "La fecha inicial no puede superar la fecha final.",
+                "warning"
+            );
+
+            return;
+        }
+
+        const actual = ++revision;
+
+        filtrosConsultados = null;
+        $("#rfPdf").prop("disabled", true);
+
+        const permiteEquilibrio =
+            $("#rfCaja").val() === "TODAS" &&
+            $("#rfUsuario").val() === "0";
+
+        const filtros = {
+            fecha_inicio: inicio,
+            fecha_fin: fin,
+            caja: $("#rfCaja").val(),
+            usuario: $("#rfUsuario").val(),
+
+            costos_fijos: permiteEquilibrio
+                ? $("#rfFijos").val()
+                : "",
+
+            margen_contribucion: permiteEquilibrio
+                ? $("#rfMargen").val()
+                : "",
+
+            ventas_netas: permiteEquilibrio
+                ? $("#rfVentasNetas").val()
+                : ""
+        };
+
+        $("#rfConsultar")
+            .prop("disabled", true)
+            .html(`
+                <span class="spinner-border spinner-border-sm me-2">
+                </span>
+                Consultando...
+            `);
+
+        $("#rfMensaje").text("Consultando movimientos...");
+
+        $("#rfResultados").html(`
+            <div class="rf-panel text-center py-5">
+                <div class="spinner-border text-success"></div>
+                <p class="text-secondary mt-3 mb-0">
+                    Preparando el reporte...
+                </p>
+            </div>
+        `);
+
+        $.ajax({
+            url: "php/index.php",
+            type: "POST",
+            dataType: "json",
+            timeout: 120000,
+            data: {
+                action: "getReporteFinanciero",
+                ...filtros
+            }
+
+        }).done(function(respuesta) {
+
+            if (!activo() || actual !== revision) return;
+
+            if (respuesta.status !== "ok") {
+
+                $("#rfResultados").empty();
+
+                $("#rfMensaje").text(
+                    respuesta.answer || "No se generó el reporte."
+                );
+
+                return;
+            }
+
+            filtrosConsultados = { ...filtros };
+
+            movimientos = respuesta.results.movimientos || [];
+            pagina = 1;
+
+            renderResultadoReporteFinanciero(respuesta.results);
+
+            renderPagina();
+
+            $("#rfPdf").prop("disabled", descargando);
+
+            $("#rfMensaje").text(
+                `${movimientos.length} movimientos consultados. ` +
+                `Reporte generado: ${respuesta.results.generado}.`
+            );
+
+        }).fail(function(xhr, estado) {
+
+            if (!activo() || actual !== revision) return;
+
+            $("#rfResultados").empty();
+
+            $("#rfMensaje").text(
+                xhr.responseJSON?.answer ||
+                (estado === "timeout"
+                    ? "El reporte tardó demasiado. Reduce el periodo."
+                    : "No fue posible consultar el reporte.")
+            );
+
+        }).always(function() {
+
+            if (!activo() || actual !== revision) return;
+
+            $("#rfConsultar")
+                .prop("disabled", false)
+                .html(
+                    '<i class="bi bi-search me-2"></i>Generar reporte'
+                );
+        });
+    });
+
+    $("#rfPdf").on("click", async function() {
+
+        if (!filtrosConsultados || descargando) return;
+
+        descargando = true;
+
+        const filtros = { ...filtrosConsultados };
+        const actual = revision;
+
+        $(this)
+            .prop("disabled", true)
+            .html(`
+                <span class="spinner-border spinner-border-sm me-2">
+                </span>
+                Preparando PDF...
+            `);
+
+        try {
+
+            const blob = await descargarReporteFinanciero(filtros);
+
+            if (!activo() || actual !== revision) return;
+
+            const url = URL.createObjectURL(blob);
+            const enlace = document.createElement("a");
+
+            enlace.href = url;
+
+            enlace.download =
+                `SMCorp_Reporte_${filtros.fecha_inicio}_` +
+                `${filtros.fecha_fin}.pdf`;
+
+            document.body.appendChild(enlace);
+
+            enlace.click();
+            enlace.remove();
+
+            setTimeout(function() {
+                URL.revokeObjectURL(url);
+            }, 30000);
+
+        } catch (error) {
+
+            if (activo() && actual === revision) {
+
+                Swal.fire(
+                    "No se pudo generar el PDF",
+                    error.message,
+                    "error"
+                );
+            }
+
+        } finally {
+
+            descargando = false;
+
+            if (activo()) {
+
+                $("#rfPdf")
+                    .prop("disabled", !filtrosConsultados)
+                    .html(`
+                        <i class="bi bi-file-earmark-pdf me-2"></i>
+                        Descargar PDF
+                    `);
+            }
+        }
+    });
+
+    // CONSULTA AUTOMÁTICA DEL MES ACTUAL
+
+    seleccionarPeriodo("MES");
+    actualizarEquilibrio();
+
+    $("#rfFormulario").trigger("submit");
+}
+
+function rfMoneda(centavos) {
+
+    if (centavos === null || centavos === undefined) {
+        return "No aplica";
+    }
+
+    return monedaMXN(Number(centavos) / 100);
+}
+
+
+function rfTabla(titulos, filas, derecha = []) {
+
+    const escapar = vmEscapar;
+
+    const cabecera = titulos.map(function(titulo, i) {
+
+        return `
+            <th class="${derecha.includes(i) ? "text-end" : ""}">
+                ${escapar(titulo)}
+            </th>
+        `;
+
+    }).join("");
+
+    const contenido = filas.length
+
+        ? filas.map(function(fila) {
+
+            return `
+                <tr>
+                    ${fila.map(function(valor, i) {
+
+                        return `
+                            <td class="${
+                                derecha.includes(i)
+                                    ? "text-end text-nowrap"
+                                    : ""
+                            }">
+                                ${escapar(valor ?? "—")}
+                            </td>
+                        `;
+
+                    }).join("")}
+                </tr>
+            `;
+
+        }).join("")
+
+        : `
+            <tr>
+                <td colspan="${titulos.length}"
+                    class="text-center text-secondary py-4">
+                    No hay registros en el periodo.
+                </td>
+            </tr>
+        `;
+
+    return `
+        <div class="table-responsive">
+            <table class="table align-middle table-hover rf-tabla">
+                <thead>
+                    <tr>${cabecera}</tr>
+                </thead>
+                <tbody>${contenido}</tbody>
+            </table>
+        </div>
+    `;
+}
+
+
+function renderResultadoReporteFinanciero(d) {
+
+    const r = d.resumen;
+    const esc = vmEscapar;
+
+    function tarjeta(titulo, importe, icono, color, detalle = "") {
+
+        return `
+            <div class="col-sm-6 col-xl-4">
+                <div class="rf-kpi">
+
+                    <div class="rf-icono ${color}">
+                        <i class="bi ${icono}"></i>
+                    </div>
+
+                    <div class="small text-secondary mt-3">
+                        ${esc(titulo)}
+                    </div>
+
+                    <div class="rf-importe ${color}">
+                        ${esc(rfMoneda(importe))}
+                    </div>
+
+                    <div class="small text-secondary">
+                        ${esc(detalle)}
+                    </div>
+
+                </div>
+            </div>
+        `;
+    }
+
+    function concentrado(datos) {
+
+        return rfTabla(
+            ["Concepto", "Movimientos", "Entradas", "Salidas"],
+
+            datos.map(function(fila) {
+
+                return [
+                    fila.nombre,
+                    fila.cantidad,
+                    rfMoneda(fila.entradas),
+                    rfMoneda(fila.salidas)
+                ];
+            }),
+
+            [1, 2, 3]
+        );
+    }
+
+    function panel(titulo, contenido) {
+
+        return `
+            <section class="rf-panel mb-3">
+                <h3 class="h6 fw-bold mb-3">${esc(titulo)}</h3>
+                ${contenido}
+            </section>
+        `;
+    }
+
+    function barra(titulo, importe, maximo, color) {
+
+        const porcentaje = Math.max(
+            0,
+            Math.min(100, Number(importe) / maximo * 100)
+        );
+
+        return `
+            <div class="mb-3">
+
+                <div class="d-flex justify-content-between gap-2 mb-2">
+                    <span class="small text-secondary">
+                        ${esc(titulo)}
+                    </span>
+                    <span class="fw-semibold">
+                        ${esc(rfMoneda(importe))}
+                    </span>
+                </div>
+
+                <div class="rf-barra">
+                    <div class="${color}"
+                         style="width:${porcentaje}%"></div>
+                </div>
+
+            </div>
+        `;
+    }
+
+    const maxFlujo = Math.max(
+        1,
+        r.ingresos,
+        r.egresos
+    );
+
+    let html = `
+        <div class="mb-4">
+
+            <h3 class="h5 fw-bold mb-1">
+                Estado de movimientos
+            </h3>
+
+            <p class="small text-secondary mb-0">
+                ${esc(d.periodo.inicio)} al ${esc(d.periodo.fin)}
+                · ${esc(d.filtros.caja)}
+                · ${esc(d.filtros.usuario)}
+            </p>
+
+        </div>
+
+        <div class="row g-3 mb-4">
+
+            ${tarjeta(
+                "Saldo inicial de efectivo",
+                r.saldo_inicial,
+                "bi-wallet2",
+                "text-secondary"
+            )}
+
+            ${tarjeta(
+                "Ingresos recibidos",
+                r.ingresos,
+                "bi-arrow-down-left",
+                "text-success"
+            )}
+
+            ${tarjeta(
+                "Egresos pagados",
+                r.egresos,
+                "bi-arrow-up-right",
+                "text-danger"
+            )}
+
+            ${tarjeta(
+                "Flujo neto del periodo",
+                r.flujo_neto,
+                "bi-graph-up",
+                r.flujo_neto >= 0
+                    ? "text-success"
+                    : "text-danger",
+                "No representa utilidad contable"
+            )}
+
+            ${tarjeta(
+                "Saldo de efectivo al corte",
+                r.saldo_final,
+                "bi-cash-stack",
+                "text-success"
+            )}
+
+            ${tarjeta(
+                "Ventas registradas",
+                d.ventas?.importe ?? null,
+                "bi-receipt",
+                "text-secondary",
+                d.ventas
+                    ? d.ventas.cantidad + " ventas registradas"
+                    : "No aplica al filtro bancario"
+            )}
+
+        </div>
+    `;
+
+    if (r.conciliado === false) {
+
+        html += `
+            <div class="alert alert-warning">
+                Los movimientos no coinciden con el saldo reconstruido.
+                Revisa las operaciones antes de utilizar el reporte.
+            </div>
+        `;
+    }
+
+    html += `
+        <div class="row g-3 mb-3">
+
+            <div class="col-xl-6">
+
+                <div class="rf-panel h-100">
+
+                    <h3 class="h6 fw-bold mb-4">
+                        Ingresos y egresos
+                    </h3>
+
+                    ${barra(
+                        "Ingresos recibidos",
+                        r.ingresos,
+                        maxFlujo,
+                        "rf-barra-ingreso"
+                    )}
+
+                    ${barra(
+                        "Egresos pagados",
+                        r.egresos,
+                        maxFlujo,
+                        "rf-barra-egreso"
+                    )}
+
+                    <div class="rf-total mt-4">
+
+                        <span>Flujo neto</span>
+
+                        <strong>
+                            ${esc(rfMoneda(r.flujo_neto))}
+                        </strong>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+            <div class="col-xl-6">
+
+                <div class="rf-panel h-100">
+
+                    <h3 class="h6 fw-bold mb-3">
+                        Resumen por medio de pago
+                    </h3>
+
+                    ${rfTabla(
+                        ["Concepto", "Importe"],
+                        [
+                            [
+                                "Ingresos en efectivo",
+                                rfMoneda(r.caja_ingresos)
+                            ],
+                            [
+                                "Ingresos bancarios",
+                                rfMoneda(r.banco_ingresos)
+                            ],
+                            [
+                                "Egresos en efectivo",
+                                rfMoneda(r.caja_egresos)
+                            ],
+                            [
+                                "Egresos bancarios",
+                                rfMoneda(r.banco_egresos)
+                            ],
+                            [
+                                "Ajustes de apertura (+)",
+                                rfMoneda(r.ajustes_entrada)
+                            ],
+                            [
+                                "Ajustes de apertura (−)",
+                                rfMoneda(r.ajustes_salida)
+                            ]
+                        ],
+                        [1]
+                    )}
+
+                </div>
+
+            </div>
+
+        </div>
+
+        ${panel(
+            "Concentrado de movimientos",
+            concentrado(d.concentrado)
+        )}
+
+        <div class="row g-3 mb-3">
+
+            <div class="col-xl-6">
+                ${panel(
+                    "Por caja y medio de cobro",
+                    concentrado(d.por_cuenta)
+                )}
+            </div>
+
+            <div class="col-xl-6">
+                ${panel(
+                    "Por usuario",
+                    concentrado(d.por_usuario)
+                )}
+            </div>
+
+        </div>
+    `;
+
+    const maxTendencia = Math.max(
+        1,
+        ...d.tendencia.flatMap(function(t) {
+            return [t.entradas, t.salidas];
+        })
+    );
+
+    html += panel(
+
+        "Evolución del flujo de dinero",
+
+        d.tendencia.length
+
+            ? d.tendencia.map(function(t) {
+
+                return `
+                    <div class="rf-tendencia">
+
+                        <div class="fw-semibold small mb-3">
+                            ${esc(t.periodo)}
+                        </div>
+
+                        ${barra(
+                            "Ingresos",
+                            t.entradas,
+                            maxTendencia,
+                            "rf-barra-ingreso"
+                        )}
+
+                        ${barra(
+                            "Egresos",
+                            t.salidas,
+                            maxTendencia,
+                            "rf-barra-egreso"
+                        )}
+
+                    </div>
+                `;
+
+            }).join("")
+
+            : '<p class="text-secondary small">Sin movimientos.</p>'
+    );
+
+    if (d.ventas !== null) {
+
+        html += panel(
+
+            "Productos más vendidos",
+
+            rfTabla(
+                ["Producto", "Cantidad", "Unidad", "Importe"],
+
+                d.productos.map(function(p) {
+
+                    return [
+                        p.nombre,
+                        p.cantidad,
+                        p.unidad,
+                        rfMoneda(p.importe)
+                    ];
+                }),
+
+                [1, 3]
+            ) + `
+                <p class="text-secondary small mb-0">
+                    Los 10 artículos con mayor importe vendido.
+                    Se excluyen fletes y ventas canceladas.
+                </p>
+            `
+        );
+    }
+
+    if (d.equilibrio) {
+
+        const e = d.equilibrio;
+
+        html += panel(
+            "Punto de equilibrio · Simulación",
+            `
+                <div class="row g-3 mb-3">
+
+                    ${tarjeta(
+                        "Costos fijos",
+                        e.costos_fijos,
+                        "bi-building",
+                        "text-secondary"
+                    )}
+
+                    ${tarjeta(
+                        "Ventas netas necesarias",
+                        e.objetivo,
+                        "bi-bullseye",
+                        "text-success",
+                        "Margen de contribución: " +
+                        e.margen + "%"
+                    )}
+
+                    ${tarjeta(
+                        "Resultado estimado",
+                        e.resultado_estimado,
+                        "bi-graph-up-arrow",
+                        e.resultado_estimado === null
+                            ? "text-secondary"
+                            : e.resultado_estimado >= 0
+                                ? "text-success"
+                                : "text-danger"
+                    )}
+
+                </div>
+
+                <canvas id="rfGraficaEquilibrio"
+                        width="700"
+                        height="250"
+                        class="rf-canvas"
+                        role="img"
+                        aria-label="Gráfica del punto de equilibrio">
+                </canvas>
+
+                <div class="d-flex flex-wrap gap-3 small mt-2 mb-3">
+
+                    <span class="text-success">
+                        <i class="bi bi-circle-fill me-1"></i>
+                        Ventas netas
+                    </span>
+
+                    <span class="text-danger">
+                        <i class="bi bi-circle-fill me-1"></i>
+                        Costos totales estimados
+                    </span>
+
+                </div>
+
+                ${e.faltante !== null ? `
+                    <p class="fw-semibold">
+                        Ventas adicionales necesarias:
+                        ${esc(rfMoneda(e.faltante))}
+                    </p>
+                ` : ""}
+
+                <p class="small text-secondary mb-0">
+                    Cálculo estimado según los datos ingresados.
+                    No representa la utilidad real de la empresa.
+                </p>
+            `
+        );
+    }
+
+    html += `
+        <section class="rf-panel mb-3">
+
+            <h3 class="h6 fw-bold mb-3">
+                Detalle de movimientos
+            </h3>
+
+            <div class="table-responsive">
+
+                <table id="rfDetalle"
+                       class="table align-middle table-hover rf-tabla">
+
+                    <thead>
+                        <tr>
+                            <th>Fecha</th>
+                            <th>Cuenta</th>
+                            <th>Usuario</th>
+                            <th>Tipo</th>
+                            <th>Referencia</th>
+                            <th>Concepto</th>
+                            <th class="text-end">Entrada</th>
+                            <th class="text-end">Salida</th>
+                        </tr>
+                    </thead>
+
+                    <tbody></tbody>
+
+                </table>
+
+            </div>
+
+            <div class="d-flex flex-wrap gap-3
+                        justify-content-between align-items-center">
+
+                <span id="rfPaginacion"
+                      class="text-secondary small"></span>
+
+                <div class="btn-group">
+
+                    <button id="rfAnterior"
+                            class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-chevron-left"></i>
+                        Anterior
+                    </button>
+
+                    <button id="rfSiguiente"
+                            class="btn btn-outline-secondary btn-sm">
+                        Siguiente
+                        <i class="bi bi-chevron-right"></i>
+                    </button>
+
+                </div>
+
+            </div>
+
+        </section>
+
+        <p class="small text-secondary">
+
+            Los saldos de efectivo se reconstruyen a partir del registro
+            actual y sus movimientos históricos. Los ingresos bancarios
+            no equivalen al saldo de una cuenta bancaria.
+            Las ventas registradas incluyen operaciones a crédito.
+
+        </p>
+
+        <p class="small text-secondary">
+
+            Los ajustes de apertura no forman parte del flujo neto.
+            Los concentrados sí los incluyen, identificados por concepto.
+
+        </p>
+    `;
+
+    $("#rfResultados").html(html);
+
+    if (d.equilibrio) {
+        dibujarEquilibrioReporte(d.equilibrio);
+    }
+}
+
+
+function dibujarEquilibrioReporte(e) {
+
+    const canvas = document.getElementById("rfGraficaEquilibrio");
+
+    if (!canvas) return;
+
+    const ctx = canvas.getContext("2d");
+
+    if (!ctx) return;
+
+    const w = canvas.width;
+    const h = canvas.height;
+
+    const margen = Number(e.margen) / 100;
+    const fijos = Number(e.costos_fijos);
+
+    const objetivo = Number(e.objetivo);
+
+    const maxX = Math.max(
+        100,
+        objetivo,
+        Number(e.ventas_netas || 0)
+    ) * 1.25;
+
+    const maxY = Math.max(
+        maxX,
+        fijos + (1 - margen) * maxX
+    );
+
+    const izquierda = 58;
+    const derecha = w - 18;
+    const superior = 18;
+    const inferior = h - 35;
+
+    const x = valor =>
+        izquierda + valor / maxX * (derecha - izquierda);
+
+    const y = valor =>
+        inferior - valor / maxY * (inferior - superior);
+
+    ctx.clearRect(0, 0, w, h);
+
+    ctx.lineWidth = 1;
+
+    for (let i = 0; i <= 4; i++) {
+
+        const yy = y(maxY * i / 4);
+
+        ctx.strokeStyle = "#e0e9e3";
+        ctx.beginPath();
+        ctx.moveTo(izquierda, yy);
+        ctx.lineTo(derecha, yy);
+        ctx.stroke();
+    }
+
+    ctx.strokeStyle = "#8ca295";
+
+    ctx.beginPath();
+    ctx.moveTo(izquierda, superior);
+    ctx.lineTo(izquierda, inferior);
+    ctx.lineTo(derecha, inferior);
+    ctx.stroke();
+
+    function linea(color, x1, y1, x2, y2) {
+
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.stroke();
+    }
+
+    // VENTAS
+
+    linea(
+        "#188457",
+        x(0),
+        y(0),
+        x(maxX),
+        y(maxX)
+    );
+
+    // COSTOS FIJOS + COSTOS VARIABLES
+
+    linea(
+        "#bd5546",
+        x(0),
+        y(fijos),
+        x(maxX),
+        y(fijos + (1 - margen) * maxX)
+    );
+
+    // INTERSECCIÓN
+
+    ctx.strokeStyle = "#6a8475";
+    ctx.setLineDash([5, 5]);
+
+    ctx.beginPath();
+    ctx.moveTo(x(objetivo), y(objetivo));
+    ctx.lineTo(x(objetivo), inferior);
+    ctx.stroke();
+
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = "#096b49";
+
+    ctx.beginPath();
+    ctx.arc(
+        x(objetivo),
+        y(objetivo),
+        6,
+        0,
+        Math.PI * 2
+    );
+
+    ctx.fill();
+
+    ctx.font = "13px Arial";
+    ctx.fillStyle = "#50665a";
+
+    ctx.fillText(
+        "Ventas netas",
+        izquierda,
+        h - 9
+    );
+
+    ctx.textAlign = "right";
+
+    ctx.fillText(
+        rfMoneda(maxX),
+        derecha,
+        h - 9
+    );
+
+    ctx.textAlign = "left";
+
+    ctx.font = "bold 13px Arial";
+
+    const etiqueta = "Equilibrio: " + rfMoneda(objetivo);
+
+    const tx = Math.min(
+        derecha - ctx.measureText(etiqueta).width,
+        Math.max(izquierda, x(objetivo) + 12)
+    );
+
+    ctx.fillText(
+        etiqueta,
+        tx,
+        Math.max(superior + 13, y(objetivo) - 12)
+    );
+}
+
+async function descargarReporteFinanciero(filtros) {
+
+    let xhrNativo = null;
+
+    function obtenerError(cuerpo, mensaje) {
+
+        try {
+
+            if (cuerpo instanceof ArrayBuffer) {
+
+                const texto = new TextDecoder().decode(cuerpo);
+
+                const datos = JSON.parse(texto);
+
+                if (datos.answer) {
+                    return datos.answer;
+                }
+            }
+
+        } catch (_) {
+            // La respuesta no es un JSON de error.
+        }
+
+        return mensaje;
+    }
+
+    return new Promise(function(resolve, reject) {
+
+        $.ajax({
+            url: "php/index.php",
+            type: "POST",
+            dataType: "binary",
+            timeout: 120000,
+
+            data: {
+                ...filtros,
+                action: "generarPdfReporteFinanciero"
+            },
+
+            xhrFields: {
+                responseType: "arraybuffer"
+            },
+
+            xhr: function() {
+
+                xhrNativo = $.ajaxSettings.xhr();
+
+                return xhrNativo;
+            }
+
+        }).done(function(cuerpo) {
+
+            const buffer = xhrNativo?.response ?? cuerpo;
+
+            if (
+                !(buffer instanceof ArrayBuffer) ||
+                new TextDecoder().decode(
+                    buffer.slice(0, 5)
+                ) !== "%PDF-"
+            ) {
+
+                reject(new Error(
+
+                    obtenerError(
+                        buffer,
+                        "El servidor no devolvió un PDF válido."
+                    )
+
+                ));
+
+                return;
+            }
+
+            if (
+                !new TextDecoder()
+                    .decode(buffer.slice(-1024))
+                    .trimEnd()
+                    .endsWith("%%EOF")
+            ) {
+
+                reject(new Error(
+                    "El archivo PDF está incompleto."
+                ));
+
+                return;
+            }
+
+            resolve(new Blob(
+                [buffer],
+                { type: "application/pdf" }
+            ));
+
+        }).fail(function(xhr, estado) {
+
+            reject(new Error(
+
+                obtenerError(
+                    xhrNativo?.response,
+                    estado === "timeout"
+                        ? "El reporte tardó demasiado en generarse."
+                        : "No fue posible descargar el reporte."
+                )
+
+            ));
+        });
+    });
+}

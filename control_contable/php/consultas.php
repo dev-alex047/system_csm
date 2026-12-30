@@ -26538,7 +26538,923 @@ $datos["pago_tipo"] =
         return $json;
     }
 
-    
+        // REPORTES FINANCIEROS
+
+    private function errorReporteFinanciero(Throwable $e): array {
+
+        $code = 500;
+        $answer = "No fue posible generar el reporte financiero.";
+
+        if ($e instanceof InvalidArgumentException) {
+            $code = 400;
+            $answer = $e->getMessage();
+        } elseif ($e instanceof DomainException) {
+            $code = 403;
+            $answer = $e->getMessage();
+        }
+
+        return [
+            "status" => $code === 500 ? "error" : "warning",
+            "answer" => $answer,
+            "code" => $code
+        ];
+    }
+
+    private function contextoReporteFinanciero(): array {
+
+        if (!$this->conn) {
+            throw new RuntimeException("Sin conexión con MySQL.");
+        }
+
+        $this->exigirAdminClientes();
+
+        $corp = $this->corpClientes();
+
+        $empresa = $this->filaCosteo(
+            "SELECT nombre, razon_social, rfc,
+                    direccion, colonia, municipio,
+                    estado, codigo_postal, img_empresa
+             FROM corporativos
+             WHERE corp_id = ?
+               AND id = 1
+               AND activo = 1
+               AND eliminado = 0
+             LIMIT 1",
+            [$corp]
+        );
+
+        if (!$empresa) {
+            throw new RuntimeException(
+                "No se encontró la información de la sucursal."
+            );
+        }
+
+        $cajas = $this->filasCosteo(
+            "SELECT id, name AS nombre, is_active AS activo
+             FROM cash_registers
+             WHERE corp_id = ?
+               AND kind = 'CASH'
+             ORDER BY is_active DESC, name ASC",
+            [$corp]
+        );
+
+        $usuarios = $this->filasCosteo(
+            "SELECT u.usuario_id AS id,
+                    COALESCE(
+                        NULLIF(MAX(TRIM(CONCAT_WS(
+                            ' ', c.nombre, c.apellidos
+                        ))), ''),
+                        CONCAT('Usuario #', u.usuario_id)
+                    ) AS nombre
+             FROM (
+                 SELECT user_id AS usuario_id
+                 FROM cash_flows
+                 WHERE corp_id = ?
+
+                 UNION
+
+                 SELECT user_id
+                 FROM account_moves
+                 WHERE corp_id = ?
+
+                 UNION
+
+                 SELECT user_id
+                 FROM sales
+                 WHERE corp_id = ?
+             ) u
+             LEFT JOIN colaboradores c
+                ON c.corp_id = ?
+               AND c.usuario_id = u.usuario_id
+             WHERE u.usuario_id > 0
+             GROUP BY u.usuario_id
+             ORDER BY nombre ASC",
+            [$corp, $corp, $corp, $corp]
+        );
+
+        return [
+            "hoy" => date("Y-m-d"),
+            "sucursal" => $this->nombreSucursal,
+            "empresa" => $empresa,
+            "cajas" => $cajas,
+            "usuarios" => $usuarios
+        ];
+    }
+
+    public function getContextoReportes(): array {
+
+        try {
+
+            return [
+                "status" => "ok",
+                "results" => $this->contextoReporteFinanciero(),
+                "code" => 200
+            ];
+
+        } catch (Throwable $e) {
+
+            return $this->errorReporteFinanciero($e);
+
+        }
+    }
+
+    private function centavosReporte($valor): int {
+
+        $valor = (string)$valor;
+
+        if (!preg_match(
+            '/^(-?)(\d{1,13})(?:\.(\d{1,2})0*)?$/D',
+            $valor,
+            $partes
+        )) {
+            throw new RuntimeException(
+                "Se encontró un importe monetario inválido."
+            );
+        }
+
+        $centavos = ((int)$partes[2] * 100)
+            + (int)str_pad($partes[3] ?? "", 2, "0");
+
+        return $partes[1] === "-"
+            ? -$centavos
+            : $centavos;
+    }
+
+        private function grupoMovimientoReporte(array $m): string {
+
+        if (
+            $m["origen"] === "CAJA" &&
+            $m["folio"] === "AJUSTE_APERTURA"
+        ) {
+            return "Ajustes de apertura";
+        }
+
+        $tipo = (string)($m["tipo_contable"] ?? "");
+        $vinculo = (string)($m["vinculo"] ?? "");
+        $categoria = (string)($m["categoria"] ?? "");
+
+        if ($tipo === "VENTA" && $m["sentido"] === "IN") {
+            return "Cobros de ventas";
+        }
+
+        if ($vinculo === "CXC" && $m["sentido"] === "IN") {
+            return "Abonos de clientes";
+        }
+
+        if ($vinculo === "CXP" && $m["sentido"] === "OUT") {
+            return "Pagos a proveedores";
+        }
+
+        if ($vinculo === "VENTA" && $m["sentido"] === "OUT") {
+            return "Reembolsos de ventas";
+        }
+
+        $categorias = [
+            "PROVEEDORES" => "Gastos de proveedores",
+            "COMBUSTIBLE" => "Combustible",
+            "MANTENIMIENTO" => "Mantenimiento",
+            "OPERATIVOS" => "Gastos operativos"
+        ];
+
+        if (
+            $m["sentido"] === "OUT" &&
+            isset($categorias[$categoria])
+        ) {
+            return $categorias[$categoria];
+        }
+
+        if ($tipo === "") {
+            return "Movimientos sin clasificar";
+        }
+
+        return $m["sentido"] === "IN"
+            ? "Otros ingresos"
+            : "Otros egresos";
+    }
+
+        public function getReporteFinanciero(array $data): array {
+
+        $transaccion = false;
+
+        try {
+
+            $contexto = $this->contextoReporteFinanciero();
+            $corp = $this->corpClientes();
+
+            $inicio = $data["fecha_inicio"] ?? "";
+            $fin = $data["fecha_fin"] ?? "";
+
+            if (!is_string($inicio) || !is_string($fin)) {
+                throw new InvalidArgumentException(
+                    "Selecciona un periodo válido."
+                );
+            }
+
+            $desde = DateTimeImmutable::createFromFormat(
+                "!Y-m-d", $inicio
+            );
+
+            $hasta = DateTimeImmutable::createFromFormat(
+                "!Y-m-d", $fin
+            );
+
+            if (
+                !$desde ||
+                !$hasta ||
+                $desde->format("Y-m-d") !== $inicio ||
+                $hasta->format("Y-m-d") !== $fin ||
+                $inicio > $fin ||
+                $fin > $contexto["hoy"]
+            ) {
+                throw new InvalidArgumentException(
+                    "Selecciona un rango de fechas válido."
+                );
+            }
+
+            if ($desde->diff($hasta)->days > 365) {
+                throw new InvalidArgumentException(
+                    "Selecciona un periodo máximo de 366 días."
+                );
+            }
+
+            $finExclusivo = $hasta
+                ->modify("+1 day")->format("Y-m-d");
+
+            // VALIDAR CAJA Y USUARIO
+
+            $caja = $data["caja"] ?? "TODAS";
+            $usuario = $data["usuario"] ?? "0";
+
+            if (!is_string($caja) || !is_string($usuario)) {
+                throw new InvalidArgumentException(
+                    "Los filtros seleccionados no son válidos."
+                );
+            }
+
+            $cajas = array_column(
+                $contexto["cajas"], "nombre", "id"
+            );
+
+            $usuarios = array_column(
+                $contexto["usuarios"], "nombre", "id"
+            );
+
+            if (
+                !in_array($caja, ["TODAS", "BANCO"], true) &&
+                !isset($cajas[$caja])
+            ) {
+                throw new InvalidArgumentException(
+                    "La caja seleccionada no está disponible."
+                );
+            }
+
+            if ($usuario !== "0" && !isset($usuarios[$usuario])) {
+                throw new InvalidArgumentException(
+                    "El usuario seleccionado no es válido."
+                );
+            }
+
+            // MANTENER UNA LECTURA CONSISTENTE EN INNODB
+
+            if (!$this->conn->begin_transaction(
+                MYSQLI_TRANS_START_READ_ONLY |
+                MYSQLI_TRANS_START_WITH_CONSISTENT_SNAPSHOT
+            )) {
+                throw new RuntimeException(
+                    "No se pudo iniciar la consulta."
+                );
+            }
+
+            $transaccion = true;
+            $movimientos = [];
+
+            // MOVIMIENTOS REALES DE EFECTIVO
+
+            if ($caja !== "BANCO") {
+
+                $sql = "
+                    SELECT
+                        f.id,
+                        f.created_at AS fecha,
+                        'CAJA' AS origen,
+                        r.name AS cuenta,
+                        f.user_id,
+                        f.type AS sentido,
+                        f.amount AS importe,
+                        f.reference AS folio,
+                        f.description AS concepto,
+                        m.type AS tipo_contable,
+                        m.link_type AS vinculo,
+                        m.expense_category AS categoria
+                    FROM cash_flows f
+
+                    INNER JOIN cash_registers r
+                        ON r.corp_id = f.corp_id
+                       AND r.id = f.cash_register_id
+                       AND r.kind = 'CASH'
+
+                    LEFT JOIN account_moves m
+                        ON m.corp_id = f.corp_id
+                       AND m.id = (
+                           SELECT IF(
+                               COUNT(*) = 1,
+                               MIN(a.id),
+                               NULL
+                           )
+                           FROM account_moves a
+                           WHERE a.corp_id = f.corp_id
+                             AND a.ticket_number = f.reference
+                             AND a.cash_register_id = f.cash_register_id
+                             AND a.user_id = f.user_id
+                             AND a.amount = f.amount
+                             AND a.origin = 'CAJA'
+                             AND a.status = 'PAGADO'
+                             AND (
+                                 (
+                                     f.type = 'IN' AND
+                                     a.type IN ('VENTA', 'ENTRADA')
+                                 )
+                                 OR
+                                 (
+                                     f.type = 'OUT' AND
+                                     a.type = 'SALIDA'
+                                 )
+                             )
+                       )
+
+                    WHERE f.corp_id = ?
+                      AND f.created_at >= ?
+                      AND f.created_at < ?
+                      AND f.type IN ('IN', 'OUT')
+                ";
+
+                $parametros = [$corp, $inicio, $finExclusivo];
+
+                if ($caja !== "TODAS") {
+                    $sql .= " AND f.cash_register_id = ?";
+                    $parametros[] = $caja;
+                }
+
+                if ($usuario !== "0") {
+                    $sql .= " AND f.user_id = ?";
+                    $parametros[] = $usuario;
+                }
+
+                $sql .= "
+                    ORDER BY f.created_at, f.id
+                    LIMIT 5001
+                ";
+
+                $movimientos = $this->filasCosteo(
+                    $sql, $parametros
+                );
+            }
+
+            // MOVIMIENTOS BANCARIOS
+
+            if (in_array($caja, ["TODAS", "BANCO"], true)) {
+
+                $sql = "
+                    SELECT
+                        m.id,
+                        m.date AS fecha,
+                        'BANCO' AS origen,
+                        'Banco' AS cuenta,
+                        m.user_id,
+                        CASE
+                            WHEN m.type = 'SALIDA' THEN 'OUT'
+                            ELSE 'IN'
+                        END AS sentido,
+                        m.amount AS importe,
+                        m.ticket_number AS folio,
+                        COALESCE(
+                            NULLIF(m.note, ''),
+                            m.reference,
+                            ''
+                        ) AS concepto,
+                        m.type AS tipo_contable,
+                        m.link_type AS vinculo,
+                        m.expense_category AS categoria
+
+                    FROM account_moves m
+
+                    WHERE m.corp_id = ?
+                      AND m.origin = 'BANCO'
+                      AND m.status = 'PAGADO'
+                      AND m.type IN ('VENTA', 'ENTRADA', 'SALIDA')
+                      AND m.date >= ?
+                      AND m.date < ?
+                ";
+
+                $parametros = [$corp, $inicio, $finExclusivo];
+
+                if ($usuario !== "0") {
+                    $sql .= " AND m.user_id = ?";
+                    $parametros[] = $usuario;
+                }
+
+                $sql .= "
+                    ORDER BY m.date, m.id
+                    LIMIT 5001
+                ";
+
+                $movimientos = array_merge(
+                    $movimientos,
+                    $this->filasCosteo($sql, $parametros)
+                );
+            }
+
+            if (count($movimientos) > 5000) {
+                throw new InvalidArgumentException(
+                    "El reporte supera los 5,000 movimientos. " .
+                    "Selecciona un periodo más corto."
+                );
+            }
+
+            usort($movimientos, function ($a, $b) {
+
+                return strcmp($a["fecha"], $b["fecha"])
+                    ?: strcmp($a["origen"], $b["origen"])
+                    ?: ((int)$a["id"] <=> (int)$b["id"]);
+
+            });
+
+            // CONCENTRAR LOS MOVIMIENTOS EN CENTAVOS
+
+            $resumen = [
+                "saldo_inicial" => null,
+                "saldo_final" => null,
+                "caja_ingresos" => 0,
+                "caja_egresos" => 0,
+                "banco_ingresos" => 0,
+                "banco_egresos" => 0,
+                "ajustes_entrada" => 0,
+                "ajustes_salida" => 0,
+                "ingresos" => 0,
+                "egresos" => 0,
+                "flujo_neto" => 0,
+                "conciliado" => null
+            ];
+
+            $concentrado = [];
+            $porCuenta = [];
+            $porUsuario = [];
+            $tendencia = [];
+
+            foreach ($movimientos as &$m) {
+
+                $importe = $this->centavosReporte($m["importe"]);
+
+                if ($importe < 0) {
+                    throw new RuntimeException(
+                        "Se encontró un movimiento negativo."
+                    );
+                }
+
+                $grupo = $this->grupoMovimientoReporte($m);
+                $entrada = $m["sentido"] === "IN";
+                $ajuste = $grupo === "Ajustes de apertura";
+
+                $cuenta = (string)$m["cuenta"];
+
+                $nombreUsuario = $usuarios[$m["user_id"]]
+                    ?? "Sin usuario";
+
+                $m["importe"] = $importe;
+                $m["entrada"] = $entrada ? $importe : 0;
+                $m["salida"] = $entrada ? 0 : $importe;
+                $m["grupo"] = $grupo;
+                $m["usuario"] = $nombreUsuario;
+
+                if ($ajuste) {
+
+                    $campo = $entrada
+                        ? "ajustes_entrada"
+                        : "ajustes_salida";
+
+                    $resumen[$campo] += $importe;
+
+                } else {
+
+                    $campo = strtolower($m["origen"])
+                        . ($entrada ? "_ingresos" : "_egresos");
+
+                    $resumen[$campo] += $importe;
+
+                    $resumen[
+                        $entrada ? "ingresos" : "egresos"
+                    ] += $importe;
+                }
+
+                // AGRUPAR POR CONCEPTO, CAJA Y USUARIO
+
+                foreach ([
+                    "concepto" => $grupo,
+                    "cuenta" => $cuenta,
+                    "usuario" => (string)($m["user_id"] ?? "0")
+                ] as $tipo => $clave) {
+
+                    if ($tipo === "concepto") {
+                        $lista = &$concentrado;
+                        $nombre = $grupo;
+                    } elseif ($tipo === "cuenta") {
+                        $lista = &$porCuenta;
+                        $nombre = $cuenta;
+                        $clave = $m["origen"] . ":" . $cuenta;
+                    } else {
+                        $lista = &$porUsuario;
+                        $nombre = $nombreUsuario;
+                    }
+
+                    if (!isset($lista[$clave])) {
+                        $lista[$clave] = [
+                            "nombre" => $nombre,
+                            "entradas" => 0,
+                            "salidas" => 0,
+                            "cantidad" => 0
+                        ];
+                    }
+
+                    $lista[$clave][
+                        $entrada ? "entradas" : "salidas"
+                    ] += $importe;
+
+                    $lista[$clave]["cantidad"]++;
+
+                    unset($lista);
+                }
+
+                // EVOLUCIÓN DEL FLUJO SIN AJUSTES DE APERTURA
+
+                if (!$ajuste) {
+
+                    $clave = substr(
+                        $m["fecha"],
+                        0,
+                        $desde->diff($hasta)->days > 31 ? 7 : 10
+                    );
+
+                    if (!isset($tendencia[$clave])) {
+
+                        $tendencia[$clave] = [
+                            "periodo" => $clave,
+                            "entradas" => 0,
+                            "salidas" => 0
+                        ];
+                    }
+
+                    $tendencia[$clave][
+                        $entrada ? "entradas" : "salidas"
+                    ] += $importe;
+                }
+            }
+
+            unset($m);
+
+            $resumen["flujo_neto"] =
+                $resumen["ingresos"] - $resumen["egresos"];
+
+            // RECONSTRUIR SALDOS DEL EFECTIVO
+
+            // No existe un saldo individual por cada usuario.
+            // Tampoco tenemos un libro de saldos bancarios.
+
+            if ($usuario === "0" && $caja !== "BANCO") {
+
+                $sql = "
+                    SELECT COALESCE(SUM(current_balance), 0) saldo
+                    FROM cash_registers
+                    WHERE corp_id = ?
+                      AND kind = 'CASH'
+                ";
+
+                $parametros = [$corp];
+
+                if ($caja !== "TODAS") {
+                    $sql .= " AND id = ?";
+                    $parametros[] = $caja;
+                }
+
+                $saldo = $this->filaCosteo($sql, $parametros);
+
+                $saldoActual = $this->centavosReporte(
+                    $saldo["saldo"]
+                );
+
+                $sql = "
+                    SELECT
+                        COALESCE(SUM(
+                            CASE
+                                WHEN f.type = 'IN' THEN f.amount
+                                WHEN f.type = 'OUT' THEN -f.amount
+                                ELSE 0
+                            END
+                        ), 0) desde_inicio,
+
+                        COALESCE(SUM(
+                            CASE
+                                WHEN f.created_at >= ? THEN
+                                    CASE
+                                        WHEN f.type = 'IN' THEN f.amount
+                                        WHEN f.type = 'OUT' THEN -f.amount
+                                        ELSE 0
+                                    END
+                                ELSE 0
+                            END
+                        ), 0) desde_fin
+
+                    FROM cash_flows f
+
+                    INNER JOIN cash_registers r
+                        ON r.corp_id = f.corp_id
+                       AND r.id = f.cash_register_id
+                       AND r.kind = 'CASH'
+
+                    WHERE f.corp_id = ?
+                      AND f.created_at >= ?
+                ";
+
+                $parametros = [$finExclusivo, $corp, $inicio];
+
+                if ($caja !== "TODAS") {
+                    $sql .= " AND f.cash_register_id = ?";
+                    $parametros[] = $caja;
+                }
+
+                $posteriores = $this->filaCosteo(
+                    $sql, $parametros
+                );
+
+                $resumen["saldo_inicial"] =
+                    $saldoActual - $this->centavosReporte(
+                        $posteriores["desde_inicio"]
+                    );
+
+                $resumen["saldo_final"] =
+                    $saldoActual - $this->centavosReporte(
+                        $posteriores["desde_fin"]
+                    );
+
+                $reconstruido =
+                    $resumen["saldo_inicial"]
+                    + $resumen["caja_ingresos"]
+                    - $resumen["caja_egresos"]
+                    + $resumen["ajustes_entrada"]
+                    - $resumen["ajustes_salida"];
+
+                $resumen["conciliado"] =
+                    $reconstruido === $resumen["saldo_final"];
+            }
+
+            // VENTAS REGISTRADAS Y PRODUCTOS MÁS VENDIDOS
+
+            $ventas = null;
+            $productos = [];
+
+            if ($caja !== "BANCO") {
+
+                $where = "
+                    WHERE s.corp_id = ?
+                      AND s.eliminado = 0
+                      AND s.cancelado = 0
+                      AND s.created_at >= ?
+                      AND s.created_at < ?
+                ";
+
+                $parametros = [$corp, $inicio, $finExclusivo];
+
+                if ($usuario !== "0") {
+                    $where .= " AND s.user_id = ?";
+                    $parametros[] = $usuario;
+                }
+
+                if ($caja !== "TODAS") {
+                    $where .= " AND s.cash_register_id = ?";
+                    $parametros[] = $caja;
+                }
+
+                $ventas = $this->filaCosteo(
+                    "SELECT COUNT(*) AS cantidad,
+                            COALESCE(SUM(s.total_amount), 0) AS importe
+                     FROM sales s" . $where,
+                    $parametros
+                );
+
+                $ventas["importe"] = $this->centavosReporte(
+                    $ventas["importe"]
+                );
+
+                $productos = $this->filasCosteo(
+                    "SELECT
+                        COALESCE(
+                            NULLIF(TRIM(si.manual_name), ''),
+                            'Artículo sin descripción'
+                        ) AS nombre,
+                        si.manual_code AS codigo,
+                        si.unit_code AS unidad,
+                        SUM(si.quantity) AS cantidad,
+                        SUM(si.total) AS importe
+
+                     FROM sales s
+
+                     INNER JOIN sale_items si
+                        ON si.corp_id = s.corp_id
+                       AND si.sale_id = s.id
+
+                     " . $where . "
+
+                     AND COALESCE(si.es_flete, 0) = 0
+
+                     GROUP BY si.product_id,
+                              si.manual_name,
+                              si.manual_code,
+                              si.unit_code
+
+                     ORDER BY importe DESC, nombre ASC
+                     LIMIT 10",
+
+                    $parametros
+                );
+
+                foreach ($productos as &$p) {
+                    $p["importe"] = $this->centavosReporte(
+                        $p["importe"]
+                    );
+                }
+
+                unset($p);
+            }
+
+            // TERMINAR LA LECTURA
+
+            $this->conn->commit();
+            $transaccion = false;
+
+            // SIMULACIÓN DEL PUNTO DE EQUILIBRIO
+
+            $equilibrio = $this->calcularEquilibrioReporte(
+                $data,
+                $caja,
+                $usuario
+            );
+
+            return [
+                "status" => "ok",
+                "code" => 200,
+                "results" => [
+                    "empresa" => $contexto["empresa"],
+                    "sucursal" => $contexto["sucursal"],
+                    "generado" => date("Y-m-d H:i:s"),
+                    "operador" => $this->nombreOperador,
+                    "periodo" => [
+                        "inicio" => $inicio,
+                        "fin" => $fin
+                    ],
+                    "filtros" => [
+                        "caja" => $caja === "TODAS"
+                            ? "Todas las cajas y bancos"
+                            : ($caja === "BANCO"
+                                ? "Banco"
+                                : $cajas[$caja]),
+
+                        "usuario" => $usuario === "0"
+                            ? "Todos los usuarios"
+                            : $usuarios[$usuario]
+                    ],
+                    "resumen" => $resumen,
+                    "ventas" => $ventas,
+                    "productos" => $productos,
+                    "concentrado" => array_values($concentrado),
+                    "por_cuenta" => array_values($porCuenta),
+                    "por_usuario" => array_values($porUsuario),
+                    "tendencia" => array_values($tendencia),
+                    "movimientos" => $movimientos,
+                    "equilibrio" => $equilibrio
+                ]
+            ];
+
+        } catch (Throwable $e) {
+
+            if ($transaccion) {
+                $this->conn->rollback();
+            }
+
+            return $this->errorReporteFinanciero($e);
+        }
+    }
+
+        private function calcularEquilibrioReporte(
+        array $data,
+        string $caja,
+        string $usuario
+    ): ?array {
+
+        if ($caja !== "TODAS" || $usuario !== "0") {
+            return null;
+        }
+
+        $fijos = $data["costos_fijos"] ?? "";
+        $margen = $data["margen_contribucion"] ?? "";
+        $ventas = $data["ventas_netas"] ?? "";
+
+        if ($fijos === "" && $margen === "" && $ventas === "") {
+            return null;
+        }
+
+        if (
+            !is_string($fijos) ||
+            !is_string($margen) ||
+            !is_string($ventas) ||
+            !preg_match('/^\d{1,10}(?:\.\d{1,2})?$/D', $fijos) ||
+            !preg_match('/^\d{1,3}(?:\.\d{1,2})?$/D', $margen)
+        ) {
+            throw new InvalidArgumentException(
+                "Ingresa los costos fijos y un margen válido."
+            );
+        }
+
+        $porcentaje = (float)$margen;
+
+        if ($porcentaje <= 0 || $porcentaje > 100) {
+            throw new InvalidArgumentException(
+                "El margen de contribución debe ser mayor a 0 y máximo 100%."
+            );
+        }
+
+        $costosFijos = $this->centavosReporte($fijos);
+
+        $objetivo = (int)ceil(
+            $costosFijos / ($porcentaje / 100)
+        );
+
+        $ventasNetas = null;
+        $resultadoEstimado = null;
+        $faltante = null;
+
+        if ($ventas !== "") {
+
+            if (!preg_match(
+                '/^\d{1,10}(?:\.\d{1,2})?$/D',
+                $ventas
+            )) {
+                throw new InvalidArgumentException(
+                    "El importe de ventas netas no es válido."
+                );
+            }
+
+            $ventasNetas = $this->centavosReporte($ventas);
+
+            $resultadoEstimado = (int)round(
+                $ventasNetas * ($porcentaje / 100)
+            ) - $costosFijos;
+
+            $faltante = max(
+                0, $objetivo - $ventasNetas
+            );
+        }
+
+        return [
+            "costos_fijos" => $costosFijos,
+            "margen" => $porcentaje,
+            "objetivo" => $objetivo,
+            "ventas_netas" => $ventasNetas,
+            "resultado_estimado" => $resultadoEstimado,
+            "faltante" => $faltante
+        ];
+    }
+
+        public function generarPdfReporteFinanciero(
+        array $data
+    ): array {
+
+        try {
+
+            $respuesta = $this->getReporteFinanciero($data);
+
+            if ($respuesta["status"] !== "ok") {
+                return $respuesta;
+            }
+
+            require_once __DIR__ . "/reporteFinanciero.php";
+
+            $pdf = reporteFinanciero::generar(
+                $respuesta["results"]
+            );
+
+            return [
+                "status" => "ok",
+                "code" => 200,
+                "results" => [
+                    "pdf" => $pdf
+                ]
+            ];
+
+        } catch (Throwable $e) {
+
+            return $this->errorReporteFinanciero($e);
+
+        }
+    }
 
 }
 ?>

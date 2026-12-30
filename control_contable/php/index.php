@@ -3,10 +3,18 @@ $nivelSalidaNota = ob_get_level();
 
 if (
     is_string($_POST["action"] ?? null) &&
-    trim($_POST["action"]) === "generarPdfNotaVenta"
+    in_array(
+        trim($_POST["action"]),
+        [
+            "generarPdfNotaVenta",
+            "generarPdfReporteFinanciero"
+        ],
+        true
+    )
 ) {
     ob_start();
 }
+
 date_default_timezone_set('America/Mexico_City');
 
 define("DEBUG_NOTA_PDF", false);
@@ -55,6 +63,66 @@ $response = [];
 switch ($action) {
     case "getResumenInicial":
         $response = $consultas->getResumenInicial($_POST);
+        break;
+
+    // REPORTES FINANCIEROS
+
+    case "getContextoReportes":
+
+        $response = $consultas->getContextoReportes();
+        break;
+
+    case "getReporteFinanciero":
+
+        $response = $consultas->getReporteFinanciero($_POST);
+        break;
+
+    case "generarPdfReporteFinanciero":
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_write_close();
+        }
+
+        $response = $consultas->generarPdfReporteFinanciero($_POST);
+
+        while (ob_get_level() > $nivelSalidaNota) {
+            ob_end_clean();
+        }
+
+        if (
+            ($response["status"] ?? "") === "ok" &&
+            isset($response["results"]["pdf"])
+        ) {
+
+            $pdf = $response["results"]["pdf"];
+
+            if (
+                !is_string($pdf) ||
+                substr($pdf, 0, 5) !== "%PDF-"
+            ) {
+
+                $response = [
+                    "status" => "error",
+                    "answer" => "No se generó un PDF válido.",
+                    "code" => 500
+                ];
+
+                break;
+            }
+
+            http_response_code(200);
+
+            header("Content-Type: application/pdf", true);
+
+            header(
+                'Content-Disposition: attachment; ' .
+                'filename="Reporte_financiero_SM_Corp.pdf"'
+            );
+
+            print $pdf;
+            exit;
+        }
+
         break;
         
     case "getCajasVenta":
@@ -553,5 +621,5 @@ switch ($action) {
 }
 
 http_response_code(isset($response["code"]) ? (int)$response["code"] : 500);
-print json_encode($response, JSON_UNESCAPED_UNICODE);
+print json_encode($response, JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
 ?>
