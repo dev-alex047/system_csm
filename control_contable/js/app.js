@@ -18172,6 +18172,7 @@ function renderResultadoReporteFinanciero(d) {
             </p>
 
         </div>
+        
 
         <div class="row g-3 mb-4">
 
