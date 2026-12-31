@@ -2335,6 +2335,7 @@ function crearBorradorVentaNota(tipo = "rapida") {
         fecha_operacion: "",
         hora_operacion: "",
         fechaManual: false,
+        inventario_omitido: false,
         folio: "",
         cliente: "",
         cliente_id: null,
@@ -2409,7 +2410,10 @@ function abrirEdicionVenta(id) {
                 formaPagoOriginal: original.forma_pago,
                 cajaIdOriginal: String(original.caja_id || ""),
                 cajaNombre: original.caja_nombre || "",
-                fechaEdicion: original.fecha_edicion || null
+                fechaEdicion: original.fecha_edicion || null,
+                estadoInventario: Number(
+    original.inventario_estado
+)
             },
             folio: String(original.folio || ""),
             cliente_id: Number(original.cliente_id) || null,
@@ -2425,6 +2429,7 @@ function abrirEdicionVenta(id) {
             fecha_operacion: fecha[0] || "",
             hora_operacion: fecha[1] || "",
             fechaManual: true,
+            inventario_omitido: Number(original.inventario_omitido) === 1,
             destino_id: Number(original.entrega_libre) === 1
                 ? "LIBRE" : String(original.destino_id || 0),
             tipo_precio_manual: "0",
@@ -2541,9 +2546,15 @@ async function cancelarVenta(id) {
             $('<p class="mb-2"></p>').text("Importe original: "+monedaMXN(venta.total)),
             $('<p class="mb-2"></p>').text("Adeudo a cancelar: "+monedaMXN(venta.saldo)),
             $('<p class="mb-3"></p>').text(
-                Number(venta.inventario_estado) === 2
-                    ? "Se reincorporará al almacén la mercancía descontada."
-                    : "Esta venta no tiene inventario integrado."
+                Number(venta.inventario_omitido) === 1
+
+    ? "Registro histórico: la cancelación no modificará las existencias."
+
+    : Number(venta.inventario_estado) === 2
+
+        ? "Se reincorporará al almacén la mercancía descontada."
+
+        : "Esta venta no tiene inventario integrado."
             )
         );
 
@@ -3334,7 +3345,157 @@ function bindProveedores() {
 
 }
 
+function actualizarInventarioVentaUI() {
+
+    const venta = state.ventaNota;
+
+    if (!venta || !$("#ventaInventarioBox").length) {
+        return;
+    }
+
+    const omitido = venta.inventario_omitido === true;
+
+    const sinInventarioAnterior =
+        Boolean(venta.edicion) &&
+        Number(venta.edicion.estadoInventario) === 0 &&
+        !omitido;
+
+    const bloqueado =
+        window.CSM_ES_ADMIN !== true ||
+        Boolean(venta.edicion) ||
+        Boolean(venta.tipoBloqueado) ||
+        state.guardandoVentaNota ||
+        state.guardandoVentaRapida;
+
+    $("#notaDescontarInventario")
+        .prop("checked", !omitido && !sinInventarioAnterior)
+        .prop("disabled", bloqueado);
+
+    $("#ventaInventarioBox")
+        .toggleClass("es-historica", omitido);
+
+    $("#ventaInventarioAviso")
+        .toggleClass("d-none", !omitido);
+
+    let descripcion;
+
+    if (sinInventarioAnterior) {
+
+        descripcion =
+            "La venta original no tiene inventario integrado.";
+
+    } else if (omitido) {
+
+        descripcion = venta.edicion
+            ? "Se conservará el inventario original sin aplicar descuentos."
+            : "Las existencias actuales no serán modificadas.";
+
+    } else {
+
+        descripcion =
+            "Se actualizarán las existencias de los productos del catálogo.";
+
+    }
+
+    $("#ventaInventarioDescripcion").text(descripcion);
+
+    $("#ventaResumenInventario")
+        .toggleClass("text-success", !omitido && !sinInventarioAnterior)
+        .toggleClass("text-warning-emphasis", omitido)
+        .toggleClass("text-secondary", sinInventarioAnterior)
+        .text(
+            omitido
+                ? "Sin descuento"
+                : sinInventarioAnterior
+                    ? "No integrado"
+                    : "Descontar"
+        );
+
+}
+
+
+function validarInventarioVentaHistorica() {
+
+    const venta = state.ventaNota;
+
+    if (
+        venta.edicion ||
+        venta.inventario_omitido !== true
+    ) {
+        return true;
+    }
+
+    if (window.CSM_ES_ADMIN !== true) {
+
+        return errorVentaNota(
+            "Solo un administrador puede omitir el descuento de inventario."
+        );
+
+    }
+
+    const fecha = String(
+        venta.fecha_operacion || ""
+    ).trim();
+
+    const hora = String(
+        venta.hora_operacion || ""
+    ).trim();
+
+    const actual = obtenerFechaHoraLocal();
+
+    const esAnterior = fecha !== "" && (
+
+        fecha < actual.fecha ||
+
+        (
+            fecha === actual.fecha &&
+            hora !== "" &&
+            hora < actual.hora
+        )
+
+    );
+
+    if (!venta.fechaManual || !esAnterior) {
+
+        return errorVentaNota(
+            "Selecciona la fecha y, cuando corresponda, " +
+            "la hora original de la venta histórica.",
+            "#notaFechaOperacion"
+        );
+
+    }
+
+    return true;
+
+}
+
 function bindVentaNota() {
+        $(document).on(
+        "change",
+        "#notaDescontarInventario",
+        function() {
+
+            const venta = state.ventaNota;
+
+            if (
+                window.CSM_ES_ADMIN !== true ||
+                venta.edicion ||
+                venta.tipoBloqueado ||
+                state.guardandoVentaNota ||
+                state.guardandoVentaRapida
+            ) {
+
+                actualizarInventarioVentaUI();
+                return;
+
+            }
+
+            venta.inventario_omitido = !this.checked;
+
+            actualizarInventarioVentaUI();
+
+        }
+    );
     $(document).on(
         "click",
         "#btnMaterialesEspecialesVenta",
@@ -4450,7 +4611,9 @@ function alternarCamposPagoNota() {
         credito ? "true" : "false"
     );
 
-    actualizarSelectorComisionVenta();
+   actualizarSelectorComisionVenta();
+
+   actualizarInventarioVentaUI();
 
 }
 
@@ -4643,6 +4806,10 @@ function validarVentaNota() {
 
     const venta = state.ventaNota;
     const esNota = venta.tipo === "nota";
+
+    if (!validarInventarioVentaHistorica()) {
+        return false;
+    }
 
     if (esNota && String($("#ventaBuscarDestino").val() || "").trim() !== "") {
 
@@ -5095,6 +5262,29 @@ const hora = usarFechaManual
         "Modalidad",
         esNota ? "Venta con nota" : "Venta rápida"
     );
+
+    agregarDato(
+    "Inventario",
+
+    venta.inventario_omitido === true
+        ? "Sin descuento · Registro histórico"
+        : venta.edicion &&
+          Number(venta.edicion.estadoInventario) === 0
+            ? "Sin inventario integrado"
+            : "Descontar existencias"
+);
+
+if (venta.inventario_omitido === true) {
+
+    $("<div>", {
+        class: "alert alert-warning small mt-3 mb-2",
+        text:
+            "Esta operación no modificará las existencias " +
+            "del almacén. Los cobros y adeudos se " +
+            "registrarán normalmente."
+    }).appendTo($resumen);
+
+}
 
     agregarDato(
         "Fecha",
@@ -5959,6 +6149,7 @@ const importes = obtenerImportesVentaNota();
 
 const datos = {
         solicitud_id:venta.solicitud_id,
+        inventario_omitido: venta.inventario_omitido === true ? 1 : 0,
         //caja_id:venta.caja_id,
         caja_id: venta.forma_pago === "EFECTIVO" ? venta.caja_id : "",
         forma_pago: venta.forma_pago,
@@ -6371,6 +6562,7 @@ if (totalConfirmado !== importes.totalCentavos) {
 
 const datos = {
     solicitud_id: venta.solicitud_id,
+    inventario_omitido: venta.inventario_omitido === true ? 1 : 0,
     cliente_id: venta.cliente_id || null,
     destino_id: String(venta.destino_id) === "LIBRE"
     ? 0 : Number(venta.destino_id || 0),
@@ -10012,6 +10204,33 @@ datos.ventas.forEach(function(v) {
     );
 }
 
+if (Number(v.inventario_omitido) === 1) {
+
+    $acciones.append(
+
+        $("<span>", {
+
+            class: "venta-insignia-historica mt-1",
+
+            title:
+                "Venta registrada sin modificar " +
+                "las existencias del almacén."
+
+        }).append(
+
+            $("<i>", {
+                class: "bi bi-clock-history"
+            }),
+
+            $("<span>").text(
+                "HISTÓRICA"
+            )
+
+        )
+
+    );
+
+}
 if (Number(v.inventario_estado) === 1) {
     $acciones.append(
         $("<span>", {

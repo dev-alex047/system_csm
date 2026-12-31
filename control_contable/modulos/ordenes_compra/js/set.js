@@ -23,7 +23,11 @@ calculo: null,
     temporizadorCalculo: null,
     guardadoPendiente: null,
     guardando: false,
-    guardadoIncierto: false
+    guardadoIncierto: false,
+    paso: 1,
+paginaCatalogo: 1,
+paginasCatalogo: 1,
+totalCatalogo: 0,
 };
 
 
@@ -55,6 +59,16 @@ function ocEventosCaptura() {
 
     });
 
+    $("#ocResultadosProducto").on(
+    "focusin",
+    "[data-cantidad-catalogo]",
+    function() {
+
+        this.select();
+
+    }
+);
+
     $("#ocCondicionContado, #ocCondicionCredito")
     .on("change", function() {
 
@@ -70,8 +84,13 @@ function ocEventosCaptura() {
         function() {
 
             if (
-                $(this).closest("#ocListaPartidas").length ||
-                $(this).is("#ocBuscarProducto, #ocModoBarcode")
+                $(this).closest(
+    "#ocListaPartidas, #ocResultadosProducto"
+).length ||
+                $(this).is(
+    "#ocBuscarProducto, #ocModoBarcode, " +
+    "#ocCategoria, #ocFiltroVendidos, #ocFiltroStockBajo"
+)
             ) {
                 return;
             }
@@ -129,36 +148,89 @@ function ocEventosCaptura() {
 
 });
 
-    $("#ocBuscarProducto").on("input", function() {
+// FILTROS DEL CATÁLOGO
 
-        if (ocCaptura.bloqueado) return;
+$("#ocCategoria, #ocFiltroVendidos, #ocFiltroStockBajo, #ocAlmacen")
+    .on("change", function() {
 
-        clearTimeout(ocCaptura.temporizadorBusqueda);
+        if (ocCaptura.paso !== 1) return;
 
-        if (ocCaptura.peticionBusqueda) {
-            ocCaptura.peticionBusqueda.abort();
-        }
+        ocLimpiarBusqueda(false);
 
-        ocCaptura.resultados = [];
-        ocCaptura.seleccion = -1;
+        ocCaptura.paginaCatalogo = 1;
 
-        $("#ocResultadosProducto").empty();
-
-        if (ocCaptura.barcode) return;
-
-        ocCaptura.temporizadorBusqueda = setTimeout(function() {
+        if (!ocCaptura.barcode) {
 
             ocBuscarProductos();
 
-        }, 300);
+        }
 
     });
 
+// PAGINACIÓN DEL CATÁLOGO
+
+$("#ocCatalogoAnterior").on("click", function() {
+
+    ocBuscarProductos(
+        "BUSCAR",
+        ocCaptura.paginaCatalogo - 1
+    );
+
+});
+
+$("#ocCatalogoSiguiente").on("click", function() {
+
+    ocBuscarProductos(
+        "BUSCAR",
+        ocCaptura.paginaCatalogo + 1
+    );
+
+});
+
+// NAVEGACIÓN ENTRE PASOS
+
+$("#ocSiguiente").on("click", function() {
+
+    ocCambiarPaso(2);
+
+});
+
+$("#ocAnterior").on("click", function() {
+
+    ocCambiarPaso(1);
+
+});
+
+    $("#ocBuscarProducto").on("input", function() {
+
+    if (ocCaptura.bloqueado) return;
+
+    ocLimpiarBusqueda(false);
+
+    ocCaptura.paginaCatalogo = 1;
+
+    if (ocCaptura.barcode) return;
+
+    ocCaptura.temporizadorBusqueda = setTimeout(function() {
+
+        ocBuscarProductos();
+
+    }, 300);
+
+});
+
     $("#ocBuscarProducto").on("keydown", function(e) {
+if (e.key === "Escape") {
 
-        if (e.key === "Escape") {
+    e.preventDefault();
 
-            ocLimpiarBusqueda(false);
+    ocLimpiarBusqueda(true);
+
+    if (!ocCaptura.barcode) {
+
+        ocBuscarProductos();
+
+    }
 
         } else if (e.key === "ArrowDown") {
 
@@ -188,9 +260,10 @@ function ocEventosCaptura() {
                 !ocCaptura.agregando
             ) {
 
-                ocAgregarProducto(
-                    ocCaptura.resultados[ocCaptura.seleccion]
-                );
+                ocCambiarCantidadCatalogo(
+    ocCaptura.resultados[ocCaptura.seleccion],
+    "sumar"
+);
 
             } else {
 
@@ -221,24 +294,69 @@ function ocEventosCaptura() {
             )
             .trigger("focus");
 
+            if (!ocCaptura.barcode) {
+
+    ocBuscarProductos();
+
+} else {
+
+    $("#ocBusquedaEstado").text(
+        "Escanea el código de barras del producto."
+    );
+
+}
+
     });
 
-    $("#ocResultadosProducto").on(
+        $("#ocResultadosProducto").on(
         "click",
-        "[data-producto]",
+        "[data-accion-catalogo]",
         function() {
 
-            const id = Number($(this).attr("data-producto"));
+            const producto = ocProductoDesdeCatalogo(this);
 
-            const producto = ocCaptura.resultados.find(function(p) {
+            if (!producto) return;
 
-                return Number(p.id) === id;
+            const accion = $(this).attr(
+                "data-accion-catalogo"
+            );
 
-            });
+            ocCambiarCantidadCatalogo(
+                producto,
+                accion
+            );
 
-            if (producto) {
-                ocAgregarProducto(producto);
-            }
+        }
+    );
+
+    $("#ocResultadosProducto").on(
+        "change",
+        "[data-cantidad-catalogo]",
+        function() {
+
+            const producto = ocProductoDesdeCatalogo(this);
+
+            if (!producto) return;
+
+            ocCambiarCantidadCatalogo(
+                producto,
+                "cantidad",
+                this.value
+            );
+
+        }
+    );
+
+    $("#ocResultadosProducto").on(
+        "keydown",
+        "[data-cantidad-catalogo]",
+        function(e) {
+
+            if (e.key !== "Enter") return;
+
+            e.preventDefault();
+
+            this.blur();
 
         }
     );
@@ -300,6 +418,267 @@ $("#ocReintentar").on(
 
 }
 
+// OBTENER PRODUCTO DEL CATÁLOGO
+
+function ocProductoDesdeCatalogo(elemento) {
+
+    const id = Number(
+        $(elemento)
+            .closest("[data-producto]")
+            .attr("data-producto")
+    );
+
+    return ocCaptura.resultados.find(function(producto) {
+
+        return Number(producto.id) === id;
+
+    }) || null;
+
+}
+
+
+// OBTENER PARTIDAS DE UN PRODUCTO
+
+function ocPartidasProductoCatalogo(id) {
+
+    return ocCaptura.items.filter(function(item) {
+
+        return !Number(item.es_flete) &&
+            Number(item.product_id) === Number(id);
+
+    });
+
+}
+
+
+// VALIDAR CANTIDAD DEL CONTADOR
+
+function ocCantidadCatalogoValida(valor) {
+
+    return /^\d{1,12}(?:\.\d{1,8})?$/.test(
+        String(valor).trim()
+    );
+
+}
+
+
+// INCREMENTAR O DISMINUIR SIN PERDER DECIMALES
+
+function ocAjustarCantidadCatalogo(valor, paso) {
+
+    const [entero, fraccion = ""] =
+        String(valor).split(".");
+
+    const escala = 100000000n;
+
+    const actual =
+        BigInt(entero) * escala +
+        BigInt(fraccion.padEnd(8, "0"));
+
+    const siguiente =
+        actual + BigInt(paso) * escala;
+
+    if (siguiente <= 0n) return "0";
+
+    if (siguiente >= 1000000000000n * escala) {
+
+        return null;
+
+    }
+
+    const resto = String(siguiente % escala)
+        .padStart(8, "0")
+        .replace(/0+$/, "");
+
+    return String(siguiente / escala) +
+        (resto ? "." + resto : "");
+
+}
+
+
+// MOSTRAR UNA PARTIDA SELECCIONADA
+
+function ocVerPartidasCatalogo(productoId) {
+
+    const partidas = ocPartidasProductoCatalogo(
+        productoId
+    );
+
+    if (!partidas.length) return;
+
+    const $partida = $(
+        '#ocListaPartidas [data-key="' +
+        partidas[0].key + '"]'
+    );
+
+    if (!$partida.length) return;
+
+    $partida[0].scrollIntoView({
+        behavior: "smooth",
+        block: "center"
+    });
+
+}
+
+
+// MODIFICAR CANTIDAD DIRECTAMENTE DESDE EL CATÁLOGO
+
+function ocCambiarCantidadCatalogo(
+    producto,
+    accion,
+    valor = ""
+) {
+
+    if (
+        !producto ||
+        ocCaptura.bloqueado ||
+        ocCaptura.agregando ||
+        ocCaptura.guardando ||
+        ocCaptura.guardadoPendiente ||
+        ocCaptura.paso !== 1
+    ) {
+        return;
+    }
+
+    if (accion === "ver") {
+
+        ocVerPartidasCatalogo(producto.id);
+
+        return;
+
+    }
+
+    if (accion === "otra") {
+
+    ocAgregarProducto(producto, "1", true);
+
+    return;
+
+}
+
+    const partidas = ocPartidasProductoCatalogo(
+        producto.id
+    );
+
+    const partida = partidas[0] || null;
+
+    // EVITAR MEZCLAR DISTINTAS PRESENTACIONES
+
+    if (
+        partidas.length > 1 ||
+        (partida && Number(partida.presentacion_id) > 0)
+    ) {
+
+        ocVerPartidasCatalogo(producto.id);
+
+        return;
+
+    }
+
+    let cantidad = String(valor).trim();
+
+    if (accion === "sumar" || accion === "restar") {
+
+        const actual = partida
+            ? String(partida.cantidad)
+            : "0";
+
+        if (!ocCantidadCatalogoValida(actual)) {
+
+            ocAviso(
+                "Revisa la cantidad actual del producto.",
+                "warning"
+            );
+
+            return;
+
+        }
+
+        cantidad = ocAjustarCantidadCatalogo(
+            actual,
+            accion === "sumar" ? 1 : -1
+        );
+
+    }
+
+    if (
+        cantidad === null ||
+        !ocCantidadCatalogoValida(cantidad)
+    ) {
+
+        ocAviso(
+            "Indica una cantidad válida.",
+            "warning"
+        );
+
+        ocActualizarSeleccionCatalogo();
+
+        return;
+
+    }
+
+    // ELIMINAR SI LA CANTIDAD ES CERO
+
+    if (Number(cantidad) === 0) {
+
+        if (partida) {
+
+            ocEliminarPartida(partida.key);
+
+        } else {
+
+            ocActualizarSeleccionCatalogo();
+
+        }
+
+        return;
+
+    }
+
+    // AGREGAR PRODUCTO POR PRIMERA VEZ
+
+    if (!partida) {
+
+        ocAgregarProducto(producto, cantidad);
+
+        if (!ocCaptura.agregando) {
+
+            ocActualizarSeleccionCatalogo();
+
+        }
+
+        return;
+
+    }
+
+    // ACTUALIZAR PARTIDA EXISTENTE
+
+    partida.cantidad = cantidad;
+
+    $(
+        '#ocListaPartidas [data-key="' +
+        partida.key +
+        '"] [data-campo="cantidad"]'
+    ).val(cantidad);
+
+    ocActualizarSeleccionCatalogo();
+
+    ocMarcarCambio();
+
+    if (ocCaptura.barcode) {
+
+        ocLimpiarBusqueda();
+
+        $("#ocBusquedaEstado").text(
+            "Escanea el siguiente producto."
+        );
+
+        $("#ocBuscarProducto").trigger("focus");
+
+    }
+
+}
+
 
 // CARGAR CONTEXTO PARA LA CAPTURA
 
@@ -340,18 +719,15 @@ function ocCargarContextoCaptura() {
             );
 
             ocOpciones(
-                "#ocComprador",
-                r.compradores,
-                "Sin comprador asignado",
-                function(comprador) {
+    "#ocCategoria",
+    r.categorias,
+    "Todas las categorías",
+    function(categoria) {
 
-                    return [
-                        comprador.nombre,
-                        comprador.apellidos
-                    ].filter(Boolean).join(" ");
+        return categoria.nombre;
 
-                }
-            );
+    }
+);
 
             const almacenPrincipal = (r.almacenes || [])
                 .find(function(almacen) {
@@ -417,6 +793,7 @@ $("#ocFormaPago").val("99");
             ocRenderizarPartidas();
             ocLimpiarImportes();
             ocBloquearCaptura(false);
+            ocBuscarProductos();
 
         }
     );
@@ -447,15 +824,47 @@ function ocActualizarBotonGuardar() {
         ocCaptura.calculo &&
         ocCaptura.calculo.revision === ocCaptura.revision;
 
-    $("#ocGuardarOrden").prop(
-        "disabled",
+    const ocupado =
         ocCaptura.bloqueado ||
         ocCaptura.guardando ||
         ocCaptura.agregando ||
-        !!ocCaptura.guardadoPendiente ||
+        !!ocCaptura.guardadoPendiente;
+
+    $("#ocGuardarOrden").prop(
+        "disabled",
+        ocupado ||
+        ocCaptura.paso !== 2 ||
+        !calculoValido ||
+        !!ocCaptura.calculo?.previa
+    );
+
+    $("#ocSiguiente").prop(
+        "disabled",
+        ocupado ||
+        ocCaptura.paso !== 1 ||
         !calculoValido
     );
 
+    $("#ocAnterior").prop("disabled", ocupado);
+
+    $("#ocCategoria, #ocFiltroVendidos, #ocFiltroStockBajo, #ocAlmacen, #ocModoBarcode")
+        .prop("disabled", ocupado);
+
+    $("#ocCatalogoAnterior").prop(
+        "disabled",
+        ocupado ||
+        !!ocCaptura.peticionBusqueda ||
+        ocCaptura.paginaCatalogo <= 1
+    );
+
+    $("#ocCatalogoSiguiente").prop(
+        "disabled",
+        ocupado ||
+        !!ocCaptura.peticionBusqueda ||
+        ocCaptura.paginaCatalogo >= ocCaptura.paginasCatalogo
+    );
+
+    ocActualizarControlesCatalogo();
 }
 
 
@@ -513,53 +922,94 @@ function ocActualizarCondicion() {
 
 // CONSULTAR PRODUCTOS DEL CATÁLOGO
 
-function ocBuscarProductos(modo = "BUSCAR") {
+function ocBuscarProductos(modo = "BUSCAR", pagina = 1) {
 
-    if (ocCaptura.bloqueado || ocCaptura.agregando) return;
+    if (
+        ocCaptura.bloqueado ||
+        ocCaptura.agregando ||
+        ocCaptura.paso !== 1
+    ) {
+        return;
+    }
+
+    const almacenId = Number($("#ocAlmacen").val());
 
     const buscar = String(
         $("#ocBuscarProducto").val() || ""
     ).trim();
 
-    if (!buscar || (modo === "BUSCAR" && buscar.length < 2)) {
+    if (!almacenId) {
 
         ocLimpiarBusqueda(false);
 
         $("#ocBusquedaEstado").text(
-            "Escribe el nombre o código del producto."
+            "Selecciona el almacén de recepción."
         );
 
         return;
 
     }
 
+    if (modo === "BARCODE" && !buscar) return;
+
+    if (ocCaptura.barcode && modo !== "BARCODE") return;
+
+    clearTimeout(ocCaptura.temporizadorBusqueda);
+
     if (ocCaptura.peticionBusqueda) {
+
         ocCaptura.peticionBusqueda.abort();
+
     }
 
     ocCaptura.resultados = [];
     ocCaptura.seleccion = -1;
 
-    $("#ocResultadosProducto").empty();
+    $("#ocResultadosProducto")
+        .empty()
+        .prop("hidden", true);
 
-    $("#ocBusquedaEstado").text("Buscando productos...");
+    $("#ocCatalogoPaginas").prop("hidden", true);
 
-    ocCaptura.peticionBusqueda = ocAjax(
+    $("#ocBusquedaEstado").text("Consultando productos...");
+
+    const peticion = ocAjax(
         "buscarProductosOrdenCompra",
         {
             buscar: buscar,
-            modo: modo
+            modo: modo,
+
+            almacen_id: almacenId,
+
+            categoria_id:
+                Number($("#ocCategoria").val()) || 0,
+
+            mas_vendidos:
+                $("#ocFiltroVendidos").is(":checked") ? 1 : 0,
+
+            stock_bajo:
+                $("#ocFiltroStockBajo").is(":checked") ? 1 : 0,
+
+            pagina: Math.max(1, pagina)
         },
         function(r) {
 
             ocCaptura.resultados = r.productos || [];
 
+            ocCaptura.paginaCatalogo = Number(r.pagina) || 1;
+            ocCaptura.paginasCatalogo = Number(r.paginas) || 1;
+            ocCaptura.totalCatalogo = Number(r.total) || 0;
+
             if (
                 modo === "BARCODE" &&
-                ocCaptura.resultados.length === 1
+                ocCaptura.resultados.length === 1 &&
+                ocCaptura.totalCatalogo === 1
             ) {
 
-                ocAgregarProducto(ocCaptura.resultados[0]);
+                ocCambiarCantidadCatalogo(
+    ocCaptura.resultados[0],
+    "sumar"
+);
 
                 return;
 
@@ -567,20 +1017,44 @@ function ocBuscarProductos(modo = "BUSCAR") {
 
             ocRenderizarResultados();
 
+            $("#ocCatalogoPagina").text(
+                ocCaptura.paginaCatalogo + " / " +
+                ocCaptura.paginasCatalogo
+            );
+
+            $("#ocCatalogoPaginas").prop(
+                "hidden",
+                modo === "BARCODE" ||
+                ocCaptura.paginasCatalogo <= 1
+            );
+
         },
         function(mensaje) {
 
             $("#ocBusquedaEstado").text(mensaje);
-            $("#ocResultadosProducto").empty();
+
+            $("#ocResultadosProducto")
+                .empty()
+                .prop("hidden", true);
 
         }
     );
 
-    if (ocCaptura.peticionBusqueda) {
+    ocCaptura.peticionBusqueda = peticion;
 
-        ocCaptura.peticionBusqueda.always(function() {
+    ocActualizarBotonGuardar();
 
-            ocCaptura.peticionBusqueda = null;
+    if (peticion) {
+
+        peticion.always(function() {
+
+            if (ocCaptura.peticionBusqueda === peticion) {
+
+                ocCaptura.peticionBusqueda = null;
+
+                ocActualizarBotonGuardar();
+
+            }
 
         });
 
@@ -588,6 +1062,25 @@ function ocBuscarProductos(modo = "BUSCAR") {
 
 }
 
+// OBTENER RUTA DE LA IMAGEN DEL PRODUCTO
+
+function ocImagenCatalogo(valor) {
+
+    const ruta = String(valor || "").trim();
+
+    if (
+        !/^uploads\/(?:products|productos)\/[a-z0-9_.-]+\.(?:jpg|jpeg|png|webp|gif)$/i
+            .test(ruta)
+    ) {
+        return "";
+    }
+
+    return new URL(
+        "../../../backend/" + ruta,
+        window.location.href
+    ).href;
+
+}
 
 // MOSTRAR PRODUCTOS ENCONTRADOS
 
@@ -598,10 +1091,12 @@ function ocRenderizarResultados() {
     if (!productos.length) {
 
         $("#ocBusquedaEstado").text(
-            "No se encontraron productos."
+            "No se encontraron productos con estos filtros."
         );
 
-        $("#ocResultadosProducto").empty();
+        $("#ocResultadosProducto")
+            .empty()
+            .prop("hidden", true);
 
         return;
 
@@ -611,84 +1106,310 @@ function ocRenderizarResultados() {
 
     $.each(productos, function(i, producto) {
 
+        const id = Number(producto.id);
+
+        const imagen = ocImagenCatalogo(
+            producto.image_path
+        );
+
         const precio = producto.precio_venta_referencia ??
             producto.public_price;
 
+        const stockBajo = [
+            "BAJO",
+            "AGOTADO"
+        ].includes(producto.estado_stock);
+
         html += `
-            <button type="button"
-                    class="list-group-item list-group-item-action p-3"
-                    data-producto="${Number(producto.id)}"
-                    data-indice="${i}">
 
-                <div class="d-flex align-items-center gap-3">
+            <article class="oc-catalogo-card"
+         data-producto="${id}"
+         data-indice="${i}"
+         aria-label="${ocEscapar(producto.name)}">
 
-                    <div class="rounded-3 bg-body-tertiary text-success
-                                d-flex align-items-center justify-content-center"
-                         style="width:44px; height:44px; flex-shrink:0">
+                <div class="oc-catalogo-card-superior">
 
-                        <i class="bi bi-box-seam fs-5"></i>
+                    <span class="oc-catalogo-foto">
 
-                    </div>
-
-                    <div class="flex-grow-1">
-
-                        <div class="fw-semibold">
-                            ${ocEscapar(producto.name)}
-                        </div>
-
-                        <div class="small text-body-secondary">
-                            ${ocEscapar(producto.code || "Sin código")}
-                            ·
-                            ${ocEscapar(producto.unit || "")}
-                        </div>
+                        <i class="bi bi-box-seam"></i>
 
                         ${
-                            producto.modo_precio === "ESPECIAL"
+                            imagen
                                 ? `
-                                    <div class="small text-success">
-                                        Presentaciones disponibles
-                                    </div>
+                                    <img data-imagen="${ocEscapar(imagen)}"
+                                         alt=""
+                                         loading="lazy"
+                                         decoding="async"
+                                         hidden>
                                 `
                                 : ""
                         }
 
+                    </span>
+
+                    <div class="oc-catalogo-identidad">
+
+                        <strong class="oc-catalogo-nombre">
+                            ${ocEscapar(producto.name)}
+                        </strong>
+
+                        <span class="oc-catalogo-codigo">
+
+                            ${ocEscapar(producto.code || "Sin código")}
+
+                            · ${ocEscapar(producto.unit || "")}
+
+                        </span>
+
                     </div>
-
-                    <div class="text-end">
-
-                        <div class="small text-body-secondary">
-                            Precio de referencia
-                        </div>
-
-                        <div class="fw-semibold text-nowrap">
-                            ${ocMoneda(precio, $("#ocMoneda").val())}
-                        </div>
-
-                    </div>
-
-                    <i class="bi bi-plus-circle text-success fs-5"></i>
 
                 </div>
 
-            </button>
+                <div class="oc-catalogo-datos">
+
+                    <span class="${stockBajo
+                        ? "oc-stock-alerta"
+                        : "oc-stock-disponible"}">
+
+                        <i class="bi bi-box-seam"></i>
+
+                        ${ocCantidad(producto.stock)} disponibles
+
+                    </span>
+
+                    <span class="oc-catalogo-minimo">
+
+                        Mín. ${ocCantidad(producto.stock_minimo)}
+
+                    </span>
+
+                </div>
+
+                <div class="oc-catalogo-ventas">
+
+                    <i class="bi bi-graph-up-arrow"></i>
+
+                    ${ocCantidad(producto.vendidos)}
+                    vendidos en 30 días
+
+                </div>
+
+                <div class="oc-catalogo-card-inferior">
+
+    <div class="oc-catalogo-valor">
+
+        <span class="oc-catalogo-codigo">
+            Venta ref.
+        </span>
+
+        <strong class="oc-catalogo-precio">
+            ${ocMoneda(precio, $("#ocMoneda").val())}
+        </strong>
+
+    </div>
+
+    <div class="oc-cantidad-catalogo">
+
+        <button type="button"
+                class="oc-cantidad-btn"
+                data-accion-catalogo="restar"
+                aria-label="Disminuir cantidad"
+                disabled>
+
+            <i class="bi bi-dash-lg"></i>
+
+        </button>
+
+        <input type="text"
+               class="oc-cantidad-input"
+               data-cantidad-catalogo
+               inputmode="decimal"
+               maxlength="21"
+               autocomplete="off"
+               aria-label="Cantidad de ${ocEscapar(producto.name)}"
+               value="0">
+
+        <button type="button"
+                class="oc-cantidad-btn oc-cantidad-mas"
+                data-accion-catalogo="sumar"
+                aria-label="Aumentar cantidad">
+
+            <i class="bi bi-plus-lg"></i>
+
+        </button>
+
+    </div>
+
+    <button type="button"
+            class="oc-catalogo-ver"
+            data-accion-catalogo="ver"
+            hidden>
+
+        Ver detalle
+
+    </button>
+
+</div>
+
+<div class="oc-catalogo-extra" hidden>
+
+    <span class="oc-catalogo-seleccionado"
+          data-en-orden="${id}"
+          hidden>
+    </span>
+
+    <button type="button"
+            class="oc-otra-partida"
+            data-accion-catalogo="otra"
+            title="Agregar el producto con otro costo o presentación"
+            hidden>
+
+        <i class="bi bi-plus-circle"></i>
+
+        ${
+            producto.modo_precio === "ESPECIAL"
+                ? "Otra presentación"
+                : "Otro costo"
+        }
+
+    </button>
+
+</div>
+
+            </article>
+
         `;
 
     });
 
-    $("#ocResultadosProducto").html(`
-        <div class="list-group shadow-sm">
-            ${html}
-        </div>
-    `);
+    const $catalogo = $("#ocResultadosProducto");
+
+    $catalogo
+        .html(html)
+        .prop("hidden", false);
+
+    $catalogo.find("img[data-imagen]").each(function() {
+
+        const $imagen = $(this);
+
+        $imagen.on("load", function() {
+
+            $imagen.prop("hidden", false);
+
+            $imagen.siblings("i").addClass("d-none");
+
+        }).on("error", function() {
+
+            $imagen.prop("hidden", true);
+
+            $imagen.siblings("i").removeClass("d-none");
+
+        });
+
+        $imagen.attr(
+            "src",
+            $imagen.attr("data-imagen")
+        );
+
+    });
 
     $("#ocBusquedaEstado").text(
-        productos.length + " productos encontrados"
+        ocCaptura.totalCatalogo + " productos encontrados"
     );
 
     ocCaptura.seleccion = -1;
 
+    ocActualizarSeleccionCatalogo();
+
 }
 
+function ocActualizarSeleccionCatalogo() {
+
+    $("#ocResultadosProducto [data-producto]").each(function() {
+
+        const $tarjeta = $(this);
+
+        const id = Number(
+            $tarjeta.attr("data-producto")
+        );
+
+        const partidas = ocPartidasProductoCatalogo(id);
+
+        const partida = partidas[0] || null;
+
+        const cantidadEditable =
+            partidas.length <= 1 &&
+            (
+                !partida ||
+                !Number(partida.presentacion_id)
+            );
+
+        $tarjeta.toggleClass(
+            "seleccionado",
+            partidas.length > 0
+        );
+
+        $tarjeta.find(".oc-cantidad-catalogo")
+            .prop("hidden", !cantidadEditable);
+
+        $tarjeta.find('[data-accion-catalogo="ver"]')
+            .prop("hidden", cantidadEditable);
+
+        $tarjeta.find('[data-accion-catalogo="otra"]')
+            .prop("hidden", partidas.length === 0);
+
+        $tarjeta.find("[data-cantidad-catalogo]")
+            .val(
+                partida
+                    ? String(partida.cantidad)
+                    : "0"
+            );
+
+        $tarjeta.find(".oc-catalogo-extra")
+    .prop("hidden", partidas.length === 0);
+
+$tarjeta.find("[data-en-orden]")
+    .prop("hidden", cantidadEditable)
+    .text(
+        partidas.length === 1
+            ? "1 línea"
+            : partidas.length + " líneas"
+    );
+
+    });
+
+    ocActualizarControlesCatalogo();
+
+}
+
+function ocActualizarControlesCatalogo() {
+
+    const ocupado =
+        ocCaptura.bloqueado ||
+        ocCaptura.agregando ||
+        ocCaptura.guardando ||
+        !!ocCaptura.guardadoPendiente;
+
+    $("#ocResultadosProducto [data-producto]").each(function() {
+
+        const $tarjeta = $(this);
+
+        const partidas = ocPartidasProductoCatalogo(
+            Number($tarjeta.attr("data-producto"))
+        );
+
+        $tarjeta.find("button, input")
+            .prop("disabled", ocupado);
+
+        $tarjeta.find('[data-accion-catalogo="restar"]')
+            .prop(
+                "disabled",
+                ocupado || partidas.length === 0
+            );
+
+    });
+
+}
 
 // NAVEGAR RESULTADOS CON EL TECLADO
 
@@ -743,7 +1464,13 @@ function ocLimpiarBusqueda(limpiarTexto = true) {
     ocCaptura.resultados = [];
     ocCaptura.seleccion = -1;
 
-    $("#ocResultadosProducto, #ocBusquedaEstado").empty();
+    $("#ocResultadosProducto")
+    .empty()
+    .prop("hidden", true);
+
+$("#ocCatalogoPaginas").prop("hidden", true);
+
+$("#ocBusquedaEstado").empty();
 
     if (limpiarTexto) {
         $("#ocBuscarProducto").val("");
@@ -751,6 +1478,82 @@ function ocLimpiarBusqueda(limpiarTexto = true) {
 
 }
 
+function ocCambiarPaso(paso) {
+
+    if (
+        ![1, 2].includes(paso) ||
+        paso === ocCaptura.paso ||
+        ocCaptura.bloqueado ||
+        ocCaptura.agregando ||
+        ocCaptura.guardando ||
+        ocCaptura.guardadoPendiente
+    ) {
+        return;
+    }
+
+    if (
+        paso === 2 &&
+        (
+            !ocCaptura.calculo ||
+            ocCaptura.calculo.revision !== ocCaptura.revision
+        )
+    ) {
+
+        ocAviso(
+            "Revisa las cantidades e importes antes de continuar.",
+            "warning"
+        );
+
+        return;
+
+    }
+
+    ocLimpiarBusqueda(false);
+    ocLimpiarAviso();
+
+    ocCaptura.paso = paso;
+
+    const segundo = paso === 2;
+
+    $("#ocPaso1")
+        .toggleClass("active", !segundo)
+        .toggleClass("complete", segundo);
+
+    $("#ocPaso2").toggleClass("active", segundo);
+
+    $("#ocPanelCompra, #ocPanelEntrega, #ocPanelCondiciones")
+        .toggleClass("d-none", !segundo)
+        .prop("hidden", !segundo);
+
+    $("#ocCatalogoProductos, #ocSiguiente")
+        .toggleClass("d-none", segundo)
+        .prop("hidden", segundo);
+
+    $("#ocGuardarOrden, #ocAnterior")
+        .toggleClass("d-none", !segundo)
+        .prop("hidden", !segundo);
+
+    const sucio = ocCaptura.sucio;
+
+    ocMarcarCambio();
+
+    ocCaptura.sucio = sucio;
+
+    if (!segundo && !ocCaptura.barcode) {
+
+        ocBuscarProductos(
+            "BUSCAR",
+            ocCaptura.paginaCatalogo
+        );
+
+    }
+
+    window.scrollTo({
+        top: 0,
+        behavior: "smooth"
+    });
+
+}
 
 // CONSULTAR PRESENTACIONES DE UN PRODUCTO
 
@@ -790,7 +1593,11 @@ function ocCargarPresentaciones(productoId, correcto, error) {
 
 // AGREGAR PRODUCTO A LA ORDEN
 
-function ocAgregarProducto(producto) {
+function ocAgregarProducto(
+    producto,
+    cantidad = "1",
+    editar = false
+) {
 
     if (
         !producto ||
@@ -819,6 +1626,22 @@ function ocAgregarProducto(producto) {
 
     }
 
+        cantidad = String(cantidad).trim();
+
+    if (
+        !ocCantidadCatalogoValida(cantidad) ||
+        Number(cantidad) <= 0
+    ) {
+
+        ocAviso(
+            "Indica una cantidad válida.",
+            "warning"
+        );
+
+        return;
+
+    }
+
     ocCaptura.agregando = true;
     ocActualizarBotonGuardar();
 
@@ -830,12 +1653,13 @@ function ocAgregarProducto(producto) {
             producto.id,
             function(presentaciones) {
 
-                ocCrearPartida(producto, presentaciones);
+               ocCrearPartida(producto, presentaciones, cantidad, editar);
 
             },
             function(mensaje) {
 
                 ocCaptura.agregando = false;
+                ocActualizarSeleccionCatalogo();
                 ocActualizarBotonGuardar();
 
 if (ocCaptura.items.length) {
@@ -853,7 +1677,7 @@ if (ocCaptura.items.length) {
 
     } else {
 
-        ocCrearPartida(producto, []);
+        ocCrearPartida(producto, [], cantidad, editar);
 
     }
 
@@ -862,7 +1686,12 @@ if (ocCaptura.items.length) {
 
 // CREAR PARTIDA A PARTIR DEL CATÁLOGO
 
-function ocCrearPartida(producto, presentaciones) {
+function ocCrearPartida(
+    producto,
+    presentaciones,
+    cantidad = "1",
+    editar = false
+) {
 
     const especial = producto.modo_precio === "ESPECIAL";
 
@@ -888,7 +1717,7 @@ function ocCrearPartida(producto, presentaciones) {
         codigo: producto.code || "",
         unidad: producto.unit || "",
         modo_precio: producto.modo_precio || "NORMAL",
-        cantidad: "1",
+        cantidad: String(cantidad),
         costo_unitario: costo,
         precio_referencia: producto.precio_venta_referencia ??
             producto.public_price ??
@@ -911,21 +1740,46 @@ function ocCrearPartida(producto, presentaciones) {
 
     $("#ocBuscarProducto").prop("disabled", false);
 
+    if (ocCaptura.barcode) {
+
     ocLimpiarBusqueda();
-    ocRenderizarPartidas();
-    ocMarcarCambio();
 
-    if (ocCaptura.barcode && costo !== "") {
+    $("#ocBusquedaEstado").text(
+        "Escanea el siguiente producto."
+    );
 
-        $("#ocBuscarProducto").trigger("focus");
+}
 
-    } else {
+ocRenderizarPartidas();
+ocMarcarCambio();
 
-        $("#ocCosto" + item.key)
-            .trigger("focus")
-            .trigger("select");
+if (editar) {
+
+    const $partida = $(
+        '#ocListaPartidas [data-key="' +
+        item.key + '"]'
+    );
+
+    if ($partida.length) {
+
+        $partida[0].scrollIntoView({
+            behavior: "smooth",
+            block: "center"
+        });
+
+        $partida.find(
+            especial
+                ? '[data-campo="presentacion_id"]'
+                : '[data-campo="costo_unitario"]'
+        ).trigger("focus");
 
     }
+
+} else if (ocCaptura.barcode) {
+
+    $("#ocBuscarProducto").trigger("focus");
+
+}
 
 }
 
@@ -1338,6 +2192,7 @@ function ocRenderizarPartidas() {
     });
 
     $("#ocListaPartidas").html(html);
+    ocActualizarSeleccionCatalogo();
 
 }
 
@@ -1404,6 +2259,15 @@ function ocActualizarPartida(elemento) {
             .prop("disabled", !aplicaIva);
 
     }
+
+    if (
+    campo === "cantidad" ||
+    campo === "presentacion_id"
+) {
+
+    ocActualizarSeleccionCatalogo();
+
+}
 
     ocMarcarCambio();
 
@@ -1482,40 +2346,50 @@ function ocLimpiarImportes() {
                 : "Agrega productos a la orden"
         );
 
+        ocMostrarPresupuesto();
 }
 
 
 // CONSTRUIR LA INFORMACIÓN DE LA ORDEN
 
-function ocConstruirOrden(estado) {
+function ocConstruirOrden(estado, previa = false) {
 
-    const proveedorId = Number($("#ocProveedor").val());
-    const almacenId = Number($("#ocAlmacen").val());
-    const compradorId = Number($("#ocComprador").val());
+    const proveedorId = previa
+    ? 0
+    : Number($("#ocProveedor").val());
 
-    if (!proveedorId) {
+const almacenId = Number($("#ocAlmacen").val());
 
-        throw new Error("Selecciona un proveedor.");
+if (!previa && !proveedorId) {
 
-    }
+    throw new Error("Selecciona un proveedor.");
 
-    if (!almacenId) {
+}
 
-        throw new Error("Selecciona el almacén de destino.");
+if (!almacenId) {
 
-    }
+    throw new Error("Selecciona el almacén de destino.");
 
-    if ($(
-        "#ocProveedor option:selected, " +
-        "#ocAlmacen option:selected, " +
-        "#ocComprador option:selected"
-    ).filter('[data-no-disponible="1"]').length) {
+}
 
-        throw new Error(
-            "Hay registros que ya no están disponibles. Selecciona otros."
-        );
+if (
+    $("#ocAlmacen option:selected").is(
+        '[data-no-disponible="1"]'
+    ) ||
+    (
+        !previa &&
+        $("#ocProveedor option:selected").is(
+            '[data-no-disponible="1"]'
+        )
+    )
+) {
 
-    }
+    throw new Error(
+        "Hay registros que ya no están disponibles."
+    );
+
+}
+
 
     if (!ocCaptura.items.length) {
 
@@ -1531,18 +2405,25 @@ function ocConstruirOrden(estado) {
 
     }
 
-    const condicionPago = $("#ocCondicion").val() || "CONTADO";
+    const condicionPago = previa
+    ? "CONTADO"
+    : ($("#ocCondicion").val() || "CONTADO");
 
     const tipoPago = condicionPago === "CREDITO"
     ? "PPD"
     : "PUE";
 
-const formaPago = $("#ocFormaPago").val();
+const formaPago = previa
+    ? "99"
+    : $("#ocFormaPago").val();
 
 if (
     !formaPago ||
-    $("#ocFormaPago option:selected").is(
-        '[data-no-disponible="1"]'
+    (
+        !previa &&
+        $("#ocFormaPago option:selected").is(
+            '[data-no-disponible="1"]'
+        )
     )
 ) {
 
@@ -1669,13 +2550,29 @@ if (
 
     });
 
+    const presupuesto = String(
+    $("#ocPresupuesto").val() || ""
+).trim();
+
+if (
+    presupuesto !== "" &&
+    (
+        !/^\d{1,8}(?:\.\d{1,2})?$/.test(presupuesto) ||
+        Number(presupuesto) <= 0
+    )
+) {
+
+    throw new Error("Indica un presupuesto válido.");
+
+}
+
     const orden = {
         id: ocCaptura.id,
         version: ocCaptura.version,
 
         proveedor_id: proveedorId,
         almacen_id: almacenId,
-        comprador_id: compradorId || 0,
+        presupuesto: presupuesto,
 
         titulo: $("#ocTitulo").val() || "",
         referencia: $("#ocReferencia").val() || "",
@@ -1743,19 +2640,46 @@ function ocCalcularOrden() {
 
     let orden;
 
-    try {
+let previa = ocCaptura.paso === 1;
 
-        orden = ocConstruirOrden("REGISTRADA");
+let pendiente = "";
 
-    } catch (e) {
+try {
 
-        ocLimpiarImportes();
+    if (!previa) {
 
-        $("#ocCalculoEstado").text(e.message);
+        try {
 
-        return;
+            orden = ocConstruirOrden("REGISTRADA");
+
+        } catch (e) {
+
+            pendiente = e.message;
+
+            previa = true;
+
+        }
 
     }
+
+    if (previa) {
+
+        orden = ocConstruirOrden(
+            "REGISTRADA",
+            true
+        );
+
+    }
+
+} catch (e) {
+
+    ocLimpiarImportes();
+
+    $("#ocCalculoEstado").text(e.message);
+
+    return;
+
+}
 
     const revision = ocCaptura.revision;
     const entrada = JSON.stringify(orden);
@@ -1796,17 +2720,29 @@ function ocCalcularOrden() {
             orden.huella_calculo = r.huella_calculo;
 
             ocCaptura.calculo = {
-                revision: revision,
-                entrada: entrada,
-                orden: JSON.stringify(orden)
-            };
+    revision: revision,
+    entrada: entrada,
+    orden: JSON.stringify(orden),
+    previa: previa
+};
 
             $("#ocCalculoEstado")
-                .removeClass("text-danger text-body-secondary")
-                .addClass("text-success")
-                .text("Importes actualizados");
+    .removeClass("text-danger text-success text-body-secondary")
+    .addClass(
+        pendiente
+            ? "text-body-secondary"
+            : "text-success"
+    )
+    .text(
+        pendiente ||
+        (
+            previa
+                ? "Importes calculados. Continúa para confirmar."
+                : "Importes actualizados"
+        )
+    );
 
-            ocActualizarBotonGuardar();
+    ocActualizarBotonGuardar();
 
         },
         function(mensaje) {
@@ -1843,6 +2779,142 @@ function ocCalcularOrden() {
 
 }
 
+function ocMostrarPresupuesto(resultado = null) {
+
+    const $detalle = $("#ocPresupuestoDetalle");
+
+    const $barra = $("#ocPresupuestoProgreso");
+
+    const $aviso = $("#ocPresupuestoAviso");
+
+    const valor = String(
+        $("#ocPresupuesto").val() || ""
+    ).trim();
+
+    const moneda = $("#ocMoneda").val() || "MXN";
+
+    $barra
+        .removeClass("excedido")
+        .css("width", "0%");
+
+    $detalle.removeClass("presupuesto-excedido");
+
+    $aviso.empty();
+
+    if (!valor) {
+
+        $detalle.prop("hidden", true);
+
+        return;
+
+    }
+
+    $detalle.prop("hidden", false);
+
+    if (
+    !/^\d{1,8}(?:\.\d{1,2})?$/.test(valor) ||
+    Number(valor) <= 0
+) {
+
+    $("#ocPresupuestoEtiqueta").text("Disponible");
+
+    $("#ocPresupuestoRestante").text("—");
+
+    $aviso.text("Indica un presupuesto válido.");
+
+    return;
+
+}
+
+if (!resultado && !ocCaptura.items.length) {
+
+    resultado = {
+        presupuesto: valor,
+        total: "0.00"
+    };
+
+}
+
+    if (!resultado || resultado.total == null) {
+
+        $("#ocPresupuestoEtiqueta").text("Disponible");
+
+        $("#ocPresupuestoRestante").text("—");
+
+        $aviso.text("Calculando presupuesto...");
+
+        return;
+
+    }
+
+    const presupuesto = Math.round(
+        Number(resultado.presupuesto ?? valor) * 100
+    );
+
+    const total = Math.round(
+        Number(resultado.total) * 100
+    );
+
+    if (
+        !Number.isSafeInteger(presupuesto) ||
+        presupuesto <= 0 ||
+        !Number.isSafeInteger(total)
+    ) {
+
+        $aviso.text("Revisa el presupuesto indicado.");
+
+        return;
+
+    }
+
+    const restante = presupuesto - total;
+
+    const excedido = restante < 0;
+
+    const porcentaje = Math.min(
+        100,
+        Math.max(0, total / presupuesto * 100)
+    );
+
+    $barra
+        .css("width", porcentaje + "%")
+        .toggleClass("excedido", excedido);
+
+    $detalle.toggleClass(
+        "presupuesto-excedido",
+        excedido
+    );
+
+    $("#ocPresupuestoEtiqueta").text(
+        excedido
+            ? "Presupuesto excedido"
+            : "Disponible"
+    );
+
+    $("#ocPresupuestoRestante").text(
+        ocMoneda(
+            Math.abs(restante) / 100,
+            moneda
+        )
+    );
+
+    if (excedido) {
+
+        $aviso.text(
+            "La orden supera el presupuesto establecido."
+        );
+
+    } else {
+
+        $aviso.text(
+            (total / presupuesto * 100).toFixed(1) +
+            "% del presupuesto utilizado."
+        );
+
+    }
+
+}
+
 
 // MOSTRAR IMPORTES CALCULADOS POR PHP
 
@@ -1867,6 +2939,8 @@ function ocMostrarImportes(r) {
     );
 
     $("#ocDivisa").text(moneda);
+
+    ocMostrarPresupuesto(r);
 
     $.each(r.items || [], function(i, calculado) {
 
@@ -1898,6 +2972,7 @@ function ocMostrarImportes(r) {
 function ocPrepararGuardado() {
 
     if (
+        ocCaptura.paso !== 2 ||
         ocCaptura.bloqueado ||
         ocCaptura.guardando ||
         ocCaptura.agregando ||
@@ -1910,6 +2985,7 @@ function ocPrepararGuardado() {
 
     if (
         !calculo ||
+        calculo.previa ||
         calculo.revision !== ocCaptura.revision
     ) {
 
@@ -1943,10 +3019,54 @@ function ocPrepararGuardado() {
 
     // ENVIAR EXACTAMENTE LA ORDEN VERIFICADA
 
-    ocCaptura.guardadoPendiente = calculo.orden;
-    ocCaptura.guardadoIncierto = false;
+   const ordenConfirmada = JSON.parse(calculo.orden);
 
-    ocEnviarOrden();
+const presupuesto = Math.round(
+    Number(ordenConfirmada.presupuesto || 0) * 100
+);
+
+const total = Math.round(
+    Number(ordenConfirmada.total_confirmado) * 100
+);
+
+if (presupuesto > 0 && total > presupuesto) {
+
+    const exceso = total - presupuesto;
+
+    const moneda = ordenConfirmada.moneda || "MXN";
+
+    const confirmar = window.confirm(
+        "La orden supera el presupuesto establecido.\n\n" +
+
+        "Presupuesto: " +
+        ocMoneda(presupuesto / 100, moneda) + "\n" +
+
+        "Total de la orden: " +
+        ocMoneda(total / 100, moneda) + "\n" +
+
+        "Exceso: " +
+        ocMoneda(exceso / 100, moneda) + "\n\n" +
+
+        "¿Deseas registrar la orden de todas formas?"
+    );
+
+    if (!confirmar) {
+
+        return;
+
+    }
+
+    ordenConfirmada.confirmar_exceso = 1;
+
+}
+
+ocCaptura.guardadoPendiente = JSON.stringify(
+    ordenConfirmada
+);
+
+ocCaptura.guardadoIncierto = false;
+
+ocEnviarOrden();
 
 }
 
@@ -2151,18 +3271,14 @@ $("#ocGuardarOrden").html(`
                 "Almacén no disponible"
             );
 
-            ocSeleccionar(
-                "#ocComprador",
-                orden.comprador_id || "",
-                "Comprador no disponible"
-            );
-
+            
             const campos = {
 
                 ocTitulo: orden.titulo,
                 ocReferencia: orden.referencia,
                 ocReferenciaProveedor: orden.referencia_proveedor,
                 ocMoneda: orden.moneda,
+                ocPresupuesto: orden.presupuesto,
                 ocCondicion: orden.condicion_pago,
                 ocDiasCredito: orden.dias_credito,
                 ocDomicilio: orden.domicilio_entrega,
@@ -2355,6 +3471,8 @@ function ocRestaurarPartidas(orden) {
             ocBloquearCaptura(false);
 
             ocCalcularOrden();
+
+            ocBuscarProductos();
 
         }
     );

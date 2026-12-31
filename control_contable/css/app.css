@@ -5592,3 +5592,133 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
     }
 
 }
+
+/* CONTROL DE INVENTARIO DE VENTAS */
+
+.venta-inventario-box {
+    padding: 16px;
+    border: 1px solid #dce7e1;
+    border-radius: 13px;
+    background: #f5f9f6;
+    transition:
+        background-color .2s ease,
+        border-color .2s ease;
+}
+
+.venta-inventario-cabecera {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+}
+
+.venta-inventario-icono {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 42px;
+    height: 42px;
+    border-radius: 11px;
+    background: #e4f1e8;
+    color: #086b47;
+    font-size: 20px;
+}
+
+.venta-inventario-titulo {
+    display: block;
+    margin-bottom: 3px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #24382e;
+    cursor: pointer;
+}
+
+.venta-inventario-box .form-check-input {
+    float: none;
+    width: 46px;
+    height: 25px;
+    margin: 0;
+    cursor: pointer;
+    box-shadow: none;
+}
+
+.venta-inventario-box .form-check-input:checked {
+    background-color: #086b47;
+    border-color: #086b47;
+}
+
+.venta-inventario-box .form-check-input:focus-visible {
+    outline: 3px solid rgba(8, 107, 71, .25);
+    outline-offset: 3px;
+}
+
+.venta-inventario-box .form-check-input:disabled {
+    cursor: not-allowed;
+}
+
+.venta-inventario-box.es-historica {
+    background: #fffaf0;
+    border-color: #ead6aa;
+}
+
+.venta-inventario-box.es-historica
+.venta-inventario-icono {
+    background: #f7e8c8;
+    color: #946200;
+}
+
+.venta-inventario-aviso {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    margin-top: 14px;
+    padding: 13px;
+    border-radius: 9px;
+    background: #fff2d6;
+    color: #785610;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.venta-inventario-aviso > i {
+    font-size: 18px;
+}
+
+.venta-insignia-historica {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 9px;
+    border: 1px solid #ead6aa;
+    border-radius: 7px;
+    color: #785610;
+    background: #fff5df;
+    font-size: 11px;
+    font-weight: 700;
+}
+
+@media (max-width: 575px) {
+
+    .venta-inventario-box {
+        padding: 12px;
+    }
+
+    .venta-inventario-icono {
+        width: 36px;
+        height: 36px;
+        font-size: 17px;
+    }
+
+    .venta-inventario-cabecera {
+        gap: 10px;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .venta-inventario-box {
+        transition: none;
+    }
+
+}

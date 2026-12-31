@@ -81,6 +81,64 @@
 
             <fieldset id="ocCampos" disabled>
 
+                <div class="oc-pasos mb-4">
+
+    <div class="oc-paso active" id="ocPaso1">
+
+        <span class="oc-paso-numero">1</span>
+
+        <div>
+            <strong>Seleccionar productos</strong>
+            <small>Productos y cantidades</small>
+        </div>
+
+    </div>
+
+    <span class="oc-paso-linea"></span>
+
+    <div class="oc-paso" id="ocPaso2">
+
+        <span class="oc-paso-numero">2</span>
+
+        <div>
+            <strong>Confirmar compra</strong>
+            <small>Proveedor y condiciones</small>
+        </div>
+
+    </div>
+
+</div>
+
+<div class="oc-panel oc-almacen-captura mb-4">
+
+    <div class="d-flex align-items-center gap-3">
+
+        <span class="oc-section-icon">
+            <i class="bi bi-building"></i>
+        </span>
+
+        <div class="flex-grow-1">
+
+            <label for="ocAlmacen" class="form-label mb-1">
+                Almacén de recepción
+            </label>
+
+            <select id="ocAlmacen"
+                    class="form-select"
+                    required>
+
+                <option value="">
+                    Selecciona un almacén
+                </option>
+
+            </select>
+
+        </div>
+
+    </div>
+
+</div>
+
                 <div class="row g-4 oc-layout-captura">
 
                     <!-- COLUMNA PRINCIPAL -->
@@ -89,7 +147,9 @@
 
                         <!-- INFORMACIÓN GENERAL -->
 
-                        <section class="oc-panel mb-4">
+                        <section id="ocPanelCompra"
+         class="oc-panel mb-4 d-none"
+         hidden>
 
                             <div class="oc-panel-header">
 
@@ -136,46 +196,7 @@
 
                                     </div>
 
-                                    <div class="col-md-6">
-
-                                        <label for="ocAlmacen"
-                                            class="form-label">
-
-                                            Almacén de recepción *
-
-                                        </label>
-
-                                        <select id="ocAlmacen"
-                                            class="form-select"
-                                            required>
-
-                                            <option value="">
-                                                Selecciona un almacén
-                                            </option>
-
-                                        </select>
-
-                                    </div>
-
-                                    <div class="col-md-6">
-
-                                        <label for="ocComprador"
-                                            class="form-label">
-
-                                            Comprador
-
-                                        </label>
-
-                                        <select id="ocComprador"
-                                            class="form-select">
-
-                                            <option value="">
-                                                Sin asignar
-                                            </option>
-
-                                        </select>
-
-                                    </div>
+                                
 
                                     <div class="col-md-6">
 
@@ -384,62 +405,130 @@
 
                             <div class="oc-panel-body">
 
-                                <label for="ocBuscarProducto"
-                                    class="form-label">
+                                <div id="ocCatalogoProductos">
 
-                                    Agregar producto
+    <div class="oc-catalogo-filtros">
 
-                                </label>
+        <div class="input-group">
 
-                                <div class="oc-search-wrap">
+            <span class="input-group-text">
+                <i class="bi bi-search"></i>
+            </span>
 
-                                    <div class="input-group">
+            <input type="search"
+                   id="ocBuscarProducto"
+                   class="form-control"
+                   maxlength="100"
+                   autocomplete="off"
+                   placeholder="Buscar nombre, código o código de barras">
 
-                                        <span class="input-group-text">
+            <button type="button"
+                    id="ocModoBarcode"
+                    class="btn btn-outline-secondary"
+                    aria-label="Activar escáner"
+                    aria-pressed="false">
 
-                                            <i class="bi bi-search"></i>
+                <i class="bi bi-upc-scan"></i>
 
-                                        </span>
+            </button>
 
-                                        <input type="text"
-                                            class="form-control"
-                                            id="ocBuscarProducto"
-                                            autocomplete="off"
-                                            placeholder="Nombre, código o código de barras">
+        </div>
 
-                                        <button type="button"
-                                            id="ocModoBarcode"
-                                            class="btn btn-outline-secondary"
-                                            aria-label="Activar escáner"
-                                            aria-pressed="false">
+        <select id="ocCategoria"
+                class="form-select"
+                aria-label="Filtrar por categoría">
 
-                                            <i class="bi bi-upc-scan"></i>
+            <option value="">Todas las categorías</option>
 
-                                            <span class="d-none d-sm-inline">
-                                                Escáner
-                                            </span>
+        </select>
 
-                                        </button>
+    </div>
 
-                                    </div>
+    <div class="oc-filtros-prioridad">
 
-                                    <div id="ocBusquedaEstado"
-                                        class="small oc-muted mt-2"
-                                        aria-live="polite">
+        <input type="checkbox"
+               class="btn-check"
+               id="ocFiltroVendidos"
+               autocomplete="off">
 
-                                        Escribe al menos dos caracteres.
+        <label for="ocFiltroVendidos"
+               class="oc-filtro-prioridad">
 
-                                    </div>
+            <i class="bi bi-graph-up-arrow"></i>
 
-                                    <div id="ocResultadosProducto"
-                                        class="oc-search-results"
-                                        role="group"
-                                        aria-label="Productos encontrados"
-                                        hidden>
+            Más vendidos
 
-                                    </div>
+        </label>
 
-                                </div>
+        <input type="checkbox"
+               class="btn-check"
+               id="ocFiltroStockBajo"
+               autocomplete="off">
+
+        <label for="ocFiltroStockBajo"
+               class="oc-filtro-prioridad">
+
+            <i class="bi bi-box-seam"></i>
+
+            Stock bajo
+
+        </label>
+
+    </div>
+
+    <div id="ocBusquedaEstado"
+         class="small oc-muted my-3"
+         aria-live="polite">
+        Cargando catálogo...
+    </div>
+
+    <div id="ocResultadosProducto"
+         role="group"
+         aria-label="Catálogo de productos"
+         hidden>
+    </div>
+
+    <div id="ocCatalogoPaginas"
+         class="oc-catalogo-paginacion"
+         hidden>
+
+        <button type="button"
+                class="btn btn-outline-secondary btn-sm"
+                id="ocCatalogoAnterior"
+                aria-label="Página anterior">
+
+            <i class="bi bi-chevron-left"></i>
+
+        </button>
+
+        <span id="ocCatalogoPagina">1 / 1</span>
+
+        <button type="button"
+                class="btn btn-outline-secondary btn-sm"
+                id="ocCatalogoSiguiente"
+                aria-label="Página siguiente">
+
+            <i class="bi bi-chevron-right"></i>
+
+        </button>
+
+    </div>
+
+    <hr class="my-4">
+
+</div>
+
+<div class="d-flex align-items-center
+            justify-content-between gap-2 mb-3"
+     id="ocEncabezadoPartidas">
+
+    <h3 class="fs-6 fw-bold mb-0">
+        Productos seleccionados
+    </h3>
+
+    <i class="bi bi-cart-check text-success"></i>
+
+</div>
 
                                 <div id="ocPartidasVacias" class="oc-empty">
 
@@ -482,7 +571,9 @@
 
                         <!-- ENTREGA Y REFERENCIAS -->
 
-                        <section class="oc-panel mb-4">
+                        <section id="ocPanelEntrega"
+         class="oc-panel mb-4 d-none"
+         hidden>
 
                             <div class="oc-panel-header">
 
@@ -595,7 +686,9 @@
 
                         <!-- CONDICIONES Y OBSERVACIONES -->
 
-                        <section class="oc-panel">
+                        <section id="ocPanelCondiciones"
+         class="oc-panel d-none"
+         hidden>
 
                             <div class="oc-panel-header">
 
@@ -749,6 +842,57 @@
 
                                 </div>
 
+                                <div class="oc-presupuesto">
+
+    <label for="ocPresupuesto"
+           class="form-label fw-semibold">
+        Presupuesto de compra
+    </label>
+
+    <div class="input-group">
+
+        <span class="input-group-text">$</span>
+
+        <input type="text"
+               id="ocPresupuesto"
+               class="form-control"
+               inputmode="decimal"
+               maxlength="11"
+               autocomplete="off"
+               placeholder="Sin límite">
+
+    </div>
+
+    <div id="ocPresupuestoDetalle" hidden>
+
+        <div class="oc-presupuesto-barra">
+
+            <div id="ocPresupuestoProgreso"></div>
+
+        </div>
+
+        <div class="d-flex justify-content-between
+                    align-items-center gap-2">
+
+            <span id="ocPresupuestoEtiqueta">
+                Disponible
+            </span>
+
+            <strong id="ocPresupuestoRestante">
+                —
+            </strong>
+
+        </div>
+
+        <div id="ocPresupuestoAviso"
+             class="small mt-2"
+             aria-live="polite">
+        </div>
+
+    </div>
+
+</div>
+
                                 <div id="ocCalculoEstado"
                                     class="oc-summary-status"
                                     aria-live="polite">
@@ -757,16 +901,39 @@
 
                                 </div>
 
-                                <div class="d-grid gap-2">
+   <div class="d-grid gap-2">
 
     <button type="button"
-        id="ocGuardarOrden"
-        class="btn btn-oc py-3"
-        disabled>
+            id="ocSiguiente"
+            class="btn btn-oc py-3"
+            disabled>
+
+        Continuar con la compra
+
+        <i class="bi bi-arrow-right ms-1"></i>
+
+    </button>
+
+    <button type="button"
+            id="ocGuardarOrden"
+            class="btn btn-oc py-3 d-none"
+            disabled
+            hidden>
 
         <i class="bi bi-check-circle me-1"></i>
 
         Crear orden de compra
+
+    </button>
+
+    <button type="button"
+            id="ocAnterior"
+            class="btn btn-outline-secondary d-none"
+            hidden>
+
+        <i class="bi bi-arrow-left me-1"></i>
+
+        Agregar o modificar productos
 
     </button>
 

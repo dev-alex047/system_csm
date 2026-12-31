@@ -1079,9 +1079,70 @@
                         <tbody id="detalleVentaNota"></tbody>
                     </table>
                 </div>
-                <p class="text-secondary small mt-3 mb-0">
-                    <i class="bi bi-info-circle me-1"></i>Captura manual sin descontar inventario.
-                </p>
+                <div id="ventaInventarioBox"
+     class="venta-inventario-box mt-3">
+
+    <div class="venta-inventario-cabecera">
+
+        <div class="venta-inventario-icono">
+            <i class="bi bi-box-seam"></i>
+        </div>
+
+        <div class="flex-grow-1">
+
+            <label for="notaDescontarInventario"
+                   class="venta-inventario-titulo">
+
+                Descontar inventario
+
+            </label>
+
+            <div id="ventaInventarioDescripcion"
+                 class="small text-secondary">
+
+                Se actualizarán las existencias
+                de los productos del catálogo.
+
+            </div>
+
+        </div>
+
+        <div class="form-check form-switch m-0">
+
+            <input type="checkbox"
+                   role="switch"
+                   class="form-check-input"
+                   id="notaDescontarInventario"
+                   aria-describedby="ventaInventarioDescripcion"
+                   checked>
+
+        </div>
+
+    </div>
+
+    <div id="ventaInventarioAviso"
+         class="venta-inventario-aviso d-none"
+         aria-live="polite">
+
+        <i class="bi bi-clock-history"></i>
+
+        <div>
+
+            <strong>Registro histórico</strong>
+
+            <small class="d-block mt-1">
+
+                La venta se guardará sin modificar
+                las existencias actuales del almacén.
+                Selecciona la fecha original de la operación.
+
+            </small>
+
+        </div>
+
+    </div>
+
+</div>
             </section>
 
             <section class="nota-bloque mb-3">
@@ -1540,6 +1601,22 @@
             <span>Conceptos</span>
             <strong id="ventaCantidadArticulos">0</strong>
         </div>
+
+        <div class="venta-resumen-fila">
+
+    <span>
+        <i class="bi bi-box-seam me-1"></i>
+        Inventario
+    </span>
+
+    <strong id="ventaResumenInventario"
+            class="text-success">
+
+        Descontar
+
+    </strong>
+
+</div>
 
        <div class="venta-resumen-fila">
     <span>Pago</span>

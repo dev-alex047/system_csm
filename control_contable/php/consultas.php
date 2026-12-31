@@ -1481,6 +1481,68 @@ private function fechaOperacion($datos, $cajaId = null, $permitirSoloFecha = fal
     return $fechaSql;
 }
 
+private function validarInventarioOmitidoVenta(
+    array $venta,
+    bool $permitirSoloFecha = false
+): int {
+
+    $valor = array_key_exists(
+        "inventario_omitido",
+        $venta
+    )
+        ? $venta["inventario_omitido"]
+        : 0;
+
+    if (!in_array($valor, [0, 1, "0", "1"], true)) {
+
+        throw new InvalidArgumentException(
+            "La configuración de inventario no es válida."
+        );
+
+    }
+
+    $omitido = (int)$valor;
+
+    if ($omitido === 0) {
+        return 0;
+    }
+
+    // SOLAMENTE LOS ADMINISTRADORES PUEDEN OMITIR INVENTARIO
+
+    $this->exigirAdminClientes();
+
+    // DEBE CORRESPONDER A UNA OPERACIÓN ANTERIOR
+
+    if (
+        ($venta["modo_fecha"] ?? "") !== "MANUAL" ||
+        empty($venta["fecha_operacion"])
+    ) {
+
+        throw new InvalidArgumentException(
+            "Selecciona la fecha original de la venta histórica."
+        );
+
+    }
+
+    $fecha = $this->fechaOperacion(
+        $venta,
+        null,
+        $permitirSoloFecha
+    );
+
+    if ($fecha >= date("Y-m-d H:i:00")) {
+
+        throw new InvalidArgumentException(
+            "La venta sin descuento de inventario " .
+            "debe corresponder a una operación anterior."
+        );
+
+    }
+
+    return 1;
+
+}
+
 public function getCajasVenta() {
     $json = [];
 
@@ -1632,7 +1694,11 @@ public function getVentas($data = []) {
                 s.created_at, s.fecha_edicion,
 s.payment_method, s.tipo_pago, s.metodo_pago,
 s.total_amount,
-                s.initial_paid, s.pending_amount, s.inventario_estado, s.cancelado,
+                s.initial_paid,
+s.pending_amount,
+s.inventario_estado,
+s.inventario_omitido,
+s.cancelado,
                 CASE WHEN s.inventario_plan IS NULL THEN 0 ELSE 1 END AS tiene_plan_inventario,
                 CASE WHEN s.document_signature_png IS NULL
                           OR OCTET_LENGTH(s.document_signature_png) = 0
@@ -2016,6 +2082,22 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
 
     $estado = (int)$venta["inventario_estado"];
 
+    if (
+    (int)$venta["inventario_omitido"] === 1 &&
+    (
+        $estado !== 0 ||
+        $venta["inventario_plan"] !== null
+    )
+) {
+
+    throw new InvalidArgumentException(
+        "La venta histórica tiene un estado " .
+        "de inventario inconsistente.",
+        409
+    );
+
+}
+
     if ($estado === 0 && $venta["inventario_plan"] === null) {
         if ($this->filaCosteo(
             "SELECT id FROM almacen_movimientos
@@ -2369,6 +2451,7 @@ public function getVentaEdicion(array $data = []): array {
                 "id" => (int)$venta["id"],
                 "tipo" => $venta["sale_kind"] === "RAPIDA" ? "rapida" : "nota",
                 "inventario_estado" => (int)$venta["inventario_estado"],
+                "inventario_omitido" => (int)$venta["inventario_omitido"],
                 "version" => $resultado["version"],
                 "folio" => $resultado["folio"],
                 "caja_id" => (int)($venta["cash_register_id"] ?? 0),
@@ -3915,20 +3998,46 @@ $items = $preparacion["items"];
 $totalCentavos = $preparacion["totalCentavos"];
 $planInventario = null;
 
+// DETERMINAR MODALIDAD DE INVENTARIO
+
+$inventarioOmitido = $esEdicion
+
+    ? (int)$originalEdicion["venta"]["inventario_omitido"]
+
+    : $this->validarInventarioOmitidoVenta(
+        $venta,
+        true
+    );
+
 // PREPARAR INVENTARIO
 
 if (!$esEdicion) {
-    $planInventario = $this->prepararInventarioVenta(
-        $ctx["corp"],$items
-    );
-} elseif ((int)$originalEdicion["venta"]["inventario_estado"] === 2) {
+
+    if ($inventarioOmitido === 0) {
+
+        $planInventario = $this->prepararInventarioVenta(
+            $ctx["corp"],
+            $items
+        );
+
+    }
+
+} elseif (
+    $inventarioOmitido === 0 &&
+    (int)$originalEdicion["venta"]["inventario_estado"] === 2
+) {
+
     $planAnterior = json_decode(
-        $originalEdicion["venta"]["inventario_plan"],true
+        $originalEdicion["venta"]["inventario_plan"],
+        true
     );
 
     $planInventario = $this->prepararInventarioVenta(
-        $ctx["corp"],$items,$planAnterior
+        $ctx["corp"],
+        $items,
+        $planAnterior
     );
+
 }
 
 // APLICAR COMISIÓN DE VENTA
@@ -4196,9 +4305,12 @@ $stmt = $this->ejecutarSqlVenta(
         total_amount, ticket_barcode, notes, created_at,
         updated_at, sale_kind, note_folio, seller_name,
         initial_paid, request_token,
-        tipo_pago, metodo_pago
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    "ississssisssssssssssss",
+        tipo_pago, metodo_pago,
+        inventario_omitido,
+        inventario_estado,
+        inventario_plan
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)",
+    "ississssisssssssssssssi",
     [
         $this->usuarioOperador,
         $corpId,
@@ -4221,7 +4333,8 @@ $stmt = $this->ejecutarSqlVenta(
         $pagado,
         $token,
         $tipoPago,
-        $metodoPago
+        $metodoPago,
+        $inventarioOmitido
     ]
 );
 
@@ -4286,9 +4399,16 @@ if ($modoFecha === "MANUAL") {
                 $this->insertarArticulosVenta($idVenta,$items);
 
                 $etapa = "guardar_plan_inventario";
-                $this->guardarPlanInventarioVenta(
-                    $ctx["corp"],$idVenta,$planInventario
-                );
+
+if ($planInventario !== null) {
+
+    $this->guardarPlanInventarioVenta(
+        $ctx["corp"],
+        $idVenta,
+        $planInventario
+    );
+
+}
 
                 /*
 $stmtItem = $this->conn->prepare(
@@ -5147,9 +5267,23 @@ $items = $preparacion["items"];
 
 $totalCentavos = $preparacion["totalCentavos"];
 
-$planInventario = $this->prepararInventarioVenta(
-    $ctx["corp"],$items
-);
+// DETERMINAR MODALIDAD DE INVENTARIO
+
+$inventarioOmitido =
+    $this->validarInventarioOmitidoVenta(
+        $venta
+    );
+
+$planInventario = null;
+
+if ($inventarioOmitido === 0) {
+
+    $planInventario = $this->prepararInventarioVenta(
+        $ctx["corp"],
+        $items
+    );
+
+}
 
 // APLICAR COMISIÓN DE VENTA
 
@@ -5293,9 +5427,12 @@ $stmt = $this->ejecutarSqlVenta(
         cash_register_id, pending_amount, total_amount,
         ticket_barcode, notes, created_at, updated_at,
         sale_kind, note_folio, seller_name, initial_paid,
-        request_token, tipo_pago, metodo_pago
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-    "issssssisssssssssssss",
+        request_token, tipo_pago, metodo_pago,
+        inventario_omitido,
+        inventario_estado,
+        inventario_plan
+    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,NULL)",
+    "issssssisssssssssssssi",
     [
         $usuario,
         $this->corpClientes(),
@@ -5317,7 +5454,8 @@ $stmt = $this->ejecutarSqlVenta(
         $total,
         $token,
         $tipoPago,
-        $metodoPago
+        $metodoPago,
+        $inventarioOmitido
     ]
 );
 
@@ -5410,11 +5548,20 @@ foreach ($items as $item) {
 
 $stmtItem->close();*/
 
-$this->insertarArticulosVenta($idVenta, $items);
-
-$this->guardarPlanInventarioVenta(
-    $ctx["corp"],$idVenta,$planInventario
+$this->insertarArticulosVenta(
+    $idVenta,
+    $items
 );
+
+if ($planInventario !== null) {
+
+    $this->guardarPlanInventarioVenta(
+        $ctx["corp"],
+        $idVenta,
+        $planInventario
+    );
+
+}
 
 
             $origen = $forma === "EFECTIVO" ? "CAJA" : "BANCO";
@@ -22987,8 +23134,12 @@ private function guardarPlanInventarioVenta(
     );
 
     $stmt = $this->ejecutarSqlVenta(
-        "UPDATE sales SET inventario_estado=1,inventario_plan=?
-         WHERE corp_id=? AND id=?",
+       "UPDATE sales
+ SET inventario_estado=1,
+     inventario_plan=?
+ WHERE corp_id=?
+   AND id=?
+   AND inventario_omitido=0",
         "ssi",[$json,$corp,$idVenta]
     );
 
@@ -23003,15 +23154,28 @@ private function guardarPlanInventarioVenta(
 private function recuperarInventarioVentas(string $corp): bool {
     try {
     $ventas = $this->filasCosteo(
-        "SELECT id,ticket_barcode,inventario_plan
-         FROM sales
-         WHERE corp_id=? AND inventario_estado=1
-         ORDER BY id ASC",
+        "SELECT id,
+        ticket_barcode,
+        inventario_plan,
+        inventario_omitido
+ FROM sales
+ WHERE corp_id=?
+   AND inventario_estado=1
+ ORDER BY id ASC",
         [$corp]
     );
 
     foreach ($ventas as $venta) {
         $idVenta = (int)$venta["id"];
+            if ((int)$venta["inventario_omitido"] === 1) {
+
+        throw new RuntimeException(
+            "La venta histórica " .
+            $idVenta .
+            " tiene un estado de inventario inconsistente."
+        );
+
+    }
         $plan = json_decode($venta["inventario_plan"] ?? "",true);
 
         if (!is_array($plan) ||

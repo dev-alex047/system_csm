@@ -588,3 +588,50 @@ fieldset legend {
     }
 
 }
+
+/* AJUSTES DEL CATÁLOGO DE PROVEEDORES */
+
+.barra-busqueda {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.barra-busqueda .btn-secundario {
+    background: var(--blanco);
+    border-color: var(--borde);
+    color: var(--verde);
+}
+
+.barra-busqueda .btn-secundario:hover {
+    background: var(--verde-suave);
+    border-color: #b8d6c5;
+}
+
+.controles-paginacion {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.tabla-responsive {
+    box-shadow: none;
+}
+
+.paginacion {
+    margin-top: 18px;
+}
+
+@media (max-width: 576px) {
+
+    .paginacion {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 14px;
+    }
+
+    .controles-paginacion {
+        justify-content: space-between;
+    }
+
+}

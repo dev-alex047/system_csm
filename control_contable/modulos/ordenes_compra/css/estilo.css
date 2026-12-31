@@ -791,3 +791,733 @@ body.oc-modulo .form-select:focus {
     }
 
 }
+
+/* =========================================
+   FLUJO DE CAPTURA DE ÓRDENES DE COMPRA
+   ========================================= */
+
+#ocCampos {
+    min-width: 0;
+}
+
+.oc-layout-captura > [class*="col-"] {
+    min-width: 0;
+}
+
+.oc-shell {
+    min-width: 0;
+    max-width: 100%;
+}
+
+/* PASOS */
+
+.oc-pasos {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 16px 20px;
+    border: 1px solid #dce6df;
+    background: #ffffff;
+    border-radius: 18px;
+}
+
+.oc-paso {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #75847c;
+}
+
+.oc-paso-numero {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    font-weight: 700;
+    background: #edf2ef;
+}
+
+.oc-paso strong,
+.oc-paso small {
+    display: block;
+}
+
+.oc-paso strong {
+    font-size: 14px;
+}
+
+.oc-paso small {
+    font-size: 12px;
+    margin-top: 2px;
+}
+
+.oc-paso.active {
+    color: #0b694b;
+}
+
+.oc-paso.active .oc-paso-numero {
+    background: #0b694b;
+    color: #ffffff;
+}
+
+.oc-paso.complete .oc-paso-numero {
+    background: #e4f1e9;
+    color: #0b694b;
+}
+
+.oc-paso-linea {
+    height: 2px;
+    flex: 1;
+    background: #dce6df;
+}
+
+.oc-almacen-captura {
+    padding: 14px 18px;
+}
+
+/* FILTROS */
+
+.oc-catalogo-filtros {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(145px, 30%);
+    gap: 10px;
+}
+
+.oc-filtros-prioridad {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+}
+
+.oc-filtro-prioridad {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 8px 12px;
+    border: 1px solid #dce6df;
+    border-radius: 9px;
+    color: #62766a;
+    background: #ffffff;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.btn-check:checked + .oc-filtro-prioridad {
+    background: #e4f1e9;
+    border-color: #93c4a8;
+    color: #0b694b;
+}
+
+#ocFiltroStockBajo:checked + .oc-filtro-prioridad {
+    background: #fff5e6;
+    border-color: #e6c796;
+    color: #97611b;
+}
+
+.btn-check:focus-visible + .oc-filtro-prioridad {
+    outline: 2px solid #86bfa1;
+    outline-offset: 3px;
+}
+
+.btn-check:disabled + .oc-filtro-prioridad {
+    opacity: .5;
+    cursor: not-allowed;
+}
+
+/* CATÁLOGO DE PRODUCTOS */
+
+#ocResultadosProducto {
+    min-width: 0;
+    width: 100%;
+    position: static;
+    max-height: none;
+    overflow: visible;
+}
+
+#ocResultadosProducto:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(min(100%, 225px), 1fr)
+    );
+    gap: 10px;
+}
+
+.oc-catalogo-card {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    text-align: left;
+    padding: 13px;
+    background: #ffffff;
+    border: 1px solid #dce6df;
+    border-radius: 13px;
+    color: #23332a;
+    transition:
+        border-color .18s ease,
+        background-color .18s ease,
+        box-shadow .18s ease;
+}
+
+.oc-catalogo-card:hover,
+.oc-catalogo-card.active {
+    background: #f7faf8;
+    border-color: #81b59a;
+    box-shadow: 0 2px 8px rgba(11, 105, 75, .06);
+}
+
+.oc-catalogo-card:focus-visible {
+    outline: 2px solid #86bfa1;
+    outline-offset: 2px;
+}
+
+.oc-catalogo-card-superior {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.oc-catalogo-foto {
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    overflow: hidden;
+    background: #f0f5f1;
+    color: #0b694b;
+    font-size: 21px;
+}
+
+.oc-catalogo-foto img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #ffffff;
+}
+
+.oc-catalogo-identidad {
+    flex: 1;
+    min-width: 0;
+}
+
+.oc-catalogo-nombre {
+    display: block;
+    font-size: 13px;
+    line-height: 1.4;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+}
+
+.oc-catalogo-codigo {
+    display: block;
+    color: #728178;
+    font-size: 11px;
+    overflow-wrap: anywhere;
+}
+
+.oc-catalogo-datos {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+    font-size: 11px;
+}
+
+.oc-stock-alerta {
+    color: #a2671c;
+    font-weight: 650;
+}
+
+.oc-stock-disponible {
+    color: #0b694b;
+    font-weight: 650;
+}
+
+.oc-catalogo-minimo {
+    font-size: 11px;
+    color: #75847c;
+}
+
+.oc-catalogo-ventas {
+    color: #728178;
+    font-size: 11px;
+}
+
+.oc-catalogo-card-inferior {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 9px;
+    border-top: 1px solid #edf1ee;
+}
+
+.oc-catalogo-precio {
+    display: block;
+    color: #23332a;
+    font-weight: 750;
+    font-size: 15px;
+}
+
+.oc-catalogo-agregar {
+    width: 30px;
+    height: 30px;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    color: #0b694b;
+    background: #e4f1e9;
+    border-radius: 8px;
+}
+
+.oc-catalogo-seleccionado {
+    padding: 5px 8px;
+    background: #edf5f0;
+    color: #0b694b;
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 6px;
+}
+
+.oc-catalogo-paginacion {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 16px;
+    color: #62766a;
+    font-size: 13px;
+}
+
+/* COMPACTAR PARTIDAS */
+
+.oc-partida .card-body {
+    padding: 15px;
+}
+
+.oc-partida .form-label {
+    font-size: 12px;
+    margin-bottom: 5px;
+}
+
+.oc-partida .form-control,
+.oc-partida .form-select,
+.oc-partida .input-group-text {
+    font-size: 13px;
+}
+
+.oc-partida details summary {
+    cursor: pointer;
+}
+
+/* PRESUPUESTO */
+
+.oc-presupuesto {
+    margin: 20px 0;
+    padding: 14px;
+    border: 1px solid #dce6df;
+    border-radius: 12px;
+    background: #f9fbfa;
+}
+
+#ocPresupuestoDetalle {
+    margin-top: 14px;
+    color: #0b694b;
+    font-size: 13px;
+}
+
+.oc-presupuesto-barra {
+    width: 100%;
+    height: 8px;
+    margin-bottom: 10px;
+    overflow: hidden;
+    border-radius: 20px;
+    background: #e1ebe5;
+}
+
+#ocPresupuestoProgreso {
+    width: 0;
+    height: 100%;
+    background: #0b694b;
+    border-radius: 20px;
+    transition: width .25s ease;
+}
+
+#ocPresupuestoProgreso.excedido {
+    background: #b42318;
+}
+
+#ocPresupuestoDetalle.presupuesto-excedido {
+    color: #b42318;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 768px) {
+
+    .oc-catalogo-filtros {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .oc-pasos {
+        padding: 12px;
+        gap: 10px;
+    }
+
+    .oc-paso {
+        gap: 8px;
+    }
+
+    .oc-paso small {
+        display: none;
+    }
+
+    .oc-paso strong {
+        font-size: 12px;
+    }
+
+    .oc-paso-numero {
+        width: 29px;
+        height: 29px;
+    }
+
+}
+
+@media (max-width: 480px) {
+
+    #ocResultadosProducto:not([hidden]) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .oc-catalogo-card {
+        padding: 12px;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    .oc-catalogo-card,
+    #ocPresupuestoProgreso {
+        transition: none;
+    }
+
+}
+
+/* =========================================
+   CANTIDADES DIRECTAS DEL CATÁLOGO
+   ========================================= */
+
+.oc-catalogo-card {
+    cursor: default;
+}
+
+.oc-catalogo-card.seleccionado {
+    border-color: #8fbea3;
+    background: #fbfdfb;
+}
+
+.oc-cantidad-catalogo {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 34px;
+    min-width: 0;
+    height: 36px;
+    border: 1px solid #dce6df;
+    border-radius: 9px;
+    overflow: hidden;
+    background: #ffffff;
+}
+
+.oc-cantidad-btn {
+    display: grid;
+    place-items: center;
+    padding: 0;
+    border: 0;
+    background: #edf4ef;
+    color: #0b694b;
+    font-size: 14px;
+    cursor: pointer;
+    transition: background-color .15s ease;
+}
+
+.oc-cantidad-btn:hover:not(:disabled) {
+    background: #dcebe1;
+}
+
+.oc-cantidad-btn:disabled {
+    opacity: .45;
+    cursor: not-allowed;
+}
+
+.oc-cantidad-mas {
+    background: #0b694b;
+    color: #ffffff;
+}
+
+.oc-cantidad-mas:hover:not(:disabled) {
+    background: #07563d;
+}
+
+.oc-cantidad-input {
+    width: 100%;
+    min-width: 0;
+    height: 34px;
+    padding: 0 6px;
+    border: 0;
+    border-radius: 0;
+    background: #ffffff;
+    outline: none;
+    color: #23332a;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    text-align: center;
+}
+
+.oc-cantidad-input:focus {
+    background: #f4f9f6;
+    box-shadow: inset 0 0 0 2px #86bfa1;
+}
+
+.oc-cantidad-btn:focus-visible {
+    outline: 2px solid #86bfa1;
+    outline-offset: -3px;
+}
+
+.oc-otra-partida {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: #0b694b;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.oc-otra-partida:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.oc-otra-partida:disabled {
+    opacity: .45;
+}
+
+.oc-catalogo-seleccionado {
+    text-align: center;
+}
+
+@media (max-width: 480px) {
+
+    .oc-cantidad-catalogo {
+        height: 42px;
+        grid-template-columns: 42px minmax(0, 1fr) 42px;
+    }
+
+    .oc-cantidad-input {
+        height: 40px;
+        font-size: 16px;
+    }
+
+}
+
+/* =========================================
+   CATÁLOGO DE COMPRA COMPACTO
+   ========================================= */
+
+#ocResultadosProducto:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fill,
+        minmax(min(100%, 185px), 1fr)
+    );
+    gap: 8px;
+}
+
+.oc-catalogo-card {
+    gap: 6px;
+    padding: 10px;
+    border-radius: 11px;
+    min-height: 0;
+}
+
+.oc-catalogo-card-superior {
+    gap: 8px;
+    align-items: center;
+}
+
+.oc-catalogo-foto {
+    width: 38px;
+    height: 38px;
+    font-size: 17px;
+}
+
+.oc-catalogo-nombre {
+    font-size: 12px;
+    line-height: 1.35;
+    font-weight: 650;
+}
+
+.oc-catalogo-codigo {
+    font-size: 10px;
+    line-height: 1.4;
+}
+
+.oc-catalogo-datos,
+.oc-catalogo-minimo,
+.oc-catalogo-ventas {
+    font-size: 10px;
+}
+
+.oc-catalogo-card-inferior {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding-top: 7px;
+    margin-top: auto;
+}
+
+.oc-catalogo-valor {
+    flex: 1 1 52px;
+    min-width: 0;
+}
+
+.oc-catalogo-precio {
+    font-size: 13px;
+    font-weight: 750;
+    overflow-wrap: anywhere;
+}
+
+/* CONTADOR COMPACTO */
+
+.oc-cantidad-catalogo {
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr) 26px;
+    flex: 0 0 94px;
+    width: 94px;
+    height: 29px;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid #dce6df;
+    border-radius: 7px;
+    background: #ffffff;
+}
+
+.oc-cantidad-btn {
+    padding: 0;
+    font-size: 11px;
+    line-height: 1;
+}
+
+.oc-cantidad-input {
+    width: 100%;
+    min-width: 0;
+    height: 27px;
+    padding: 0 2px;
+    text-align: center;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.oc-cantidad-mas {
+    background: #e4f1e9;
+    color: #0b694b;
+}
+
+.oc-cantidad-mas:hover:not(:disabled) {
+    background: #0b694b;
+    color: #ffffff;
+}
+
+/* ACCIONES SECUNDARIAS */
+
+.oc-catalogo-extra {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.oc-catalogo-seleccionado {
+    padding: 0;
+    background: transparent;
+    color: #68796e;
+    font-size: 10px;
+}
+
+.oc-otra-partida,
+.oc-catalogo-ver {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 0;
+    border: 0;
+    background: transparent;
+    color: #0b694b;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.oc-otra-partida:hover:not(:disabled),
+.oc-catalogo-ver:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.oc-catalogo-card [hidden] {
+    display: none !important;
+}
+
+/* PANTALLAS PEQUEÑAS */
+
+@media (max-width: 768px) {
+
+    #ocResultadosProducto:not([hidden]) {
+        grid-template-columns: repeat(
+            auto-fill,
+            minmax(min(100%, 155px), 1fr)
+        );
+        gap: 7px;
+    }
+
+    .oc-catalogo-card {
+        padding: 9px;
+    }
+
+}
+
+@media (pointer: coarse) {
+
+    .oc-cantidad-catalogo {
+        grid-template-columns: 32px minmax(0, 1fr) 32px;
+        width: 106px;
+        flex-basis: 106px;
+        height: 36px;
+    }
+
+    .oc-cantidad-input {
+        height: 34px;
+        font-size: 16px;
+    }
+
+}

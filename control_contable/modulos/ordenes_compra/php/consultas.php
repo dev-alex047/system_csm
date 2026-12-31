@@ -615,20 +615,22 @@ class consultas {
                 [$this->corpId]
             );
 
-            $compradores = $this->filas(
-                "SELECT id, nombre, apellidos
-                 FROM colaboradores
-                 WHERE corp_id = ?
-                   AND eliminado = 0
-                 ORDER BY nombre, apellidos",
-                [$this->corpId]
-            );
+            $categorias = $this->filas(
+    "SELECT id, nombre
+     FROM categorias
+     WHERE corp_id = ?
+       AND tipo = 1
+       AND eliminado = 0
+       AND activo = 1
+     ORDER BY nombre, id",
+    [$this->corpId]
+);
 
+        
             return [
     "proveedores" => $proveedores,
     "almacenes" => $almacenes,
-    "compradores" => $compradores,
-
+    "categorias" => $categorias,
     "formas_pago" => array_map(
         static fn($clave, $nombre) => [
             "id" => (string)$clave,
@@ -661,114 +663,208 @@ class consultas {
     // ========================================================
 
     public function buscarProductosOrdenCompra(
-        array $data = []
-    ): array {
+    array $data = []
+): array {
 
-        return $this->operacion(function () use ($data): array {
+    return $this->operacion(function () use ($data): array {
 
-            $buscar = $this->texto($data, "buscar", 100) ?? "";
-            $modo = $this->texto($data, "modo", 20) ?? "BUSCAR";
+        $buscar = $this->texto($data, "buscar", 100) ?? "";
 
-            if (!in_array($modo, ["BUSCAR", "BARCODE"], true)) {
+        $modo = $this->texto(
+            $data,
+            "modo",
+            20
+        ) ?? "BUSCAR";
 
-                throw new InvalidArgumentException(
-                    "Modo de búsqueda inválido."
-                );
+        if (!in_array($modo, ["BUSCAR", "BARCODE"], true)) {
+
+            throw new InvalidArgumentException(
+                "Modo de búsqueda inválido."
+            );
+
+        }
+
+        $almacenId = $this->entero(
+            $data["almacen_id"] ?? 0,
+            "almacen_id",
+            1,
+            4294967295
+        );
+
+        $this->validarAlmacen($almacenId);
+
+        $categoriaId = $this->entero(
+            $data["categoria_id"] ?? 0,
+            "categoria_id",
+            0,
+            4294967295
+        );
+
+        $masVendidos = $this->entero(
+            $data["mas_vendidos"] ?? 0,
+            "mas_vendidos",
+            0,
+            1
+        );
+
+        $stockBajo = $this->entero(
+            $data["stock_bajo"] ?? 0,
+            "stock_bajo",
+            0,
+            1
+        );
+
+        $pagina = $this->entero(
+            $data["pagina"] ?? 1,
+            "pagina",
+            1,
+            100000
+        );
+
+        $limite = 24;
+
+        // VENTAS DE LOS ÚLTIMOS 30 DÍAS
+
+        $inicio = date(
+            "Y-m-d 00:00:00",
+            strtotime("-29 days")
+        );
+
+        $fin = date(
+            "Y-m-d 00:00:00",
+            strtotime("+1 day")
+        );
+
+        $from = "
+            FROM products p
+
+            LEFT JOIN categorias c
+                ON c.corp_id = p.corp_id
+               AND c.id = p.categoria_id
+               AND c.tipo = 1
+               AND c.eliminado = 0
+
+            LEFT JOIN almacen_existencias e
+                ON e.corp_id = p.corp_id
+               AND e.producto_id = p.id
+               AND e.almacen_id = ?
+
+            LEFT JOIN (
+
+                SELECT producto_id,
+                       SUM(cantidad) AS stock
+
+                FROM almacen_movimientos
+
+                WHERE corp_id = ?
+                  AND almacen_id = ?
+
+                GROUP BY producto_id
+
+            ) ex ON ex.producto_id = p.id
+
+            LEFT JOIN (
+
+                SELECT m.producto_id,
+
+                       GREATEST(
+                           0,
+                           -SUM(m.cantidad)
+                       ) AS vendidos
+
+                FROM almacen_movimientos m
+
+                INNER JOIN sales s
+                    ON s.corp_id = m.corp_id
+                   AND s.id = m.operacion_id
+
+                WHERE m.corp_id = ?
+                  AND m.almacen_id = ?
+                  AND m.operacion_tipo = 2
+
+                  AND s.eliminado = 0
+                  AND s.cancelado = 0
+                  AND s.inventario_estado = 2
+                  AND s.sale_kind IN ('NOTA', 'RAPIDA')
+
+                  AND s.created_at >= ?
+                  AND s.created_at < ?
+
+                GROUP BY m.producto_id
+
+            ) v ON v.producto_id = p.id
+
+            WHERE p.corp_id = ?
+              AND p.eliminado = 0
+              AND p.tipo_producto = 'PRODUCTO'
+        ";
+
+        $params = [
+            $almacenId,
+
+            $this->corpId,
+            $almacenId,
+
+            $this->corpId,
+            $almacenId,
+            $inicio,
+            $fin,
+
+            $this->corpId
+        ];
+
+        // BÚSQUEDA EXACTA POR CÓDIGO DE BARRAS
+
+        if ($modo === "BARCODE") {
+
+            if ($buscar === "") {
+
+                return [
+                    "productos" => [],
+                    "total" => 0,
+                    "pagina" => 1,
+                    "paginas" => 1
+                ];
 
             }
 
-            if (
-                $buscar === "" ||
-                ($modo !== "BARCODE" && mb_strlen($buscar) < 2)
-            ) {
-                return ["productos" => []];
+            $alternativo = $buscar;
+
+            if (preg_match('/^\d{12}$/D', $buscar)) {
+
+                $alternativo = "0" . $buscar;
+
+            } elseif (preg_match('/^0\d{12}$/D', $buscar)) {
+
+                $alternativo = substr($buscar, 1);
+
             }
 
-            $sql = "SELECT id, code, name, barcode,
-                           description, unit, image_path,
-                           categoria_id, tipo_producto,
-                           modo_precio, public_price,
+            $from .= "
+                AND (
+                    p.barcode = ?
+                    OR p.barcode = ?
+                )
+            ";
 
-                           public_price AS precio_venta_referencia,
+            $params[] = $buscar;
+            $params[] = $alternativo;
 
-                           tipo_iva, tasa_iva,
-                           tipo_ieps, valor_ieps,
-                           precios_incluyen_impuestos,
+        } else {
 
-                           1 AS precio_variable,
+            // BÚSQUEDA GENERAL
 
-                           CASE
-
-                               WHEN modo_precio = 'ESPECIAL'
-                                   THEN NULL
-
-                               WHEN public_price IS NULL
-                                   OR public_price <= 0
-                                   THEN NULL
-
-                               WHEN COALESCE(valor_ieps, 0) > 0
-                                   THEN NULL
-
-                               WHEN tipo_iva = 'EXENTO'
-                                   THEN public_price
-
-                               WHEN tipo_iva = 'TASA'
-                                   AND tasa_iva = 0
-                                   THEN public_price
-
-                               WHEN tipo_iva = 'TASA'
-                                   AND tasa_iva BETWEEN 0 AND 100
-                                   AND precios_incluyen_impuestos = 0
-                                   THEN public_price
-
-                               WHEN tipo_iva = 'TASA'
-                                   AND tasa_iva BETWEEN 0 AND 100
-                                   AND precios_incluyen_impuestos = 1
-                                   THEN ROUND(
-                                       CAST(public_price AS DECIMAL(20,8)) /
-                                       (1 + tasa_iva / 100),
-                                       8
-                                   )
-
-                               ELSE NULL
-
-                           END AS costo_sugerido
-
-                    FROM products
-
-                    WHERE corp_id = ?
-                      AND eliminado = 0";
-
-            $params = [$this->corpId];
-
-            if ($modo === "BARCODE") {
-
-                $alternativo = $buscar;
-
-                if (preg_match('/^\d{12}$/D', $buscar)) {
-
-                    $alternativo = "0" . $buscar;
-
-                } elseif (preg_match('/^0\d{12}$/D', $buscar)) {
-
-                    $alternativo = substr($buscar, 1);
-
-                }
-
-                $sql .= " AND (barcode = ? OR barcode = ?)";
-
-                $params[] = $buscar;
-                $params[] = $alternativo;
-
-            } else {
+            if ($buscar !== "") {
 
                 $patron = $this->buscarPatron($buscar);
 
-                $sql .= " AND (
-                    name LIKE ? ESCAPE '!'
-                    OR code LIKE ? ESCAPE '!'
-                    OR barcode LIKE ? ESCAPE '!'
-                )";
+                $from .= "
+                    AND (
+                        p.name LIKE ? ESCAPE '!'
+                        OR p.code LIKE ? ESCAPE '!'
+                        OR p.barcode LIKE ? ESCAPE '!'
+                    )
+                ";
 
                 array_push(
                     $params,
@@ -779,15 +875,193 @@ class consultas {
 
             }
 
-            $sql .= " ORDER BY name, id LIMIT 50";
+            // FILTRAR CATEGORÍA
 
-            return [
-                "productos" => $this->filas($sql, $params)
-            ];
+            if ($categoriaId > 0) {
 
-        }, "Productos consultados correctamente.");
+                $from .= " AND p.categoria_id = ?";
+                $params[] = $categoriaId;
 
-    }
+            }
+
+            // FILTRAR PRODUCTOS CON VENTAS
+
+            if ($masVendidos === 1) {
+
+                $from .= "
+                    AND COALESCE(v.vendidos, 0) > 0
+                ";
+
+            }
+
+            // FILTRAR PRODUCTOS POR STOCK MÍNIMO
+
+            if ($stockBajo === 1) {
+
+                $from .= "
+                    AND COALESCE(ex.stock, 0) <=
+                        COALESCE(
+                            e.stock_minimo,
+                            p.min_stock,
+                            0
+                        )
+                ";
+
+            }
+
+        }
+
+        // PAGINACIÓN
+
+        $registro = $this->fila(
+            "SELECT COUNT(*) AS total " . $from,
+            $params
+        );
+
+        $total = (int)($registro["total"] ?? 0);
+
+        $paginas = max(
+            1,
+            (int)ceil($total / $limite)
+        );
+
+        $pagina = min($pagina, $paginas);
+
+        $offset = ($pagina - 1) * $limite;
+
+        // PRIORIZAR RESULTADOS
+
+        $orden = "p.name ASC, p.id ASC";
+
+        if ($modo !== "BARCODE") {
+
+            if ($masVendidos === 1) {
+
+                $orden = "
+                    COALESCE(v.vendidos, 0) DESC,
+                    p.name ASC,
+                    p.id ASC
+                ";
+
+            } elseif ($stockBajo === 1) {
+
+                $orden = "
+                    (
+                        COALESCE(e.stock_minimo, p.min_stock, 0)
+                        - COALESCE(ex.stock, 0)
+                    ) DESC,
+                    p.name ASC,
+                    p.id ASC
+                ";
+
+            }
+
+        }
+
+        $sql = "
+            SELECT
+                p.id,
+                p.code,
+                p.name,
+                p.barcode,
+                p.description,
+                p.unit,
+                p.image_path,
+
+                p.categoria_id,
+                c.nombre AS categoria_nombre,
+
+                p.tipo_producto,
+                p.modo_precio,
+                p.public_price,
+
+                p.public_price AS precio_venta_referencia,
+
+                p.tipo_iva,
+                p.tasa_iva,
+                p.tipo_ieps,
+                p.valor_ieps,
+                p.precios_incluyen_impuestos,
+
+                1 AS precio_variable,
+
+                COALESCE(ex.stock, 0) AS stock,
+
+                COALESCE(
+                    e.stock_minimo,
+                    p.min_stock,
+                    0
+                ) AS stock_minimo,
+
+                COALESCE(v.vendidos, 0) AS vendidos,
+
+                CASE
+
+                    WHEN COALESCE(ex.stock, 0) <= 0
+                        THEN 'AGOTADO'
+
+                    WHEN COALESCE(ex.stock, 0) <=
+                        COALESCE(e.stock_minimo, p.min_stock, 0)
+                        THEN 'BAJO'
+
+                    ELSE 'DISPONIBLE'
+
+                END AS estado_stock,
+
+                CASE
+
+                    WHEN p.modo_precio = 'ESPECIAL'
+                        THEN NULL
+
+                    WHEN p.public_price IS NULL
+                        OR p.public_price <= 0
+                        THEN NULL
+
+                    WHEN COALESCE(p.valor_ieps, 0) > 0
+                        THEN NULL
+
+                    WHEN p.tipo_iva = 'EXENTO'
+                        THEN p.public_price
+
+                    WHEN p.tipo_iva = 'TASA'
+                        AND p.tasa_iva = 0
+                        THEN p.public_price
+
+                    WHEN p.tipo_iva = 'TASA'
+                        AND p.tasa_iva BETWEEN 0 AND 100
+                        AND p.precios_incluyen_impuestos = 0
+                        THEN p.public_price
+
+                    WHEN p.tipo_iva = 'TASA'
+                        AND p.tasa_iva BETWEEN 0 AND 100
+                        AND p.precios_incluyen_impuestos = 1
+                        THEN ROUND(
+                            CAST(p.public_price AS DECIMAL(20,8))
+                            / (1 + p.tasa_iva / 100),
+                            8
+                        )
+
+                    ELSE NULL
+
+                END AS costo_sugerido
+
+            " . $from . "
+
+            ORDER BY " . $orden . "
+
+            LIMIT " . $limite . "
+            OFFSET " . $offset;
+
+        return [
+            "productos" => $this->filas($sql, $params),
+            "total" => $total,
+            "pagina" => $pagina,
+            "paginas" => $paginas
+        ];
+
+    }, "Productos consultados correctamente.");
+
+}
 
     private function producto(int $id): array {
 
@@ -1427,33 +1701,28 @@ class consultas {
     // PREPARAR LA ORDEN DE COMPRA
     // ========================================================
 
-    private function prepararOrden(array $data): array {
+    private function prepararOrden(array $data, bool $guardar = true): array {
 
         $proveedor = $this->entero(
-            $data["proveedor_id"] ?? 0,
-            "proveedor_id",
-            1
-        );
+    $data["proveedor_id"] ?? 0,
+    "proveedor_id",
+    $guardar ? 1 : 0
+);
 
-        $almacen = $this->entero(
-            $data["almacen_id"] ?? 0,
-            "almacen_id",
-            1,
-            4294967295
-        );
+$almacen = $this->entero(
+    $data["almacen_id"] ?? 0,
+    "almacen_id",
+    1,
+    4294967295
+);
 
-        $comprador = $this->entero(
-            $data["comprador_id"] ?? 0,
-            "comprador_id",
-            0,
-            4294967295
-        );
+if ($proveedor > 0) {
 
-        $this->validarProveedor($proveedor);
+    $this->validarProveedor($proveedor);
 
-        $almacenDatos = $this->validarAlmacen($almacen);
+}
 
-        $this->validarComprador($comprador);
+$almacenDatos = $this->validarAlmacen($almacen);
 
         $empresa = $this->empresa();
 
@@ -1637,12 +1906,41 @@ $diasCredito = $condicion === "CREDITO"
 
         }
 
+        // PRESUPUESTO OPCIONAL DE LA COMPRA
+
+$presupuesto = null;
+
+$presupuestoEntrada = $this->texto(
+    $data,
+    "presupuesto",
+    11
+);
+
+if ($presupuestoEntrada !== null) {
+
+    $presupuestoCentavos = $this->centavos(
+        $presupuestoEntrada
+    );
+
+    if ($presupuestoCentavos <= 0) {
+
+        throw new InvalidArgumentException(
+            "El presupuesto debe ser mayor que cero."
+        );
+
+    }
+
+    $presupuesto = $this->importe(
+        $presupuestoCentavos
+    );
+
+}
+
         $campos = [
 
             "proveedor_id" => $proveedor,
             "sucursal_id" => $almacenDatos["sucursal_id"],
             "almacen_id" => $almacen,
-            "comprador_id" => $comprador ?: null,
 
             "titulo" => $this->texto($data, "titulo", 200),
             "referencia" => $this->texto($data, "referencia", 100),
@@ -1667,6 +1965,7 @@ $diasCredito = $condicion === "CREDITO"
             "retencion_isr" => "0.00",
 
             "total" => $this->importe($total),
+            "presupuesto" => $presupuesto,
 
             "condicion_pago" => $condicion,
 "tipo_pago" => $tipoPago,
@@ -2352,7 +2651,10 @@ if ($estado !== "REGISTRADA") {
 
 }
 
-            $calculo = $this->prepararOrden($datos);
+            $calculo = $this->prepararOrden(
+    $datos,
+    $guardar
+);
 
             $campos = $calculo["campos"];
 
@@ -2388,6 +2690,7 @@ if ($estado !== "REGISTRADA") {
                     "retencion_isr" => $campos["retencion_isr"],
 
                     "total" => $campos["total"],
+                    "presupuesto" => $campos["presupuesto"],
 
                     "huella_calculo" => $huellaCalculo
 
@@ -2417,6 +2720,22 @@ if ($estado !== "REGISTRADA") {
                 );
 
             }
+
+            // CONFIRMAR EXCESO DE PRESUPUESTO
+
+if (
+    $campos["presupuesto"] !== null &&
+    $calculo["total_centavos"] >
+        $this->centavos($campos["presupuesto"]) &&
+    ($datos["confirmar_exceso"] ?? 0) !== 1
+) {
+
+    throw new InvalidArgumentException(
+        "El total supera el presupuesto. " .
+        "Confirma el exceso antes de continuar."
+    );
+
+}
 
             if ($edicion) {
 
@@ -2486,6 +2805,7 @@ if ($estado !== "REGISTRADA") {
 
                 $campos["corp_id"] = $this->corpId;
                 $campos["usuario_id"] = $this->usuarioOperador;
+                $campos["comprador_id"] = null;
 
                 $campos["fecha_alta"] = $ahora;
 
