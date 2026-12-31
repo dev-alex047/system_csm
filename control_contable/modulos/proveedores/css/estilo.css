@@ -1,23 +1,590 @@
-html,
+/* =========================================
+   SM CORP - CATÁLOGO DE PROVEEDORES
+   ========================================= */
+
+:root {
+    --verde: #0b694b;
+    --verde-hover: #07563d;
+    --verde-suave: #e7f3ec;
+
+    --fondo: #f4f7f5;
+    --blanco: #ffffff;
+    --texto: #23332a;
+    --texto-secundario: #697a71;
+    --borde: #dce6df;
+
+    --peligro: #b42318;
+    --peligro-suave: #fff1f0;
+
+    --radio: 14px;
+
+    --sombra: 0 3px 14px rgba(25, 48, 36, .035);
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    width: 100%;
+    min-width: 0;
+    scrollbar-color: #ccd8d0 transparent;
+    scrollbar-width: thin;
+}
+
 body {
     width: 100%;
     min-width: 0;
     margin: 0;
-    background: transparent;
+    background: var(--fondo);
+    color: var(--texto);
+    font-family: system-ui, -apple-system, BlinkMacSystemFont,
+                 "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
 }
+
+[hidden] {
+    display: none !important;
+}
+
+button,
+input,
+select,
+textarea {
+    font: inherit;
+}
+
+a {
+    color: var(--verde);
+    text-decoration: none;
+}
+
+/* CONTENEDOR PRINCIPAL */
 
 .contenedor {
     width: 100%;
     min-width: 0;
-    margin: 0;
+    margin: 0 auto;
     padding: 24px;
-    box-sizing: border-box;
 }
 
-@media (max-width: 575.98px) {
+/* ENCABEZADOS */
+
+.encabezado,
+.contenedor > header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 22px;
+}
+
+h1 {
+    margin: 0;
+    font-size: 25px;
+    font-weight: 750;
+    letter-spacing: -.6px;
+    line-height: 1.3;
+}
+
+h2 {
+    margin: 0 0 16px;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+h3 {
+    font-size: 15px;
+    font-weight: 650;
+}
+
+p {
+    margin: 5px 0 0;
+}
+
+.encabezado p {
+    color: var(--texto-secundario);
+    font-size: 14px;
+}
+
+/* BOTONES */
+
+.btn,
+button,
+#btnNuevoProveedor {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 42px;
+    padding: 10px 16px;
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    background: var(--blanco);
+    color: var(--texto);
+    font-weight: 600;
+    font-size: 14px;
+    line-height: 1.3;
+    text-decoration: none;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+        background-color .18s ease,
+        border-color .18s ease,
+        color .18s ease,
+        box-shadow .18s ease;
+}
+
+.btn:hover,
+button:hover {
+    background: #edf3ef;
+}
+
+.btn-primario,
+.btn-principal,
+#btnNuevoProveedor,
+button[type="submit"] {
+    background: var(--verde);
+    border-color: var(--verde);
+    color: var(--blanco);
+}
+
+.btn-primario:hover,
+.btn-principal:hover,
+#btnNuevoProveedor:hover,
+button[type="submit"]:hover {
+    background: var(--verde-hover);
+    border-color: var(--verde-hover);
+    color: var(--blanco);
+}
+
+.btn-secundario {
+    border-color: var(--borde);
+    background: var(--blanco);
+    color: var(--verde);
+}
+
+.btn-secundario:hover {
+    background: var(--verde-suave);
+    border-color: #b8d6c5;
+}
+
+.btn-peligro {
+    background: var(--blanco);
+    border-color: #efcecb;
+    color: var(--peligro);
+}
+
+.btn-peligro:hover {
+    background: var(--peligro-suave);
+    border-color: #e7aaa5;
+}
+
+.btn-compacto {
+    min-height: 34px;
+    padding: 7px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+}
+
+button:disabled,
+.btn:disabled,
+[aria-disabled="true"] {
+    opacity: .45;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+/* CAMPOS DE FORMULARIOS */
+
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 13px;
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    background: var(--blanco);
+    color: var(--texto);
+    outline: none;
+    transition:
+        border-color .18s ease,
+        box-shadow .18s ease;
+}
+
+input::placeholder,
+textarea::placeholder {
+    color: #87938c;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+    border-color: #70b798 !important;
+    box-shadow: 0 0 0 3px rgba(11, 105, 75, .09);
+}
+
+button:focus-visible,
+a:focus-visible {
+    outline: 3px solid #86c5a6;
+    outline-offset: 3px;
+}
+
+input:disabled,
+input[readonly],
+textarea:disabled,
+select:disabled {
+    background: #f0f3f1;
+    color: var(--texto-secundario);
+}
+
+textarea {
+    min-height: 100px;
+    resize: vertical;
+}
+
+label {
+    display: block;
+    margin-bottom: 7px;
+    font-size: 13px;
+    font-weight: 650;
+    color: var(--texto);
+}
+
+/* BUSCADOR */
+
+#formBuscarProveedor {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0 0 18px;
+}
+
+#buscarProveedor {
+    flex: 1;
+    min-width: 0;
+    max-width: 460px;
+}
+
+/* TABLA DE PROVEEDORES */
+
+.tabla-responsive,
+.tabla-contenedor,
+div:has(> table) {
+    width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    border: 1px solid var(--borde);
+    border-radius: var(--radio);
+    background: var(--blanco);
+    box-shadow: var(--sombra);
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    border-spacing: 0;
+    background: var(--blanco);
+    font-size: 13px;
+    text-align: left;
+}
+
+thead {
+    background: #eef3f0;
+}
+
+thead th {
+    padding: 15px 13px;
+    text-align: left;
+    vertical-align: middle;
+    font-size: 12px;
+    font-weight: 700;
+    color: #52675b;
+    border-bottom: 1px solid var(--borde);
+}
+
+tbody td {
+    padding: 16px 13px;
+    border-bottom: 1px solid #e9eeeb;
+    color: var(--texto);
+    vertical-align: middle;
+    overflow-wrap: anywhere;
+}
+
+tbody tr:last-child td {
+    border-bottom: 0;
+}
+
+tbody tr {
+    transition: background-color .15s ease;
+}
+
+tbody tr:hover {
+    background: #f7faf8;
+}
+
+table th:first-child,
+table td:first-child {
+    padding-left: 18px;
+}
+
+table th:last-child,
+table td:last-child {
+    padding-right: 18px;
+}
+
+table td strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.45;
+    color: var(--texto);
+}
+
+.nombre-secundario {
+    display: block;
+    margin-top: 5px;
+    font-size: 12px;
+    font-weight: 400;
+    color: var(--texto-secundario);
+    line-height: 1.45;
+}
+
+table:has(#listadoProveedores) {
+    table-layout: fixed;
+    min-width: 820px;
+}
+
+table:has(#listadoProveedores) th:nth-child(1) {
+    width: 27%;
+}
+
+table:has(#listadoProveedores) th:nth-child(2) {
+    width: 14%;
+}
+
+table:has(#listadoProveedores) th:nth-child(3) {
+    width: 11%;
+}
+
+table:has(#listadoProveedores) th:nth-child(4) {
+    width: 12%;
+}
+
+table:has(#listadoProveedores) th:nth-child(5) {
+    width: 22%;
+}
+
+table:has(#listadoProveedores) th:nth-child(6) {
+    width: 14%;
+}
+
+/* ACCIONES DE LA TABLA */
+
+.acciones-tabla {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.estado {
+    padding: 40px 20px !important;
+    text-align: center;
+    color: var(--texto-secundario);
+}
+
+/* PAGINACIÓN */
+
+.paginacion,
+footer:has(#numeroPagina),
+div:has(> #paginaAnterior) {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.paginacion,
+footer:has(#numeroPagina) {
+    justify-content: space-between;
+    margin-top: 18px;
+}
+
+#totalProveedores {
+    color: var(--texto-secundario);
+    font-size: 13px;
+    font-weight: 500;
+}
+
+#numeroPagina {
+    padding: 0 5px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+#paginaAnterior,
+#paginaSiguiente {
+    min-height: 36px;
+    padding: 8px 13px;
+    font-size: 12px;
+}
+
+/* TARJETAS Y FORMULARIO DE REGISTRO */
+
+.tarjeta,
+.panel,
+.seccion-formulario,
+fieldset {
+    min-width: 0;
+    margin: 0 0 18px;
+    padding: 22px;
+    border: 1px solid var(--borde);
+    border-radius: var(--radio);
+    background: var(--blanco);
+    box-shadow: var(--sombra);
+}
+
+fieldset legend {
+    width: auto;
+    padding: 0 8px;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--texto);
+}
+
+.grid-formulario,
+.form-grid,
+.formulario-grid,
+.campos {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+}
+
+.campo {
+    min-width: 0;
+}
+
+.campo-completo {
+    grid-column: 1 / -1;
+}
+
+.acciones-formulario {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 22px;
+}
+
+/* MENSAJES */
+
+.mensaje:not(:empty),
+#mensajeProveedores:not(:empty),
+#mensajeProveedor:not(:empty) {
+    margin: 0 0 16px;
+    padding: 13px 16px;
+    border: 1px solid var(--borde);
+    border-radius: 10px;
+    background: var(--verde-suave);
+    color: var(--verde);
+    font-size: 13px;
+}
+
+.mensaje.error,
+#mensajeProveedores.error,
+#mensajeProveedor.error {
+    background: var(--peligro-suave);
+    border-color: #efcecb;
+    color: var(--peligro);
+}
+
+.mensaje:empty {
+    display: none;
+}
+
+/* DISPOSITIVOS MÓVILES */
+
+@media (max-width: 768px) {
+
+    .contenedor {
+        padding: 16px;
+    }
+
+    h1 {
+        font-size: 22px;
+    }
+
+    .encabezado,
+    .contenedor > header {
+        gap: 12px;
+        margin-bottom: 18px;
+    }
+
+    .grid-formulario,
+    .form-grid,
+    .formulario-grid,
+    .campos {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .tarjeta,
+    .panel,
+    .seccion-formulario,
+    fieldset {
+        padding: 16px;
+    }
+
+    .acciones-formulario {
+        flex-wrap: wrap;
+    }
+
+}
+
+@media (max-width: 480px) {
 
     .contenedor {
         padding: 14px;
+    }
+
+    #btnNuevoProveedor {
+        width: 100%;
+    }
+
+    #formBuscarProveedor {
+        flex-wrap: wrap;
+    }
+
+    #buscarProveedor {
+        flex-basis: 100%;
+        max-width: none;
+    }
+
+    #formBuscarProveedor button {
+        width: 100%;
+    }
+
+    .acciones-formulario > .btn,
+    .acciones-formulario > button {
+        flex: 1;
+    }
+
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+    *,
+    *::before,
+    *::after {
+        transition: none !important;
     }
 
 }
