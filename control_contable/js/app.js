@@ -7762,8 +7762,6 @@ function abrirNuevaCategoriaEgreso() {
 
         title: "Nueva categoría de gasto",
 
-        text: "Agrega un concepto para reutilizarlo en tus próximos egresos.",
-
         input: "text",
 
         inputLabel: "Nombre de la categoría",
