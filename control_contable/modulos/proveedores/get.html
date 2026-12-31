@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <title>Proveedores | SM Corp</title>
+
+    <link rel="stylesheet" href="css/estilo.css">
+
+    <script src="js/comun.js" defer></script>
+    <script src="js/get.js" defer></script>
+
+</head>
+
+<body>
+
+    <main class="contenedor">
+
+        <header class="encabezado">
+
+            <h1>Catálogo de proveedores</h1>
+
+            <a href="set.html"
+               id="btnNuevoProveedor"
+               class="btn btn-primario">
+
+                + Nuevo proveedor
+
+            </a>
+
+        </header>
+
+        <section class="tarjeta">
+
+            <form id="formBuscarProveedor"
+                  class="barra-busqueda">
+
+                <input type="search"
+                       id="buscarProveedor"
+                       maxlength="100"
+                       placeholder="Nombre, RFC o contacto"
+                       aria-label="Buscar proveedores"
+                       autocomplete="off">
+
+                <button type="submit"
+                        class="btn btn-secundario">
+                    Buscar
+                </button>
+
+            </form>
+
+            <div id="mensajeProveedores"
+                 class="mensaje"
+                 role="status"
+                 aria-live="polite"
+                 hidden>
+            </div>
+
+            <div class="tabla-responsive">
+
+                <table>
+
+                    <thead>
+
+                        <tr>
+                            <th>Proveedor</th>
+                            <th>RFC</th>
+                            <th>Contacto</th>
+                            <th>Teléfono</th>
+                            <th>Correo electrónico</th>
+                            <th>Acciones</th>
+                        </tr>
+
+                    </thead>
+
+                    <tbody id="listadoProveedores">
+
+                        <tr>
+
+                            <td colspan="6" class="estado">
+                                Cargando proveedores...
+                            </td>
+
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+            <footer class="paginacion">
+
+                <span id="totalProveedores"></span>
+
+                <div class="controles-paginacion">
+
+                    <button type="button"
+                            id="paginaAnterior"
+                            class="btn btn-secundario"
+                            disabled>
+                        Anterior
+                    </button>
+
+                    <span id="numeroPagina">1 / 1</span>
+
+                    <button type="button"
+                            id="paginaSiguiente"
+                            class="btn btn-secundario"
+                            disabled>
+                        Siguiente
+                    </button>
+
+                </div>
+
+            </footer>
+
+        </section>
+
+    </main>
+
+</body>
+
+</html>

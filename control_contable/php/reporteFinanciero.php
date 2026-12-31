@@ -1837,13 +1837,75 @@ private function seccionDetalleReporte(
         [1]
     );
 
-    $finTabla = $this->GetY();
+        $finTabla = $this->GetY();
+
+    // DIMENSIONES DEL PANEL
+
+    $panelX = 132;
+    $panelY = $y;
+    $panelW = 68;
+    $panelH = max(56, $finTabla - $y);
+
+    // FONDO SOMBREADO
+
+    $this->SetFillColor(240, 245, 249);
+
+    $this->Rect(
+        $panelX,
+        $panelY,
+        $panelW,
+        $panelH,
+        "F"
+    );
+
+    // FONDO DEL ENCABEZADO
+
+    $this->SetFillColor(220, 233, 239);
+
+    $this->Rect(
+        $panelX,
+        $panelY,
+        $panelW,
+        7,
+        "F"
+    );
+
+    // BORDE DEL PANEL
+
+    $this->SetDrawColor(209, 223, 231);
+    $this->SetLineWidth(0.2);
+
+    $this->Rect(
+        $panelX,
+        $panelY,
+        $panelW,
+        $panelH,
+        "D"
+    );
+
+    // TÍTULO DE LA GRÁFICA
+
+    $this->SetXY($panelX, $panelY);
+
+    $this->SetFont("Arial", "B", 9);
+    $this->SetTextColor(10, 105, 73);
+
+    $this->Cell(
+        $panelW,
+        7,
+        $this->texto("Comportamiento"),
+        0,
+        0,
+        "C"
+    );
+
+    // GRÁFICA CON MÁRGENES INTERNOS
 
     $this->graficaColumnas(
-        132,
-        $y,
-        68,
-        56,
+        $panelX + 4,
+        $panelY + 8,
+        $panelW - 8,
+        $panelH - 10,
         [
             [
                 "nombre" => "Ingresos",
@@ -1858,9 +1920,11 @@ private function seccionDetalleReporte(
         ]
     );
 
+    // CONTINUAR DEBAJO DEL RESUMEN
+
     $this->SetXY(
         15,
-        max($finTabla, $y + 56) + 3
+        max($finTabla, $panelY + $panelH) + 3
     );
 
     $this->parrafo(

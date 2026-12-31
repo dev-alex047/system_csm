@@ -5484,3 +5484,111 @@ body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--
         transition: none !important;
     }
 }
+
+/* =========================================
+   ADMINISTRACIÓN DE PROVEEDORES
+   ========================================= */
+
+#modalProveedores .modal-content {
+    height: min(86vh, 900px);
+    height: min(86dvh, 900px);
+    border: 1px solid #dce6df;
+    border-radius: 24px;
+    background: #ffffff;
+    overflow: hidden;
+    box-shadow: 0 24px 80px rgba(25, 48, 36, .16);
+}
+
+#modalProveedores .modal-header {
+    flex-shrink: 0;
+    padding: 18px 24px;
+    border-bottom: 1px solid #e0e8e3;
+    background: #ffffff;
+}
+
+.proveedores-modal-encabezado {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-width: 0;
+}
+
+.proveedores-modal-icono {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 48px;
+    height: 48px;
+    border-radius: 14px;
+    background: #e7f3ec;
+    color: #0b694b;
+    font-size: 23px;
+}
+
+#tituloModalProveedores {
+    margin: 0;
+    color: #23332a;
+    font-size: 20px;
+    font-weight: 700;
+}
+
+.proveedores-modal-descripcion {
+    margin-top: 3px;
+    color: #6b7b72;
+    font-size: 13px;
+}
+
+#modalProveedores .modal-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #f4f7f5;
+}
+
+#iframeProveedores {
+    display: block;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+
+@media (min-width: 576px) {
+
+    #modalProveedores .modal-dialog {
+        width: calc(100% - 32px);
+        max-width: 1320px;
+        margin-left: auto;
+        margin-right: auto;
+    }
+
+}
+
+@media (max-width: 575.98px) {
+
+    #modalProveedores .modal-content {
+        height: 100%;
+        border: 0;
+        border-radius: 0;
+    }
+
+    #modalProveedores .modal-header {
+        padding: 14px 16px;
+    }
+
+    .proveedores-modal-icono {
+        width: 42px;
+        height: 42px;
+        font-size: 20px;
+    }
+
+    #tituloModalProveedores {
+        font-size: 18px;
+    }
+
+}

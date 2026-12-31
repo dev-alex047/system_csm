@@ -6220,6 +6220,231 @@ $stmt = $this->ejecutarSqlVenta(
     return $json;
 }
 
+private function categoriasHistoricasEgreso(): array {
+
+    return [
+        "PROVEEDORES" => "Proveedores / Materiales",
+        "COMBUSTIBLE" => "Combustible",
+        "MANTENIMIENTO" => "Reparaciones / Mantenimiento",
+        "OPERATIVOS" => "Gastos operativos varios"
+    ];
+}
+
+private function catalogoCategoriasEgreso(): array {
+
+    $categorias = [];
+
+    $registros = $this->filasCosteo(
+        "SELECT id, nombre
+         FROM categorias
+         WHERE corp_id = ?
+           AND tipo = 5
+           AND activo = 1
+           AND eliminado = 0
+         ORDER BY nombre ASC, id ASC",
+        [$this->corpClientes()]
+    );
+
+    foreach ($registros as $registro) {
+
+        $codigo = "CAT_" . $registro["id"];
+
+        $categorias[$codigo] = $registro["nombre"];
+    }
+
+    return $categorias;
+}
+
+public function guardarCategoriaEgreso(array $data): array {
+
+    $bloqueo = null;
+
+    if (!$this->conn) {
+
+        return [
+            "status" => "error",
+            "answer" => "No hay conexión con MySQL.",
+            "code" => 500
+        ];
+    }
+
+    try {
+
+        $corp = $this->corpClientes();
+
+        $nombre = $data["nombre"] ?? "";
+
+        if (
+            !is_string($nombre) ||
+            strlen($nombre) > 500 ||
+            !preg_match('//u', $nombre)
+        ) {
+
+            throw new InvalidArgumentException(
+                "El nombre de la categoría no es válido."
+            );
+        }
+
+        $nombre = trim(
+            preg_replace('/\s+/u', ' ', $nombre)
+        );
+
+        if (
+            mb_strlen($nombre, "UTF-8") < 2 ||
+            mb_strlen($nombre, "UTF-8") > 60 ||
+            preg_match('/\p{C}/u', $nombre)
+        ) {
+
+            throw new InvalidArgumentException(
+                "Escribe un nombre válido de 2 a 60 caracteres."
+            );
+        }
+
+        // BLOQUEAR REGISTROS SIMULTÁNEOS
+
+$claveBloqueo = "csm_cat_eg_" . substr(
+    hash("sha256", $corp),
+    0,
+    40
+);
+
+$lock = $this->filaCosteo(
+    "SELECT GET_LOCK(?, 8) AS obtenido",
+    [$claveBloqueo]
+);
+
+if ((int)($lock["obtenido"] ?? 0) !== 1) {
+
+    throw new UnexpectedValueException(
+        "El catálogo está ocupado. Intenta nuevamente."
+    );
+}
+
+$bloqueo = $claveBloqueo;
+
+// VERIFICAR SI LA CATEGORÍA YA EXISTE
+
+$registro = $this->filaCosteo(
+    "SELECT id, nombre, activo
+     FROM categorias
+     WHERE corp_id = ?
+       AND tipo = 5
+       AND nombre = ?
+       AND eliminado = 0
+     ORDER BY id ASC
+     LIMIT 1",
+    [
+        $corp,
+        $nombre
+    ]
+);
+
+if ($registro) {
+
+    if ((int)$registro["activo"] !== 1) {
+
+        throw new InvalidArgumentException(
+            "Ya existe una categoría con ese nombre, pero está inactiva."
+        );
+    }
+
+    $id = (int)$registro["id"];
+
+} else {
+
+    $stmt = $this->ejecutarSqlVenta(
+        "INSERT INTO categorias (
+            corp_id,
+            tipo,
+            nombre,
+            descripcion,
+            perfil_presentacion,
+            imagen,
+            activo,
+            eliminado,
+            fecha_alta
+        ) VALUES (
+            ?,
+            5,
+            ?,
+            NULL,
+            'NORMAL',
+            NULL,
+            1,
+            0,
+            NOW()
+        )",
+        "ss",
+        [
+            $corp,
+            $nombre
+        ]
+    );
+
+    $id = (int)$this->conn->insert_id;
+
+    $stmt->close();
+
+    if ($id <= 0) {
+
+        throw new RuntimeException(
+            "No fue posible obtener el identificador."
+        );
+    }
+}
+
+$codigo = "CAT_" . $id;
+
+        $categorias = $this->catalogoCategoriasEgreso();
+
+        if (!isset($categorias[$codigo])) {
+
+            throw new RuntimeException(
+                "No fue posible recuperar la categoría."
+            );
+        }
+
+        return [
+            "status" => "ok",
+            "answer" => "Categoría disponible correctamente.",
+            "results" => [
+                "codigo" => $codigo,
+                "nombre" => $categorias[$codigo],
+                "categorias" => $categorias
+            ],
+            "code" => 200
+        ];
+
+    } catch (InvalidArgumentException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 400
+        ];
+
+    } catch (UnexpectedValueException $e) {
+
+        return [
+            "status" => "warning",
+            "answer" => $e->getMessage(),
+            "code" => 409
+        ];
+
+    } catch (Throwable $e) {
+
+        return [
+            "status" => "error",
+            "answer" => "No fue posible guardar la categoría.",
+            "code" => 500
+        ];
+
+    } finally {
+
+        $this->valeLiberar($bloqueo);
+    }
+}
+
 public function getEgresos() {
     $json = [];
 
@@ -6259,10 +6484,37 @@ public function getEgresos() {
 
         $json["status"] = "ok";
         $json["answer"] = "Egresos consultados correctamente.";
-        $json["results"] = [
-            "cajas" => $cajas,
-            "egresos" => $egresos
-        ];
+        $categorias = $this->catalogoCategoriasEgreso();
+        $historicas = $this->categoriasHistoricasEgreso();
+
+foreach ($egresos as &$egreso) {
+
+    $codigo = (string)(
+        $egreso["expense_category"] ?? ""
+    );
+
+    $nombreHistorico = trim(
+        (string)($egreso["note"] ?? "")
+    );
+
+    $egreso["categoria_nombre"] = $categorias[$codigo] ?? $historicas[$codigo] ?? $codigo;
+
+    if (
+        strpos($codigo, "CAT_") === 0 &&
+        $nombreHistorico !== ""
+    ) {
+
+        $egreso["categoria_nombre"] = $nombreHistorico;
+    }
+}
+
+unset($egreso);
+
+$json["results"] = [
+    "cajas" => $cajas,
+    "egresos" => $egresos,
+    "categorias" => $categorias
+];
         $json["code"] = 200;
 
     } catch (Throwable $e) {
@@ -6300,12 +6552,7 @@ public function guardarEgreso($data) {
             $montoCentavos = $this->centavosVenta(isset($data["monto"]) ? $data["monto"] : "");
             $idCaja = isset($data["caja_id"]) ? (int)$data["caja_id"] : 0;
 
-            $categorias = [
-                "PROVEEDORES" => "Proveedores / Materiales",
-                "COMBUSTIBLE" => "Combustible",
-                "MANTENIMIENTO" => "Reparaciones / Mantenimiento",
-                "OPERATIVOS" => "Gastos operativos varios"
-            ];
+            $categorias = $this->catalogoCategoriasEgreso();
 
             if (!preg_match('/^[a-f0-9]{32}$/D', $token)) {
                 throw new InvalidArgumentException("Identificador de solicitud inválido.");
@@ -13377,6 +13624,44 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
                 $copiar
             );
 
+            // INICIALIZAR CATEGORÍAS DE EGRESOS
+
+$stmt = $this->ejecutarSqlVenta(
+    "INSERT INTO categorias (
+        corp_id,
+        tipo,
+        nombre,
+        descripcion,
+        perfil_presentacion,
+        imagen,
+        activo,
+        eliminado,
+        fecha_alta
+    )
+    SELECT
+        ?,
+        5,
+        nombre,
+        descripcion,
+        'NORMAL',
+        NULL,
+        1,
+        0,
+        NOW()
+    FROM categorias
+    WHERE corp_id = ?
+      AND tipo = 5
+      AND activo = 1
+      AND eliminado = 0",
+    "ss",
+    [
+        $nuevoCorp,
+        $corp
+    ]
+);
+
+$stmt->close();
+
             // COPIAR CLIENTES Y PROSPECTOS.
 
             $personas = $this->copiarPersonasSucursal(
@@ -13640,12 +13925,17 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
 
         foreach ($tablas as $tabla) {
 
-            $registro = $this->filaCosteo(
-                "SELECT COUNT(*) AS total
-                 FROM `{$tabla}`
-                 WHERE corp_id = ?",
-                [$destino]
-            );
+            $filtroTipo = $tabla === "categorias"
+    ? " AND tipo <> 5 "
+    : "";
+
+$registro = $this->filaCosteo(
+    "SELECT COUNT(*) AS total
+     FROM `{$tabla}`
+     WHERE corp_id = ?
+     {$filtroTipo}",
+    [$destino]
+);
 
             if ((int)$registro['total'] !== 0) {
                 throw new UnexpectedValueException(
@@ -13702,11 +13992,16 @@ public function cambiarEstadoCatalogoCosteo(array $data): array {
 
             $campos = '`' . implode('`,`', $columnas) . '`';
 
+            $filtroTipo = $tabla === "categorias"
+    ? " AND tipo <> 5 "
+    : "";
+
             $registros = $this->filasCosteo(
                 "SELECT id, {$campos}
                  FROM `{$tabla}`
                  WHERE corp_id = ?
                    AND eliminado = 0
+                    {$filtroTipo}
                  ORDER BY id ASC",
                 [$origen]
             );
@@ -27123,19 +27418,30 @@ unset($usuario);
             return "Reembolsos de ventas";
         }
 
-        $categorias = [
-            "PROVEEDORES" => "Gastos de proveedores",
-            "COMBUSTIBLE" => "Combustible",
-            "MANTENIMIENTO" => "Mantenimiento",
-            "OPERATIVOS" => "Gastos operativos"
-        ];
+        $categorias = $this->categoriasHistoricasEgreso();
 
         if (
-            $m["sentido"] === "OUT" &&
-            isset($categorias[$categoria])
-        ) {
-            return $categorias[$categoria];
-        }
+    $m["sentido"] === "OUT" &&
+    isset($categorias[$categoria])
+) {
+
+    return "Gasto: " . $categorias[$categoria];
+}
+
+        if (
+    $m["sentido"] === "OUT" &&
+    preg_match('/^CAT_[0-9]+$/D', $categoria)
+) {
+
+    $nombre = trim(
+        (string)($m["categoria_nombre"] ?? "")
+    );
+
+    if ($nombre !== "") {
+
+        return "Gasto: " . $nombre;
+    }
+}
 
         if ($tipo === "") {
             return "Movimientos sin clasificar";
@@ -27285,7 +27591,8 @@ unset($usuario);
                         f.description AS concepto,
                         m.type AS tipo_contable,
                         m.link_type AS vinculo,
-                        m.expense_category AS categoria
+                        m.expense_category AS categoria,
+m.note AS categoria_nombre
                     FROM cash_flows f
 
                     INNER JOIN cash_registers r
@@ -27377,7 +27684,8 @@ unset($usuario);
                         ) AS concepto,
                         m.type AS tipo_contable,
                         m.link_type AS vinculo,
-                        m.expense_category AS categoria
+                       m.expense_category AS categoria,
+m.note AS categoria_nombre
 
                     FROM account_moves m
 

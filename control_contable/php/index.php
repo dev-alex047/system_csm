@@ -399,6 +399,10 @@ switch ($action) {
     case "getEgresos":
         $response = $consultas->getEgresos();
         break;
+
+    case "guardarCategoriaEgreso":
+        $response = $consultas->guardarCategoriaEgreso($_POST);
+        break;
     
     case "guardarEgreso":
         $response = $consultas->guardarEgreso($_POST);

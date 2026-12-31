@@ -1,0 +1,23 @@
+html,
+body {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    background: transparent;
+}
+
+.contenedor {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 24px;
+    box-sizing: border-box;
+}
+
+@media (max-width: 575.98px) {
+
+    .contenedor {
+        padding: 14px;
+    }
+
+}

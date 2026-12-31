@@ -247,6 +247,17 @@
                         <i class="bi bi-chevron-right menu-config-flecha"></i>
                     </button>
 
+
+                    <button type="button"
+        class="menu-config-item menu-config-destino d-none"
+        id="btnProveedores">
+    <span class="menu-config-item-icon">
+        <i class="bi bi-building"></i>
+    </span>
+    <span class="menu-config-item-text">Proveedores</span>
+    <i class="bi bi-chevron-right menu-config-flecha"></i>
+</button>
+
                     <button type="button"
                             class="menu-config-item menu-config-destino d-none"
                             id="btnCatalogosCosteo">
@@ -1947,15 +1958,43 @@
 
                     <div class="row g-3">
                         <div class="col-md-6"><label for="egresoBeneficiario" class="form-label">Beneficiario / proveedor *</label><input id="egresoBeneficiario" class="form-control" maxlength="100" required></div>
-                        <div class="col-md-6"><label for="egresoCategoria" class="form-label">Categoría *</label>
-                            <select id="egresoCategoria" class="form-select" required>
-                                <option value="">Selecciona una categoría</option>
-                                <option value="PROVEEDORES">Proveedores / Materiales</option>
-                                <option value="COMBUSTIBLE">Combustible</option>
-                                <option value="MANTENIMIENTO">Reparaciones / Mantenimiento</option>
-                                <option value="OPERATIVOS">Gastos operativos varios</option>
-                            </select>
-                        </div>
+                        <div class="col-md-6">
+
+    <label for="egresoCategoria" class="form-label">
+        Categoría *
+    </label>
+
+    <div class="input-group">
+
+        <select id="egresoCategoria"
+                class="form-select"
+                required
+                disabled>
+
+            <option value="">
+                Selecciona una categoría
+            </option>
+
+        </select>
+
+        <button type="button"
+                id="btnAgregarCategoriaEgreso"
+                class="btn btn-success px-3"
+                title="Agregar categoría"
+                aria-label="Agregar categoría"
+                disabled>
+
+            <i class="bi bi-plus-lg"></i>
+
+        </button>
+
+    </div>
+
+    <div class="form-text">
+        Agrega un nuevo concepto de gasto con el botón +.
+    </div>
+
+</div>
                         <div class="col-md-6"><label for="egresoMetodo" class="form-label">Forma de salida *</label><select id="egresoMetodo" class="form-select"><option value="EFECTIVO">Efectivo</option><option value="TRANSFERENCIA">Transferencia bancaria</option></select></div>
                         <div class="col-md-6"><label for="egresoMonto" class="form-label">Monto ($) *</label><input id="egresoMonto" type="number" min="0.01" step="0.01" class="form-control" required></div>
                         <div class="col-12" id="egresoCajaBox"><label for="egresoCaja" class="form-label">Caja de donde sale el efectivo *</label><select id="egresoCaja" class="form-select"></select></div>
@@ -4857,6 +4896,67 @@
                     </span>
 
                 </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+<!-- ADMINISTRACIÓN DE PROVEEDORES -->
+
+<div class="modal fade"
+     id="modalProveedores"
+     tabindex="-1"
+     aria-labelledby="tituloModalProveedores"
+     aria-hidden="true"
+     data-bs-backdrop="static">
+
+    <div class="modal-dialog modal-xl
+                modal-dialog-centered
+                modal-fullscreen-sm-down">
+
+        <div class="modal-content">
+
+            <div class="modal-header">
+
+                <div class="proveedores-modal-encabezado">
+
+                    <div class="proveedores-modal-icono">
+                        <i class="bi bi-building"></i>
+                    </div>
+
+                    <div>
+
+                        <h2 class="modal-title"
+                            id="tituloModalProveedores">
+                            Proveedores
+                        </h2>
+
+                        <div class="proveedores-modal-descripcion">
+                            Administración de proveedores
+                        </div>
+
+                    </div>
+
+                </div>
+
+                <button type="button"
+                        class="btn-close"
+                        data-bs-dismiss="modal"
+                        aria-label="Cerrar">
+                </button>
+
+            </div>
+
+            <div class="modal-body">
+
+                <iframe id="iframeProveedores"
+                        src="about:blank"
+                        title="Catálogo de proveedores">
+                </iframe>
 
             </div>
 

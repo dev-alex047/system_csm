@@ -205,6 +205,7 @@ $("#btnModuloCompras").toggleClass(
 $("#btnCategorias").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnCatalogosCosteo").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnClientes").toggleClass("d-none", !window.CSM_ES_ADMIN);
+$("#btnProveedores").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnColaboradores").toggleClass("d-none", !window.CSM_ES_ADMIN);
 $("#btnProductos").toggleClass(
     "d-none",
@@ -330,6 +331,7 @@ if (!window.CSM_ES_ADMIN) {
         // INICIALIZAR EL SISTEMA DESPUÉS DE VALIDAR LA SESIÓN
         bindNavigation();
         bindConfiguracion(); 
+        bindProveedores();
         bindVentaNota();
         bindUnidadesVenta();
         bindCajaEgresos();
@@ -3208,6 +3210,128 @@ async function escanearProductosVenta() {
         }
 
     }
+}
+
+// CATÁLOGO DE PROVEEDORES
+
+function bindProveedores() {
+
+    const modal = document.getElementById(
+        "modalProveedores"
+    );
+
+    const iframe = document.getElementById(
+        "iframeProveedores"
+    );
+
+    if (!modal || !iframe) return;
+
+    $("#btnProveedores").on("click", function() {
+
+        if (!window.CSM_ES_ADMIN) return;
+
+        iframe.src = "modulos/proveedores/get.html";
+
+        bootstrap.Modal
+            .getOrCreateInstance(modal)
+            .show(this);
+
+    });
+
+    $(modal).on("hide.bs.modal", function(evento) {
+
+        try {
+
+            const ventana = iframe.contentWindow;
+
+            if (
+                !ventana ||
+                typeof ventana.proveedoresEstadoSalida !== "function"
+            ) {
+                return;
+            }
+
+            const estado = ventana.proveedoresEstadoSalida();
+
+            if (estado === "OPERANDO") {
+
+                evento.preventDefault();
+
+                window.alert(
+                    "Espera a que termine la operación antes de salir."
+                );
+
+                return;
+
+            }
+
+            if (estado === "CAMBIOS") {
+
+                const salir = window.confirm(
+                    "Tienes cambios sin guardar en el proveedor. " +
+                    "¿Deseas salir y descartarlos?"
+                );
+
+                if (!salir) {
+
+                    evento.preventDefault();
+
+                    return;
+
+                }
+
+            }
+
+            if (estado === "INCIERTO") {
+
+                const salir = window.confirm(
+                    "No se pudo confirmar el resultado de la operación. " +
+                    "¿Deseas salir?"
+                );
+
+                if (!salir) {
+
+                    evento.preventDefault();
+
+                    return;
+
+                }
+
+            }
+
+            if (
+                typeof ventana.proveedoresConfirmarSalida === "function"
+            ) {
+
+                ventana.proveedoresConfirmarSalida();
+
+            }
+
+        } catch (e) {
+
+            const salir = window.confirm(
+                "No fue posible verificar el estado del catálogo. " +
+                "¿Deseas salir?"
+            );
+
+            if (!salir) {
+
+                evento.preventDefault();
+
+            }
+
+        }
+
+    });
+
+    $(modal).on("hidden.bs.modal", function() {
+
+        iframe.src = "about:blank";
+
+        $("#btnConfiguracion").trigger("focus");
+
+    });
+
 }
 
 function bindVentaNota() {
@@ -7459,6 +7583,12 @@ $(document).on("change", "#cajaSeleccionada", function() {
     consultarControlCaja();
 });
 
+$(document).on(
+    "click",
+    "#btnAgregarCategoriaEgreso",
+    abrirNuevaCategoriaEgreso
+);
+
     $(document).on("submit","#formAperturaCaja",function(e){
         e.preventDefault();
         operarCaja("abrirCaja",{caja_id:state.cajaId,fondo:$("#fondoCaja").val()},"¿Confirmar apertura de caja?");
@@ -7577,22 +7707,279 @@ function alternarMetodoEgreso() {
     $("#egresoReferenciaBox").toggleClass("d-none",efectivo);
 }
 
-function consultarEgresos() {
+function aplicarCategoriasEgreso(
+    categorias,
+    seleccion = null
+) {
+
+    const $select = $("#egresoCategoria");
+
+    if (!$select.length) return;
+
+    const anterior = seleccion === null
+        ? $select.val()
+        : seleccion;
+
+    $select.empty();
+
+    $("<option>")
+        .val("")
+        .text("Selecciona una categoría")
+        .appendTo($select);
+
+    Object.entries(categorias || {}).forEach(
+        function([codigo, nombre]) {
+
+            $("<option>")
+                .val(codigo)
+                .text(nombre)
+                .appendTo($select);
+        }
+    );
+
+    const existe = Object.prototype.hasOwnProperty.call(
+        categorias || {},
+        anterior
+    );
+
+    $select
+        .val(existe ? anterior : "")
+        .prop("disabled", false);
+
+    $("#btnAgregarCategoriaEgreso")
+        .prop("disabled", false);
+}
+
+function abrirNuevaCategoriaEgreso() {
+
+    if (state.guardandoEgreso) return;
+
     const version = state.versionVista;
-    $.ajax({url:"php/index.php",type:"POST",dataType:"json",data:{action:"getEgresos"}}).done(function(r){
-        if (version!==state.versionVista) return;
-        if (!r || r.status!=="ok") return Swal.fire("Aviso",r && r.answer || "No se pudieron consultar egresos.","warning");
-        const $caja = $("#egresoCaja").empty().append('<option value="">Selecciona una caja abierta</option>');
-        r.results.cajas.forEach(function(c){$("<option>").val(c.id).text(c.name+" · #"+c.id).appendTo($caja);});
+
+    Swal.fire({
+
+        icon: "question",
+
+        title: "Nueva categoría de gasto",
+
+        text: "Agrega un concepto para reutilizarlo en tus próximos egresos.",
+
+        input: "text",
+
+        inputLabel: "Nombre de la categoría",
+
+        inputPlaceholder: "Ej. Nómina, luz, internet...",
+
+        inputAttributes: {
+            maxlength: 60,
+            autocomplete: "off"
+        },
+
+        showCancelButton: true,
+
+        confirmButtonText: "Guardar categoría",
+
+        cancelButtonText: "Cancelar",
+
+        confirmButtonColor: "#086b47",
+
+        cancelButtonColor: "#64748b",
+
+        showLoaderOnConfirm: true,
+
+        allowOutsideClick: () => !Swal.isLoading(),
+
+        allowEscapeKey: () => !Swal.isLoading(),
+
+        preConfirm: async function(valor) {
+
+            const nombre = String(valor || "")
+                .trim()
+                .replace(/\s+/g, " ");
+
+            if (
+                nombre.length < 2 ||
+                nombre.length > 60
+            ) {
+
+                Swal.showValidationMessage(
+                    "Escribe un nombre de 2 a 60 caracteres."
+                );
+
+                return false;
+            }
+
+            try {
+
+                const respuesta = await $.ajax({
+
+                    url: "php/index.php",
+
+                    type: "POST",
+
+                    dataType: "json",
+
+                    data: {
+                        action: "guardarCategoriaEgreso",
+                        nombre: nombre
+                    }
+                });
+
+                if (
+                    !respuesta ||
+                    respuesta.status !== "ok"
+                ) {
+
+                    Swal.showValidationMessage(
+                        respuesta?.answer ||
+                        "No fue posible guardar la categoría."
+                    );
+
+                    return false;
+                }
+
+                return respuesta.results;
+
+            } catch (error) {
+
+                Swal.showValidationMessage(
+                    error.responseJSON?.answer ||
+                    "Error de conexión. Intenta nuevamente."
+                );
+
+                return false;
+            }
+        }
+
+    }).then(function(resultado) {
+
+        if (
+            !resultado.isConfirmed ||
+            !resultado.value ||
+            version !== state.versionVista
+        ) {
+            return;
+        }
+
+        aplicarCategoriasEgreso(
+            resultado.value.categorias,
+            resultado.value.codigo
+        );
+
+        $("#egresoCategoria").trigger("focus");
+
+        Swal.fire({
+
+            toast: true,
+
+            position: "top-end",
+
+            icon: "success",
+
+            title: "Categoría disponible",
+
+            text: resultado.value.nombre,
+
+            showConfirmButton: false,
+
+            timer: 2200,
+
+            timerProgressBar: true
+        });
+    });
+}
+
+function consultarEgresos() {
+
+    const version = state.versionVista;
+
+    $("#egresoCategoria, #btnAgregarCategoriaEgreso")
+        .prop("disabled", true);
+
+    $.ajax({
+
+        url: "php/index.php",
+
+        type: "POST",
+
+        dataType: "json",
+
+        data: {
+            action: "getEgresos"
+        }
+
+    }).done(function(r) {
+
+        if (version !== state.versionVista) return;
+
+        if (!r || r.status !== "ok" || !r.results) {
+
+            return Swal.fire(
+                "Aviso",
+                r?.answer || "No se pudieron consultar los egresos.",
+                "warning"
+            );
+        }
+
+        aplicarCategoriasEgreso(
+            r.results.categorias
+        );
+
+        const $caja = $("#egresoCaja")
+            .empty()
+            .append(
+                '<option value="">Selecciona una caja abierta</option>'
+            );
+
+        r.results.cajas.forEach(function(c) {
+
+            $("<option>")
+                .val(c.id)
+                .text(c.name + " · #" + c.id)
+                .appendTo($caja);
+
+        });
+
         const $tabla = $("#tablaEgresos").empty();
-        if (!r.results.egresos.length) $tabla.append('<tr><td colspan="6" class="text-center text-secondary py-3">Sin egresos registrados</td></tr>');
-        r.results.egresos.forEach(function(m){
+
+        if (!r.results.egresos.length) {
+
+            $tabla.append(
+                '<tr><td colspan="6" class="text-center text-secondary py-3">Sin egresos registrados</td></tr>'
+            );
+        }
+
+        r.results.egresos.forEach(function(m) {
+
             const $tr = $("<tr>");
-            [m.date,m.ticket_number,m.user_reference_name,m.expense_category,m.origin,monedaMXN(m.amount)].forEach(function(v){$tr.append($("<td>").text(v||"—"));});
+
+            [
+                m.date,
+                m.ticket_number,
+                m.user_reference_name,
+                m.categoria_nombre || m.expense_category,
+                m.origin,
+                monedaMXN(m.amount)
+
+            ].forEach(function(v) {
+
+                $tr.append(
+                    $("<td>").text(v || "—")
+                );
+            });
+
             $tabla.append($tr);
         });
-    }).fail(function(x){
-        if (version===state.versionVista) Swal.fire("Error",x.responseJSON && x.responseJSON.answer || "Error de conexión.","error");
+
+    }).fail(function(x) {
+
+        if (version !== state.versionVista) return;
+
+        Swal.fire(
+            "Error",
+            x.responseJSON?.answer || "Error de conexión.",
+            "error"
+        );
     });
 }
 

@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="es">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <title>Proveedor | SM Corp</title>
+
+    <link rel="stylesheet" href="css/estilo.css">
+
+    <script src="js/comun.js" defer></script>
+    <script src="js/set.js" defer></script>
+
+</head>
+
+<body>
+
+    <main class="contenedor">
+
+        <header class="encabezado">
+
+            <div>
+
+                <h1 id="tituloProveedor">
+                    Nuevo proveedor
+                </h1>
+
+                <p id="descripcionProveedor">
+                    Registra la información de tu proveedor.
+                </p>
+
+            </div>
+
+            <a href="get.html"
+               class="btn btn-secundario js-volver">
+
+                ← Volver
+
+            </a>
+
+        </header>
+
+        <form id="formProveedor">
+
+            <div id="mensajeProveedor"
+                 class="mensaje"
+                 role="status"
+                 aria-live="polite"
+                 hidden>
+            </div>
+
+            <fieldset id="camposProveedor" disabled>
+
+                <!-- INFORMACIÓN GENERAL -->
+
+                <section class="tarjeta">
+
+                    <h2>Información general</h2>
+
+                    <div class="form-grid">
+
+                        <label class="campo">
+
+                            <span>Nombre del proveedor *</span>
+
+                            <input type="text"
+                                   name="name"
+                                   maxlength="100"
+                                   placeholder="Nombre comercial del proveedor"
+                                   required>
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Empresa</span>
+
+                            <input type="text"
+                                   name="company"
+                                   maxlength="100"
+                                   placeholder="Nombre de la empresa">
+
+                        </label>
+
+                    </div>
+
+                </section>
+
+                <!-- INFORMACIÓN FISCAL -->
+
+                <section class="tarjeta">
+
+                    <h2>Información fiscal</h2>
+
+                    <div class="form-grid">
+
+                        <label class="campo">
+
+                            <span>Razón social</span>
+
+                            <input type="text"
+                                   name="legal_name"
+                                   maxlength="100"
+                                   placeholder="Nombre o razón social">
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>RFC</span>
+
+                            <input type="text"
+                                   name="rfc"
+                                   maxlength="30"
+                                   placeholder="Registro Federal de Contribuyentes">
+
+                        </label>
+
+                        <label class="campo campo-completo">
+
+                            <span>Domicilio</span>
+
+                            <textarea name="address"
+                                      maxlength="255"
+                                      rows="2"
+                                      placeholder="Calle, número, colonia y municipio"></textarea>
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Código postal</span>
+
+                            <input type="text"
+                                   name="postal_code"
+                                   maxlength="20"
+                                   placeholder="Código postal">
+
+                        </label>
+
+                    </div>
+
+                </section>
+
+                <!-- INFORMACIÓN DE CONTACTO -->
+
+                <section class="tarjeta">
+
+                    <h2>Información de contacto</h2>
+
+                    <div class="form-grid">
+
+                        <label class="campo">
+
+                            <span>Nombre del contacto</span>
+
+                            <input type="text"
+                                   name="contact_name"
+                                   maxlength="100"
+                                   placeholder="Nombre de la persona de contacto">
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Correo electrónico</span>
+
+                            <input type="text"
+                                   name="email"
+                                   inputmode="email"
+                                   maxlength="100"
+                                   placeholder="contacto@empresa.com">
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Teléfono</span>
+
+                            <input type="tel"
+                                   name="phone_number"
+                                   maxlength="50"
+                                   placeholder="Teléfono de contacto">
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Teléfono móvil</span>
+
+                            <input type="tel"
+                                   name="mobile_number"
+                                   maxlength="50"
+                                   placeholder="Número de celular">
+
+                        </label>
+
+                    </div>
+
+                </section>
+
+                <!-- INFORMACIÓN BANCARIA -->
+
+                <section class="tarjeta">
+
+                    <h2>Información bancaria</h2>
+
+                    <div class="form-grid">
+
+                        <label class="campo">
+
+                            <span>Banco</span>
+
+                            <input type="text"
+                                   name="bank"
+                                   maxlength="50"
+                                   placeholder="Institución bancaria">
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Titular de la cuenta</span>
+
+                            <input type="text"
+                                   name="account_holder"
+                                   maxlength="100"
+                                   placeholder="Nombre del titular">
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Número de cuenta</span>
+
+                            <input type="text"
+                                   name="account_number"
+                                   maxlength="50"
+                                   autocomplete="off"
+                                   placeholder="Número de cuenta bancaria">
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>CLABE interbancaria</span>
+
+                            <input type="text"
+                                   name="interbank_key"
+                                   maxlength="50"
+                                   inputmode="numeric"
+                                   autocomplete="off"
+                                   placeholder="CLABE interbancaria">
+
+                            <small>
+                                18 dígitos para una nueva CLABE.
+                            </small>
+
+                        </label>
+
+                        <label class="campo">
+
+                            <span>Sucursal bancaria</span>
+
+                            <input type="text"
+                                   name="branch"
+                                   maxlength="50"
+                                   placeholder="Nombre o número de sucursal">
+
+                        </label>
+
+                    </div>
+
+                </section>
+
+            </fieldset>
+
+            <!-- BOTONES DE ACCIÓN -->
+
+            <footer class="acciones-formulario">
+
+                <a href="get.html"
+                   class="btn btn-secundario js-volver">
+
+                    Cancelar
+
+                </a>
+
+                <button type="submit"
+                        id="btnGuardarProveedor"
+                        class="btn btn-primario"
+                        disabled>
+
+                    Guardar proveedor
+
+                </button>
+
+            </footer>
+
+        </form>
+
+    </main>
+
+</body>
+
+</html>
