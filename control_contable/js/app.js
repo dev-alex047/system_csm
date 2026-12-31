@@ -2510,6 +2510,19 @@ async function cancelarVenta(id) {
 
         const venta = consulta.results;
 
+        if (
+    typeof venta.requiere_devolucion_inventario !== "boolean"
+) {
+
+    throw new Error(
+        "No fue posible verificar si la venta descontó inventario."
+    );
+
+}
+
+const requiereDevolucionInventario =
+    venta.requiere_devolucion_inventario;
+
         if (typeof venta.importe_reembolso !== "string" || !/^\d{1,8}\.\d{2}$/.test(venta.importe_reembolso)
         ) {
             throw new Error("No fue posible verificar el importe del reembolso.");
@@ -2539,24 +2552,44 @@ async function cancelarVenta(id) {
             cajas = respuestaCajas.results || [];
         }
 
-        const $contenido = $('<div class="text-start small"></div>');
+        const $contenido = $(
+    '<div class="text-start small"></div>'
+);
 
-        $contenido.append(
-            $('<div class="fw-bold text-center fs-5 mb-3"></div>').text(venta.folio),
-            $('<p class="mb-2"></p>').text("Importe original: "+monedaMXN(venta.total)),
-            $('<p class="mb-2"></p>').text("Adeudo a cancelar: "+monedaMXN(venta.saldo)),
-            $('<p class="mb-3"></p>').text(
-                Number(venta.inventario_omitido) === 1
+$contenido.append(
 
-    ? "Registro histórico: la cancelación no modificará las existencias."
+    $('<div class="fw-bold text-center fs-5 mb-3"></div>')
+        .text(venta.folio),
 
-    : Number(venta.inventario_estado) === 2
+    $('<p class="mb-2"></p>')
+        .text("Importe original: " + monedaMXN(venta.total)),
 
-        ? "Se reincorporará al almacén la mercancía descontada."
+    $('<p class="mb-3"></p>')
+        .text("Adeudo a cancelar: " + monedaMXN(venta.saldo)),
 
-        : "Esta venta no tiene inventario integrado."
-            )
-        );
+    $('<div class="alert mb-3"></div>')
+
+        .addClass(
+            requiereDevolucionInventario
+                ? "alert-warning"
+                : "alert-success"
+        )
+
+        .text(
+
+            requiereDevolucionInventario
+
+                ? "Se reincorporarán únicamente las existencias descontadas por esta venta."
+
+                : Number(venta.inventario_omitido) === 1
+
+                    ? "Registro histórico: no se devolverá mercancía al inventario."
+
+                    : "Esta venta no tiene existencias descontadas. El inventario no se modificará."
+
+        )
+
+);
 
         const $efectivo = $('<input type="number" class="form-control" min="0" step="0.01">');
         const $caja = $('<select class="form-select"></select>');
@@ -2628,12 +2661,25 @@ async function cancelarVenta(id) {
             actualizarDistribucion();
         }
 
-        $contenido.append(
-            $('<label class="d-flex align-items-start border rounded-3 p-3 mb-2"></label>').append(
+        if (requiereDevolucionInventario) {
+
+    $contenido.append(
+
+        $('<label class="d-flex align-items-start border rounded-3 p-3 mb-2"></label>')
+
+            .append(
+
                 $confirmarMercancia,
-                $("<span>").text("Confirmo la devolución de mercancía cuando corresponde.")
+
+                $("<span>").text(
+                    "Confirmo que la mercancía descontada fue devuelta."
+                )
+
             )
-        );
+
+    );
+
+}
 
         if (totalReembolso > 0) {
             $contenido.append(
@@ -2655,13 +2701,20 @@ async function cancelarVenta(id) {
             reverseButtons:true,
             focusConfirm:false,
             preConfirm:function() {
-                if (!$confirmarMercancia.prop("checked")) {
-                    return Swal.showValidationMessage("Confirma la devolución de mercancía.");
-                }
+                if (
+    requiereDevolucionInventario &&
+    !$confirmarMercancia.prop("checked")
+) {
+
+    return Swal.showValidationMessage(
+        "Confirma la devolución de mercancía."
+    );
+
+}
 
                 if (totalReembolso === 0) {
                     return {
-                        confirmar_mercancia:1,
+                        confirmar_mercancia: requiereDevolucionInventario ? 1 : 0,
                         confirmar_reembolso:0,
                         reembolso_efectivo:"0.00",
                         caja_id:"",
@@ -2703,7 +2756,7 @@ async function cancelarVenta(id) {
                 }
 
                 return {
-                    confirmar_mercancia:1,
+                    confirmar_mercancia: requiereDevolucionInventario ? 1 : 0,
                     confirmar_reembolso:1,
                     reembolso_efectivo:(centavos/100).toFixed(2),
                     caja_id:centavos > 0 ? $caja.val() : "",
@@ -2716,7 +2769,11 @@ async function cancelarVenta(id) {
 
         Swal.fire({
             title: "Cancelando venta",
-            text: "Actualizando inventario y movimientos contables...",
+            text: requiereDevolucionInventario
+
+    ? "Actualizando inventario y movimientos contables..."
+
+    : "Registrando la cancelación sin modificar inventario...",
             allowOutsideClick: false,
             allowEscapeKey: false,
             showConfirmButton: false,

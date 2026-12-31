@@ -1137,10 +1137,10 @@ function ocRenderizarResultados() {
                             imagen
                                 ? `
                                     <img data-imagen="${ocEscapar(imagen)}"
-                                         alt=""
-                                         loading="lazy"
-                                         decoding="async"
-                                         hidden>
+     alt=""
+     loading="eager"
+     decoding="async"
+     hidden>
                                 `
                                 : ""
                         }

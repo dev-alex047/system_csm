@@ -2082,6 +2082,7 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
 
     $estado = (int)$venta["inventario_estado"];
 
+$requiereDevolucionInventario = false;
     if (
     (int)$venta["inventario_omitido"] === 1 &&
     (
@@ -2119,7 +2120,17 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
             );
         }
 
-        $this->verificarInventarioVenta($corp,$id,$plan);
+        $this->verificarInventarioVenta(
+    $corp,
+    $id,
+    $plan
+);
+
+// DETERMINAR SI EXISTE MERCANCÍA POR REINCORPORAR
+
+$requiereDevolucionInventario =
+    (int)$venta["inventario_omitido"] === 0 &&
+    !empty($plan["productos"]);
     } else {
         throw new InvalidArgumentException(
             "La venta tiene inventario pendiente o inconsistente.",409
@@ -2385,6 +2396,7 @@ private function cargarVentaEdicion(string $corp, int $id, bool $bloquear = fals
 
     return [
         "venta" => $venta,
+        "requiere_devolucion_inventario" => $requiereDevolucionInventario,
         "cuenta" => $cuenta,
         "movimiento" => $movimiento,
         "flujo" => $flujo,
@@ -2452,6 +2464,7 @@ public function getVentaEdicion(array $data = []): array {
                 "tipo" => $venta["sale_kind"] === "RAPIDA" ? "rapida" : "nota",
                 "inventario_estado" => (int)$venta["inventario_estado"],
                 "inventario_omitido" => (int)$venta["inventario_omitido"],
+                "requiere_devolucion_inventario" => $resultado["requiere_devolucion_inventario"],
                 "version" => $resultado["version"],
                 "folio" => $resultado["folio"],
                 "caja_id" => (int)($venta["cash_register_id"] ?? 0),
@@ -2568,11 +2581,6 @@ public function cancelarVenta(array $data = []): array {
             );
         }
 
-        if ((string)($data["confirmar_mercancia"] ?? "") !== "1") {
-            throw new InvalidArgumentException(
-                "Confirma la devolución de la mercancía cuando corresponda."
-            );
-        }
 
         if (!$this->conn->begin_transaction()) {
             throw new RuntimeException("No fue posible iniciar la cancelación.");
@@ -2589,6 +2597,22 @@ public function cancelarVenta(array $data = []): array {
                 "La venta cambió. Consulta nuevamente su información.",409
             );
         }
+
+        // VALIDAR DEVOLUCIÓN REAL DE INVENTARIO
+
+$requiereDevolucionInventario =
+    $original["requiere_devolucion_inventario"];
+
+if (
+    $requiereDevolucionInventario &&
+    (string)($data["confirmar_mercancia"] ?? "") !== "1"
+) {
+
+    throw new InvalidArgumentException(
+        "Confirma la devolución de la mercancía descontada."
+    );
+
+}
 
         $forma = strtoupper($venta["payment_method"]);
         $credito = in_array($forma,["CREDITO","PARCIALIDADES"],true);
@@ -2609,7 +2633,7 @@ public function cancelarVenta(array $data = []): array {
 
         // PREPARAR DEVOLUCIÓN DE INVENTARIO
 
-        if ((int)$venta["inventario_estado"] === 2) {
+        if ($requiereDevolucionInventario) {
             $planAnterior = json_decode($venta["inventario_plan"],true);
 
             $planInventario = $this->prepararInventarioVenta(
@@ -2896,9 +2920,17 @@ public function cancelarVenta(array $data = []): array {
 
         return [
             "status"=>"ok",
-            "answer"=>$pendiente
-                ? "Venta cancelada; devolución de inventario pendiente."
-                : "Venta cancelada correctamente.",
+            "answer" => $pendiente
+
+    ? "Venta cancelada; devolución de inventario pendiente."
+
+    : (
+        $requiereDevolucionInventario
+
+            ? "Venta cancelada y mercancía reincorporada correctamente."
+
+            : "Venta cancelada correctamente. El inventario permanece sin cambios."
+    ),
             "results"=>[
                 "id"=>$id,
                 "folio"=>$folio,
