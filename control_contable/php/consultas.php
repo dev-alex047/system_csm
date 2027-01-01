@@ -11385,14 +11385,26 @@ private function cotizarArticuloVenta(array $ctx, array $item): array {
             }
 
             if ($variable) {
-                $precio = $this->centavosVenta($item["precio"] ?? "");
-                $minimo = $this->centavosVenta($producto["min_price"] ?? "") ?? 0;
 
-                if ($precio === null || $precio < $minimo || $precio > 100000000) {
-                    throw new InvalidArgumentException("Captura un precio variable válido.");
+                // PERMITIR LA CAPTURA LIBRE DEL PRECIO VARIABLE
+
+                $precio = $this->centavosVenta(
+                    $item["precio"] ?? ""
+                );
+
+                if (
+                    $precio === null ||
+                    $precio <= 0 ||
+                    $precio > 100000000
+                ) {
+
+                    throw new InvalidArgumentException(
+                        "Captura un precio mayor a $0.00 y válido."
+                    );
+
                 }
 
-                        } else {
+            } else {
 
                 $resultado = $this->precioCatalogoVenta(
                     $producto,
