@@ -34,6 +34,35 @@ totalCatalogo: 0,
 // INICIALIZACIÓN
 
 $(document).ready(function() {
+    if (OC_ES_INVENTARIO) {
+
+        document.title =
+            "Nueva compra de inventario | SM Corp";
+
+        $("#ocTituloPagina")
+            .text("Nueva compra de inventario");
+
+        $("#ocGuardarOrden").html(
+
+        '<i class="bi bi-check-circle me-1"></i> ' +
+
+        (
+            ocCaptura.id
+                ? "Guardar cambios"
+                : OC_ES_INVENTARIO
+                    ? "Registrar compra"
+                    : "Crear orden de compra"
+        )
+
+    );
+
+        $("#ocDestinoGrupo")
+            .prop("hidden", false)
+            .removeClass("d-none");
+
+        $("#ocDestino").val("TRANSITO");
+
+    }
     ocEventosCaptura();
 
     ocCaptura.solicitud = ocSolicitudId();
@@ -46,6 +75,7 @@ $(document).ready(function() {
 
     });
 
+    $("#ocVolver").attr("href", ocRuta("get.html"));
 });
 
 
@@ -100,7 +130,7 @@ function ocEventosCaptura() {
         }
     );
 
-    $('a[href="get.html"]').on("click", function(e) {
+    $("#ocVolver").on("click", function(e) {
 
     e.preventDefault();
 
@@ -144,7 +174,7 @@ function ocEventosCaptura() {
 
     ocConfirmarSalida();
 
-    window.location.href = "get.html";
+    window.location.href = ocRuta("get.html");
 
 });
 
@@ -2605,6 +2635,12 @@ dias_credito: diasCredito,
 
     }
 
+    if (OC_ES_INVENTARIO) {
+
+        orden.destino = $("#ocDestino").val();
+
+    }
+
     return orden;
 
 }
@@ -3128,7 +3164,7 @@ function ocEnviarOrden() {
             // REGRESAR AL LISTADO Y ABRIR LA ORDEN CREADA
 
             window.location.replace(
-                "get.html?id=" + id
+                ocRuta("get.html", id)
             );
 
         },
@@ -3145,10 +3181,18 @@ function ocErrorGuardado(mensaje, codigo) {
 
     ocCaptura.guardando = false;
 
-    $("#ocGuardarOrden").html(
-        ocCaptura.id
-            ? '<i class="bi bi-check-circle me-1"></i> Guardar cambios'
-            : '<i class="bi bi-check-circle me-1"></i> Crear orden de compra'
+        $("#ocGuardarOrden").html(
+
+        '<i class="bi bi-check-circle me-1"></i> ' +
+
+        (
+            ocCaptura.id
+                ? "Guardar cambios"
+                : OC_ES_INVENTARIO
+                    ? "Registrar compra"
+                    : "Crear orden de compra"
+        )
+
     );
 
     const errorConfirmado = [

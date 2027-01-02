@@ -48,14 +48,15 @@
     <div id="ocEstadoActual" hidden></div>
 
     <a href="get.html"
-        target="_self"
-        class="btn btn-outline-secondary"
-        title="Regresar a órdenes"
-        aria-label="Regresar a órdenes">
+   id="ocVolver"
+   target="_self"
+   class="btn btn-outline-secondary"
+   title="Regresar al listado"
+   aria-label="Regresar al listado">
 
-        <i class="bi bi-arrow-left"></i>
+    <i class="bi bi-arrow-left"></i>
 
-    </a>
+</a>
 
 </div>
 
@@ -111,27 +112,74 @@
 
 <div class="oc-panel oc-almacen-captura mb-4">
 
-    <div class="d-flex align-items-center gap-3">
+    <div class="d-flex align-items-start gap-3">
 
         <span class="oc-section-icon">
+
             <i class="bi bi-building"></i>
+
         </span>
 
-        <div class="flex-grow-1">
+        <div class="row g-3 flex-grow-1">
 
-            <label for="ocAlmacen" class="form-label mb-1">
-                Almacén de recepción
-            </label>
+            <div class="col-12 col-md">
 
-            <select id="ocAlmacen"
-                    class="form-select"
-                    required>
+                <label for="ocAlmacen"
+                       class="form-label mb-1">
 
-                <option value="">
-                    Selecciona un almacén
-                </option>
+                    Almacén de recepción
 
-            </select>
+                </label>
+
+                <select id="ocAlmacen"
+                        class="form-select"
+                        required>
+
+                    <option value="">
+
+                        Selecciona un almacén
+
+                    </option>
+
+                </select>
+
+            </div>
+
+            <div id="ocDestinoGrupo"
+                 class="col-12 col-md-5 d-none"
+                 hidden>
+
+                <label for="ocDestino"
+                       class="form-label mb-1">
+
+                    Destino de la compra
+
+                </label>
+
+                <select id="ocDestino"
+                        class="form-select">
+
+                    <option value="TRANSITO">
+
+                        En tránsito
+
+                    </option>
+
+                    <option value="ALMACEN" disabled>
+
+                        Almacén
+
+                    </option>
+
+                </select>
+
+                <div class="form-text">
+
+                    Pendiente de recepción.
+
+                </div>
+
+            </div>
 
         </div>
 

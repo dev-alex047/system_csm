@@ -65,6 +65,14 @@ class consultas {
         "detalle_comercial"
     ];
 
+    private const CAMPOS_PARTIDAS_COMPRA = [
+        "partida_orden",
+        "afecta_inventario",
+        "costo_adicional_producto",
+        "costo_total_inventariable",
+        "costo_unitario_base"
+    ];
+
     public function __construct(
         ?string $tokenColaborador = null
     ) {
@@ -473,20 +481,21 @@ class consultas {
 
     }
 
-    private function folioOrden(int $id): string {
+    private function folioOrden(
+        int $id,
+        bool $inventario = false
+    ): string {
 
-        return "OC-" . str_pad(
+        $prefijo = $inventario ? "CI-" : "OC-";
+
+        return $prefijo . str_pad(
             (string)$id,
-            8,
+            $inventario ? 6 : 8,
             "0",
             STR_PAD_LEFT
         );
 
     }
-
-    // ========================================================
-    // INFORMACIÓN DEL CORPORATIVO
-    // ========================================================
 
     private function empresa(): array {
 
@@ -1611,11 +1620,7 @@ class consultas {
 
     }
 
-    // ========================================================
-    // CONCATENAR PARTIDAS COMO EN COTIZACIONES
-    // ========================================================
-
-    private function codificarPartidas(array $items): array {
+    private function codificarPartidas(array $items, bool $inventario = false): array {
 
         $campos = [];
 
@@ -1631,7 +1636,16 @@ class consultas {
 
         try {
 
-            foreach (self::CAMPOS_PARTIDAS as $campo) {
+            $columnas = $inventario
+
+                ? array_merge(
+                    self::CAMPOS_PARTIDAS,
+                    self::CAMPOS_PARTIDAS_COMPRA
+                )
+
+                : self::CAMPOS_PARTIDAS;
+
+            foreach ($columnas as $campo) {
 
                 $valores = [];
 
@@ -1697,11 +1711,510 @@ class consultas {
 
     }
 
+    private function prepararPartidasInventario(
+        array $items,
+        bool $desdeOrden = false
+    ): array {
+
+        foreach ($items as &$item) {
+
+            $afecta = (
+                (int)$item["id_producto"] > 0 &&
+                $item["tipo_producto"] === "PRODUCTO" &&
+                (int)$item["es_flete"] === 0
+            );
+
+            $item["partida_orden"] = $desdeOrden
+                ? $item["partida"]
+                : "";
+
+            $item["afecta_inventario"] = (int)$afecta;
+
+            $item["costo_adicional_producto"] = "0.00";
+
+            $item["costo_total_inventariable"] = $afecta
+                ? $item["importe_producto"]
+                : "0.00";
+
+            $item["costo_unitario_base"] = "0.00000000";
+
+            if (!$afecta) {
+                continue;
+            }
+
+            $cantidad = $this->decimal(
+                $item["cantidad_base"],
+                "cantidad base"
+            );
+
+            if ($cantidad === "0.00000000") {
+
+                throw new InvalidArgumentException(
+                    "La cantidad base del producto no es válida."
+                );
+
+            }
+
+            $resultado = $this->fila(
+                "SELECT CAST(
+                    CAST(? AS DECIMAL(30,16)) /
+                    CAST(? AS DECIMAL(20,8))
+                    AS DECIMAL(30,8)
+                ) AS costo",
+
+                [
+                    $item["costo_total_inventariable"],
+                    $cantidad
+                ]
+            );
+
+            $item["costo_unitario_base"] =
+                (string)$resultado["costo"];
+
+        }
+
+        unset($item);
+
+        return $items;
+
+    }
+
+        private function finalizarVinculoCompra(
+        array $compra
+    ): void {
+
+        $compraId = (int)$compra["id"];
+
+        $ordenId = (int)$compra["orden_compra_id"];
+
+        $version = (int)$compra["version_orden"];
+
+        if (
+            $compraId <= 0 ||
+            $ordenId <= 0 ||
+            $version <= 0
+        ) {
+
+            throw new UnexpectedValueException(
+                "La vinculación de la compra no es válida."
+            );
+
+        }
+
+        // CERRAR LA ORDEN ORIGINAL
+
+        $this->ejecutar(
+            "UPDATE ordenes_compra o
+
+             INNER JOIN compras_inventario ci
+                ON ci.corp_id = o.corp_id
+               AND ci.orden_compra_id = o.id
+               AND ci.version_orden = o.version
+
+             SET o.estado = 'CERRADA',
+                 o.usuario_cierre_id = ci.usuario_id,
+                 o.fecha_cierre = NOW(),
+                 o.motivo_cierre = ?,
+                 o.version = o.version + 1
+
+             WHERE o.corp_id = ?
+               AND o.id = ?
+               AND o.version = ?
+               AND o.eliminado = 0
+               AND ci.id = ?
+               AND ci.estado = 'VINCULANDO'
+               AND ci.eliminado = 0
+               AND o.estado IN (
+                   'REGISTRADA',
+                   'AUTORIZADA',
+                   'ENVIADA'
+               )",
+
+            [
+                "Generación de compra de inventario.",
+                $this->corpId,
+                $ordenId,
+                $version,
+                $compraId
+            ]
+
+        )->close();
+
+        // VERIFICAR EL CIERRE DE LA ORDEN
+
+        $orden = $this->fila(
+            "SELECT estado, version
+             FROM ordenes_compra
+             WHERE corp_id = ?
+               AND id = ?
+               AND eliminado = 0
+             LIMIT 1",
+
+            [
+                $this->corpId,
+                $ordenId
+            ]
+        );
+
+        if (
+            !$orden ||
+            $orden["estado"] !== "CERRADA" ||
+            (int)$orden["version"] !== $version + 1
+        ) {
+
+            throw new UnexpectedValueException(
+                "No fue posible finalizar la orden vinculada."
+            );
+
+        }
+
+        // GENERAR FOLIO DE LA COMPRA
+
+        $folio = "CI-" . str_pad(
+            (string)$compraId,
+            6,
+            "0",
+            STR_PAD_LEFT
+        );
+
+        // FINALIZAR LA COMPRA EN TRÁNSITO
+
+        $this->ejecutar(
+            "UPDATE compras_inventario
+             SET estado = 'EN_TRANSITO',
+                 folio = ?,
+                 error_operacion = NULL
+             WHERE corp_id = ?
+               AND id = ?
+               AND orden_compra_id = ?
+               AND estado = 'VINCULANDO'
+               AND eliminado = 0",
+
+            [
+                $folio,
+                $this->corpId,
+                $compraId,
+                $ordenId
+            ]
+
+        )->close();
+
+    }
+
+    private function compraVinculadaOrden(
+        int $ordenId
+    ): ?array {
+
+        $sql = "SELECT id,
+                       folio,
+                       estado,
+                       orden_compra_id,
+                       version_orden,
+                       usuario_id
+                FROM compras_inventario
+                WHERE corp_id = ?
+                  AND orden_compra_id = ?
+                  AND eliminado = 0
+                LIMIT 1";
+
+        $parametros = [
+            $this->corpId,
+            $ordenId
+        ];
+
+        $compra = $this->fila(
+            $sql,
+            $parametros
+        );
+
+        if (!$compra) {
+
+            return null;
+
+        }
+
+        // RECUPERAR UNA VINCULACIÓN INTERRUMPIDA
+
+        if ($compra["estado"] === "VINCULANDO") {
+
+            $this->finalizarVinculoCompra(
+                $compra
+            );
+
+            $compra = $this->fila(
+                $sql,
+                $parametros
+            );
+
+            if (
+                !$compra ||
+                $compra["estado"] === "VINCULANDO"
+            ) {
+
+                throw new UnexpectedValueException(
+                    "La compra todavía está pendiente de vinculación."
+                );
+
+            }
+
+        }
+
+        return $compra;
+
+    }
+
+    public function cerrarOrdenCompra(
+        array $data = []
+    ): array {
+
+        return $this->operacion(function () use ($data): array {
+
+            $id = $this->entero(
+                $data["id"] ?? 0,
+                "id",
+                1
+            );
+
+            $version = $this->entero(
+                $data["version"] ?? 0,
+                "version",
+                1
+            );
+
+            // VERIFICAR COMPRA EXISTENTE
+
+            $compra = $this->compraVinculadaOrden($id);
+
+            $duplicada = $compra !== null;
+
+            if (!$compra) {
+
+                // CARGAR ORDEN ORIGINAL
+
+                $orden = $this->cargarOrden($id);
+
+                if (
+                    (int)$orden["version"] !== $version ||
+                    !in_array(
+                        $orden["estado"],
+                        [
+                            "REGISTRADA",
+                            "AUTORIZADA",
+                            "ENVIADA"
+                        ],
+                        true
+                    )
+                ) {
+
+                    throw new UnexpectedValueException(
+                        "La orden cambió o no puede cerrarse."
+                    );
+
+                }
+
+                $this->validarAlmacen(
+                    (int)$orden["almacen_id"]
+                );
+
+                // CONSERVAR INFORMACIÓN COMERCIAL
+
+                $columnas = [
+
+                    "proveedor_id",
+                    "sucursal_id",
+                    "almacen_id",
+                    "comprador_id",
+                    "titulo",
+                    "referencia",
+                    "referencia_proveedor",
+                    "moneda",
+                    "moneda_base",
+                    "tipo_cambio",
+                    "subtotal",
+                    "total_descuento",
+                    "iva",
+                    "ieps",
+                    "retencion_iva",
+                    "retencion_isr",
+                    "total",
+                    "presupuesto",
+                    "condicion_pago",
+                    "tipo_pago",
+                    "forma_pago",
+                    "dias_credito",
+                    "fecha_vencimiento",
+                    "domicilio_entrega",
+                    "fecha_entrega_estimada",
+                    "terminos_condiciones",
+                    "observaciones",
+                    "notas_internas"
+
+                ];
+
+                $campos = [];
+
+                foreach ($columnas as $columna) {
+
+                    $campos[$columna] = $orden[$columna];
+
+                }
+
+                // PREPARAR PARTIDAS DE INVENTARIO
+
+                $items = $this->prepararPartidasInventario(
+                    $orden["items"],
+                    true
+                );
+
+                $campos = array_merge(
+                    $campos,
+                    $this->codificarPartidas($items, true)
+                );
+
+                // INFORMACIÓN DE LA NUEVA COMPRA
+
+                $campos["corp_id"] = $this->corpId;
+
+                $campos["orden_compra_id"] = $id;
+
+                $campos["version_orden"] = $version;
+
+                $campos["destino"] = "TRANSITO";
+
+                $campos["estado"] = "VINCULANDO";
+
+                $campos["usuario_id"] =
+                    $this->usuarioOperador;
+
+                $campos["solicitud_id"] = substr(
+                    hash(
+                        "sha256",
+                        "orden-compra:" .
+                        $this->corpId . ":" . $id
+                    ),
+                    0,
+                    32
+                );
+
+                $campos["huella"] = hash(
+                    "sha256",
+                    json_encode(
+                        $campos,
+                        JSON_UNESCAPED_UNICODE |
+                        JSON_THROW_ON_ERROR
+                    )
+                );
+
+                // PREPARAR COLUMNAS
+
+                $nombres = implode(
+                    ",",
+                    array_map(
+                        static fn($campo) =>
+                            "`" . $campo . "`",
+                        array_keys($campos)
+                    )
+                );
+
+                $marcas = implode(
+                    ",",
+                    array_fill(
+                        0,
+                        count($campos),
+                        "?"
+                    )
+                );
+
+                // REGISTRAR COMPRA SI LA ORDEN NO HA CAMBIADO
+
+                try {
+
+                    $stmt = $this->ejecutar(
+                        "INSERT INTO compras_inventario (
+                            " . $nombres . "
+                         )
+
+                         SELECT " . $marcas . "
+
+                         FROM ordenes_compra o
+
+                         WHERE o.corp_id = ?
+                           AND o.id = ?
+                           AND o.version = ?
+                           AND o.eliminado = 0
+                           AND o.estado IN (
+                               'REGISTRADA',
+                               'AUTORIZADA',
+                               'ENVIADA'
+                           )",
+
+                        array_merge(
+                            array_values($campos),
+                            [
+                                $this->corpId,
+                                $id,
+                                $version
+                            ]
+                        )
+                    );
+
+                    $duplicada = $stmt->affected_rows !== 1;
+
+                    $stmt->close();
+
+                } catch (mysqli_sql_exception $e) {
+
+                    if ((int)$e->getCode() !== 1062) {
+
+                        throw $e;
+
+                    }
+
+                    $duplicada = true;
+
+                }
+
+                // RECUPERAR Y FINALIZAR LA COMPRA
+
+                $compra = $this->compraVinculadaOrden($id);
+
+                if (!$compra) {
+
+                    throw new UnexpectedValueException(
+                        "La orden cambió o no fue posible generar la compra."
+                    );
+
+                }
+
+            }
+
+            return [
+
+                "orden_id" => $id,
+
+                "compra_id" => (int)$compra["id"],
+
+                "folio" => $compra["folio"],
+
+                "estado" => $compra["estado"],
+
+                "duplicada" => $duplicada
+
+            ];
+
+        }, "Compra de inventario generada correctamente.");
+
+    }
+
     // ========================================================
     // PREPARAR LA ORDEN DE COMPRA
     // ========================================================
 
-    private function prepararOrden(array $data, bool $guardar = true): array {
+    private function prepararOrden(
+        array $data,
+        bool $guardar = true,
+        bool $inventario = false
+    ): array {
 
         $proveedor = $this->entero(
     $data["proveedor_id"] ?? 0,
@@ -2008,9 +2521,20 @@ if ($presupuestoEntrada !== null) {
 
         ];
 
+        if ($inventario) {
+
+            $items = $this->prepararPartidasInventario(
+                $items
+            );
+
+        }
+
         $campos = array_merge(
             $campos,
-            $this->codificarPartidas($items)
+            $this->codificarPartidas(
+                $items,
+                $inventario
+            )
         );
 
         return [
@@ -2021,13 +2545,42 @@ if ($presupuestoEntrada !== null) {
 
     }
 
-    // ========================================================
-    // CARGAR UNA ORDEN Y SUS PARTIDAS
-    // ========================================================
+    private function cargarOrden(
+        int $id,
+        bool $inventario = false
+    ): array {
 
-    private function cargarOrden(int $id): array {
+        $tabla = $inventario
+            ? "compras_inventario"
+            : "ordenes_compra";
+
+        $camposVinculo = $inventario
+
+            ? "NULL AS compra_id,
+               NULL AS compra_folio,
+               NULL AS compra_estado,
+               0 AS tiene_compras,
+               0 AS tiene_compras_activas"
+
+            : "ci.id AS compra_id,
+               ci.folio AS compra_folio,
+               ci.estado AS compra_estado,
+               (ci.id IS NOT NULL) AS tiene_compras,
+               (
+                   ci.id IS NOT NULL
+                   AND ci.estado <> 'CANCELADA'
+               ) AS tiene_compras_activas";
+
+        $joinVinculo = $inventario
+
+            ? ""
+
+            : " LEFT JOIN compras_inventario ci
+                   ON ci.corp_id = o.corp_id
+                  AND ci.orden_compra_id = o.id ";
 
         $orden = $this->fila(
+
             "SELECT o.*,
 
                     s.name AS proveedor,
@@ -2036,9 +2589,9 @@ if ($presupuestoEntrada !== null) {
                     s.rfc AS proveedor_rfc,
                     s.address AS proveedor_direccion,
                     s.contact_name AS proveedor_contacto,
-                   s.phone_number AS proveedor_telefono,
-s.mobile_number AS proveedor_movil,
-s.email AS proveedor_correo,
+                    s.phone_number AS proveedor_telefono,
+                    s.mobile_number AS proveedor_movil,
+                    s.email AS proveedor_correo,
 
                     a.nombre AS almacen,
 
@@ -2048,22 +2601,9 @@ s.email AS proveedor_correo,
                         c.apellidos
                     ) AS comprador,
 
-                                        EXISTS (
-                        SELECT 1
-                        FROM compras_inventario ci
-                        WHERE ci.corp_id = o.corp_id
-                          AND ci.orden_compra_id = o.id
-                    ) AS tiene_compras,
+                    " . $camposVinculo . "
 
-                    EXISTS (
-                        SELECT 1
-                        FROM compras_inventario ci
-                        WHERE ci.corp_id = o.corp_id
-                          AND ci.orden_compra_id = o.id
-                          AND ci.estado <> 'CANCELADA'
-                    ) AS tiene_compras_activas
-
-             FROM ordenes_compra o
+             FROM " . $tabla . " o
 
              LEFT JOIN suppliers s
                 ON s.corp_id = o.corp_id
@@ -2077,6 +2617,8 @@ s.email AS proveedor_correo,
                 ON c.corp_id = o.corp_id
                AND c.id = o.comprador_id
 
+             " . $joinVinculo . "
+
              WHERE o.corp_id = ?
                AND o.id = ?
                AND o.eliminado = 0
@@ -2084,6 +2626,7 @@ s.email AS proveedor_correo,
              LIMIT 1",
 
             [$this->corpId, $id]
+
         );
 
         if (!$orden) {
@@ -2097,7 +2640,16 @@ s.email AS proveedor_correo,
         $items = [];
         $cantidad = null;
 
-        foreach (self::CAMPOS_PARTIDAS as $campo) {
+        $columnas = $inventario
+
+            ? array_merge(
+                self::CAMPOS_PARTIDAS,
+                self::CAMPOS_PARTIDAS_COMPRA
+            )
+
+            : self::CAMPOS_PARTIDAS;
+
+        foreach ($columnas as $campo) {
 
             if (!array_key_exists($campo, $orden)) {
 
@@ -2168,7 +2720,9 @@ s.email AS proveedor_correo,
                     "id_presentacion",
                     "es_flete",
                     "iva_incluido",
-                    "ieps_incluido"
+                    "ieps_incluido",
+                    "partida_orden",
+                    "afecta_inventario",
 
                 ], true)) {
 
@@ -2185,6 +2739,7 @@ s.email AS proveedor_correo,
                 $items[$i][$campo] = $valor;
 
             }
+            
 
             unset($orden[$campo]);
 
@@ -2209,7 +2764,7 @@ $orden["tipo_pago_nombre"] =
         : "Pago en una sola exhibición";
 
         $orden["folio"] = $orden["folio"]
-            ?: $this->folioOrden($id);
+            ?: $this->folioOrden($id, $inventario);
 
         $orden["items"] = $items;
 
@@ -2236,6 +2791,58 @@ $orden["tipo_pago_nombre"] =
     true
 ) && !(int)$orden["tiene_compras_activas"];
 
+
+        $orden["puede_cerrar"] = (
+
+            $orden["compra_estado"] === "VINCULANDO"
+
+            ||
+
+            (
+                in_array(
+                    $orden["estado"],
+                    [
+                        "REGISTRADA",
+                        "AUTORIZADA",
+                        "ENVIADA"
+                    ],
+                    true
+                ) &&
+                !(int)$orden["tiene_compras"]
+            )
+
+        );
+
+                $orden["tipo_operacion"] = $inventario
+            ? "compras_inventario"
+            : "ordenes_compra";
+
+        $orden["puede_recibir"] = false;
+
+        if ($inventario) {
+
+            $orden["fecha_emision"] =
+                $orden["fecha_alta"];
+
+            $orden["puede_editar"] = false;
+
+            $orden["puede_cancelar"] = false;
+
+            $orden["puede_cerrar"] = false;
+
+            $orden["puede_recibir"] = in_array(
+                $orden["estado"],
+                ["EN_TRANSITO", "PARCIAL"],
+                true
+            );
+
+        }
+
+        $orden["compra_id"] = $orden["compra_id"] !== null
+
+            ? (int)$orden["compra_id"]
+
+            : null;
         unset(
             $orden["solicitud_id"],
             $orden["huella"]
@@ -2246,49 +2853,79 @@ $orden["tipo_pago_nombre"] =
     }
 
     public function getOrdenCompra(
-        array $data = []
+        array $data = [],
+        bool $inventario = false
     ): array {
 
-        return $this->operacion(function () use ($data): array {
+        return $this->operacion(
+            function () use ($data, $inventario): array {
 
-            $id = $this->entero(
-                $data["id"] ?? 0,
-                "id",
-                1
-            );
+                $id = $this->entero(
+                    $data["id"] ?? 0,
+                    "id",
+                    1
+                );
 
-            return $this->cargarOrden($id);
+                return $this->cargarOrden(
+                    $id,
+                    $inventario
+                );
 
-        }, "Orden de compra consultada correctamente.");
+            },
+
+            $inventario
+                ? "Compra de inventario consultada correctamente."
+                : "Orden de compra consultada correctamente."
+
+        );
 
     }
 
-    // ========================================================
-    // LISTADO DE ÓRDENES DE COMPRA
-    // ========================================================
-
     public function getOrdenesCompra(
-        array $data = []
+        array $data = [],
+        bool $inventario = false
     ): array {
 
-        return $this->operacion(function () use ($data): array {
+        return $this->operacion(function () use (
+            $data,
+            $inventario
+        ): array {
+
+            $tabla = $inventario
+                ? "compras_inventario"
+                : "ordenes_compra";
 
             $buscar = $this->texto($data, "buscar", 100) ?? "";
             $estado = $this->texto($data, "estado", 20) ?? "TODAS";
 
-            if (!in_array($estado, [
+                        $estados = $inventario
 
-    "TODAS",
-    "REGISTRADA",
-    "BORRADOR",
-    "PENDIENTE",
-    "AUTORIZADA",
-    "ENVIADA",
-    "RECHAZADA",
-    "CERRADA",
-    "CANCELADA"
+                ? [
+                    "TODAS",
+                    "BORRADOR",
+                    "PENDIENTE",
+                    "VINCULANDO",
+                    "EN_TRANSITO",
+                    "PARCIAL",
+                    "APLICANDO",
+                    "APLICADA",
+                    "CANCELANDO",
+                    "CANCELADA"
+                ]
 
-], true)) {
+                : [
+                    "TODAS",
+                    "REGISTRADA",
+                    "BORRADOR",
+                    "PENDIENTE",
+                    "AUTORIZADA",
+                    "ENVIADA",
+                    "RECHAZADA",
+                    "CERRADA",
+                    "CANCELADA"
+                ];
+
+            if (!in_array($estado, $estados, true)) {
 
                 throw new InvalidArgumentException(
                     "Selecciona un estado válido."
@@ -2328,7 +2965,7 @@ $orden["tipo_pago_nombre"] =
 
             }
 
-            $from = " FROM ordenes_compra o
+            $from = " FROM " . $tabla . " o
 
                       LEFT JOIN suppliers s
                         ON s.corp_id = o.corp_id
@@ -2402,41 +3039,66 @@ $orden["tipo_pago_nombre"] =
 
             $offset = ($pagina - 1) * $limite;
 
+                        $camposOperacion = $inventario
+
+                ? "o.fecha_alta AS fecha_emision,
+                   o.destino,
+                   o.orden_compra_id,
+                   0 AS puede_editar"
+
+                : "o.fecha_emision,
+                   NULL AS destino,
+                   NULL AS orden_compra_id,
+
+                   (
+                       o.estado IN (
+                           'REGISTRADA',
+                           'BORRADOR',
+                           'PENDIENTE'
+                       )
+
+                       AND NOT EXISTS (
+
+                           SELECT 1
+                           FROM compras_inventario ci
+                           WHERE ci.corp_id = o.corp_id
+                             AND ci.orden_compra_id = o.id
+
+                       )
+
+                   ) AS puede_editar";
+
             $ordenes = $this->filas(
 
-                "SELECT o.id, o.folio,
+                "SELECT o.id,
+                        o.folio,
                         o.proveedor_id,
                         o.almacen_id,
-                        o.titulo, o.referencia,
-                        o.moneda, o.subtotal,
-                        o.total, o.estado,
+                        o.titulo,
+                        o.referencia,
+                        o.moneda,
+                        o.subtotal,
+                        o.total,
+                        o.estado,
                         o.version,
                         o.fecha_alta,
                         o.fecha_edicion,
-                        o.fecha_emision,
                         o.fecha_entrega_estimada,
 
-                                                s.name AS proveedor,
+                        s.name AS proveedor,
                         a.nombre AS almacen,
 
-                        (
-                           o.estado IN ('REGISTRADA','BORRADOR','PENDIENTE')
-
-                            AND NOT EXISTS (
-                                SELECT 1
-                                FROM compras_inventario ci
-                                WHERE ci.corp_id = o.corp_id
-                                  AND ci.orden_compra_id = o.id
-                            )
-
-                        ) AS puede_editar" .
+                        " . $camposOperacion .
 
                 $from . $where .
 
                 " ORDER BY o.fecha_alta DESC, o.id DESC
                   LIMIT ? OFFSET ?",
 
-                array_merge($params, [$limite, $offset]),
+                array_merge(
+                    $params,
+                    [$limite, $offset]
+                ),
 
                 str_repeat("s", count($params)) . "ii"
 
@@ -2448,7 +3110,11 @@ $orden["tipo_pago_nombre"] =
                 $orden["version"] = (int)$orden["version"];
 
                 $orden["folio"] = $orden["folio"]
-                    ?: $this->folioOrden($orden["id"]);
+
+                    ?: $this->folioOrden(
+                        $orden["id"],
+                        $inventario
+                    );
 
             }
 
@@ -2462,30 +3128,40 @@ $orden["tipo_pago_nombre"] =
                 "limite"
             );
 
-        }, "Órdenes de compra consultadas correctamente.");
+        }, $inventario
+            ? "Compras de inventario consultadas correctamente."
+            : "Órdenes de compra consultadas correctamente."
+        );
 
     }
 
-    // ========================================================
-    // RECUPERAR UNA SOLICITUD PARA EVITAR DUPLICIDADES
-    // ========================================================
-
     private function recuperarSolicitud(
         string $token,
-        string $huella
+        string $huella,
+        bool $inventario = false
     ): ?array {
 
+        $tabla = $inventario
+            ? "compras_inventario"
+            : "ordenes_compra";
+
         $registro = $this->fila(
-            "SELECT id, folio, huella, eliminado
-             FROM ordenes_compra
+            "SELECT id,
+                    folio,
+                    huella,
+                    eliminado
+             FROM " . $tabla . "
              WHERE corp_id = ?
                AND solicitud_id = ?
              LIMIT 1",
+
             [$this->corpId, $token]
         );
 
         if (!$registro) {
+
             return null;
+
         }
 
         if (
@@ -2494,7 +3170,7 @@ $orden["tipo_pago_nombre"] =
         ) {
 
             throw new UnexpectedValueException(
-                "La solicitud pertenece a otra orden."
+                "La solicitud pertenece a otra operación."
             );
 
         }
@@ -2503,25 +3179,31 @@ $orden["tipo_pago_nombre"] =
 
         if ($registro["folio"] === null) {
 
-            $stmt = $this->ejecutar(
-                "UPDATE ordenes_compra
+            $this->ejecutar(
+                "UPDATE " . $tabla . "
                  SET folio = ?
                  WHERE corp_id = ?
                    AND id = ?
                    AND eliminado = 0
                    AND folio IS NULL",
+
                 [
-                    $this->folioOrden($id),
+                    $this->folioOrden(
+                        $id,
+                        $inventario
+                    ),
                     $this->corpId,
                     $id
                 ]
-            );
 
-            $stmt->close();
+            )->close();
 
         }
 
-        return $this->cargarOrden($id);
+        return $this->cargarOrden(
+            $id,
+            $inventario
+        );
 
     }
 
@@ -2531,13 +3213,23 @@ $orden["tipo_pago_nombre"] =
 
     public function guardarOrdenCompra(
         array $data = [],
-        bool $guardar = true
+        bool $guardar = true,
+        bool $inventario = false
     ): array {
+
+        $documento = $inventario
+            ? "Compra de inventario"
+            : "Orden de compra";
 
         $json = $this->operacion(function () use (
             $data,
-            $guardar
+            $guardar,
+            $inventario
         ): array {
+
+            $tabla = $inventario
+                ? "compras_inventario"
+                : "ordenes_compra";
 
             $entrada = $data["orden"] ?? "";
 
@@ -2567,6 +3259,13 @@ $orden["tipo_pago_nombre"] =
             $id = $this->entero($datos["id"] ?? 0, "id");
 
             $edicion = $id > 0;
+            if ($inventario && $edicion) {
+
+                throw new UnexpectedValueException(
+                    "La compra registrada todavía no admite edición."
+                );
+
+            }
             $anterior = null;
             $duplicada = false;
 
@@ -2595,7 +3294,8 @@ $orden["tipo_pago_nombre"] =
 
                 $registro = $this->recuperarSolicitud(
                     $token,
-                    $huella
+                    $huella,
+                    $inventario
                 );
 
                 if ($registro) {
@@ -2635,30 +3335,91 @@ $orden["tipo_pago_nombre"] =
 
             }
 
-            // REGISTRAR DIRECTAMENTE LA ORDEN
+            // DETERMINAR ESTADO DE LA OPERACIÓN
 
-$estado = $this->texto(
-    $datos,
-    "estado",
-    20
-) ?? "REGISTRADA";
+            $estadoEntrada = $this->texto(
+                $datos,
+                "estado",
+                20
+            ) ?? "REGISTRADA";
 
-if ($estado !== "REGISTRADA") {
+            $destino = null;
 
-    throw new InvalidArgumentException(
-        "El estado de registro no es válido."
-    );
+            if ($inventario) {
 
-}
+                $destino = $this->texto(
+                    $datos,
+                    "destino",
+                    10
+                ) ?? "TRANSITO";
+
+                if (!in_array(
+                    $destino,
+                    ["TRANSITO", "ALMACEN"],
+                    true
+                )) {
+
+                    throw new InvalidArgumentException(
+                        "Selecciona un destino válido."
+                    );
+
+                }
+
+                if ($destino === "ALMACEN") {
+
+                    throw new UnexpectedValueException(
+                        "La recepción directa en almacén aún no está disponible."
+                    );
+
+                }
+
+                if (!in_array(
+                    $estadoEntrada,
+                    ["REGISTRADA", "EN_TRANSITO"],
+                    true
+                )) {
+
+                    throw new InvalidArgumentException(
+                        "El estado de la compra no es válido."
+                    );
+
+                }
+
+                $estado = "EN_TRANSITO";
+
+            } else {
+
+                if ($estadoEntrada !== "REGISTRADA") {
+
+                    throw new InvalidArgumentException(
+                        "El estado de registro no es válido."
+                    );
+
+                }
+
+                $estado = "REGISTRADA";
+
+            }
+
+            // PREPARAR CÁLCULO Y PARTIDAS
 
             $calculo = $this->prepararOrden(
-    $datos,
-    $guardar
-);
+                $datos,
+                $guardar,
+                $inventario
+            );
 
             $campos = $calculo["campos"];
 
             $campos["estado"] = $estado;
+
+            if ($inventario) {
+
+                $campos["destino"] = $destino;
+
+                $campos["orden_compra_id"] = null;
+
+            }
 
             $huellaCalculo = hash(
                 "sha256",
@@ -2746,11 +3507,11 @@ if (
 
                 $campos["fecha_edicion"] = $ahora;
 
-                if (empty($anterior["fecha_emision"])) {
+                                if (empty($anterior["fecha_emision"])) {
 
-    $campos["fecha_emision"] = $ahora;
+                    $campos["fecha_emision"] = $ahora;
 
-}
+                }
 
                 $asignaciones = implode(
                     ",",
@@ -2809,7 +3570,11 @@ if (
 
                 $campos["fecha_alta"] = $ahora;
 
-               $campos["fecha_emision"] = $ahora;
+                if (!$inventario) {
+
+                    $campos["fecha_emision"] = $ahora;
+
+                }
 
                 $campos["solicitud_id"] = $token;
                 $campos["huella"] = $huella;
@@ -2830,7 +3595,7 @@ if (
                 try {
 
                     $stmt = $this->ejecutar(
-                        "INSERT INTO ordenes_compra (" .
+                        "INSERT INTO " . $tabla . " (" .
                             $columnas .
                         ") VALUES (" . $marcas . ")",
 
@@ -2851,7 +3616,8 @@ if (
 
                 $resultado = $this->recuperarSolicitud(
                     $token,
-                    $huella
+                    $huella,
+                    $inventario
                 );
 
                 if (!$resultado) {
@@ -2870,24 +3636,31 @@ if (
 
             return $resultado;
 
-        }, $guardar
-            ? "Orden de compra guardada correctamente."
-            : "Orden de compra calculada correctamente."
+                }, $guardar
+
+            ? $documento . " guardada correctamente."
+
+            : $documento . " calculada correctamente."
+
         );
 
         if ($guardar && $json["status"] === "ok") {
 
             if (!empty($json["results"]["duplicada"])) {
 
-                $json["answer"] = "La orden ya estaba registrada.";
+                $json["answer"] =
+                    "El registro ya existía.";
 
             } elseif (!empty($json["results"]["editada"])) {
 
-                $json["answer"] = "Orden de compra actualizada correctamente.";
+                $json["answer"] =
+                    $documento . " actualizada correctamente.";
 
             } else {
 
-                $json["answer"] = "Orden de compra registrada correctamente.";
+                $json["answer"] =
+                    $documento . " registrada correctamente.";
+
                 $json["code"] = 201;
 
             }

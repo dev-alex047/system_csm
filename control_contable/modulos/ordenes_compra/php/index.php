@@ -45,16 +45,66 @@ if (
 // VALIDAR EL ACCESO DESDE EL CONSTRUCTOR
 
 try {
-
-    $consultas = new consultas(
-        $_POST["tokenColaborador"]
-    );
-
+    $consultas = new consultas($_POST["tokenColaborador"]);
 } catch (Throwable $e) {
 
     $response = consultas::respuestaError($e);
 
     http_response_code($response["code"]);
+
+    print json_encode($response, JSON_UNESCAPED_UNICODE);
+
+    exit;
+
+}
+
+// RECIBIR LA ACCIÓN
+
+$action = is_string($_POST["action"] ?? null) ? trim($_POST["action"]) : "";
+
+// IDENTIFICAR EL TIPO DE OPERACIÓN
+
+$tipoOperacion = $_POST["tipo_operacion"] ?? "ordenes_compra";
+
+if (!is_string($tipoOperacion) || !in_array($tipoOperacion, ["ordenes_compra", "compras_inventario"], true)) {
+
+    $response["status"] = "warning";
+    $response["answer"] = "Tipo de operación no válido.";
+    $response["code"] = 400;
+
+    http_response_code(400);
+
+    print json_encode($response, JSON_UNESCAPED_UNICODE);
+
+    exit;
+}
+
+$inventario = $tipoOperacion === "compras_inventario";
+
+// ACCIONES DISPONIBLES PARA COMPRAS DE INVENTARIO
+
+if (
+    $inventario &&
+    !in_array(
+        $action,
+        [
+            "getContextoOrdenCompra",
+            "buscarProductosOrdenCompra",
+            "getPresentacionesCompra",
+            "getOrdenesCompra",
+            "getOrdenCompra",
+            "calcularOrdenCompra",
+            "guardarOrdenCompra"
+        ],
+        true
+    )
+) {
+
+    $response["status"] = "warning";
+    $response["answer"] = "La acción no está disponible para compras de inventario.";
+    $response["code"] = 501;
+
+    http_response_code(501);
 
     print json_encode(
         $response,
@@ -64,11 +114,6 @@ try {
     exit;
 
 }
-
-// RECIBIR LA ACCIÓN
-
-$action = is_string($_POST["action"] ?? null)
-    ? trim($_POST["action"]) : "";
 
 switch ($action) {
 
@@ -91,35 +136,58 @@ switch ($action) {
         $response = $consultas->getPresentacionesCompra($_POST);
         break;
 
-    // CONSULTAR ÓRDENES DE COMPRA
+    // CONSULTAR REGISTROS
 
     case "getOrdenesCompra":
 
-        $response = $consultas->getOrdenesCompra($_POST);
+        $response = $consultas->getOrdenesCompra(
+            $_POST,
+            $inventario
+        );
+
         break;
 
     case "getOrdenCompra":
 
-        $response = $consultas->getOrdenCompra($_POST);
+        $response = $consultas->getOrdenCompra(
+            $_POST,
+            $inventario
+        );
+
         break;
 
-    // CALCULAR, REGISTRAR Y EDITAR
+    // CALCULAR Y REGISTRAR
 
     case "calcularOrdenCompra":
 
-        $response = $consultas->guardarOrdenCompra($_POST, false);
+        $response = $consultas->guardarOrdenCompra(
+            $_POST,
+            false,
+            $inventario
+        );
+
         break;
 
     case "guardarOrdenCompra":
 
-        $response = $consultas->guardarOrdenCompra($_POST);
+        $response = $consultas->guardarOrdenCompra(
+            $_POST,
+            true,
+            $inventario
+        );
+
         break;
 
     // ESTADOS Y AUTORIZACIONES
 
-    case "cambiarEstadoOrdenCompra":
+     case "cambiarEstadoOrdenCompra":
 
         $response = $consultas->cambiarEstadoOrdenCompra($_POST);
+        break;
+
+    case "cerrarOrdenCompra":
+
+        $response = $consultas->cerrarOrdenCompra($_POST);
         break;
 
     // DOCUMENTOS PDF

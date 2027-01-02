@@ -3,6 +3,37 @@
 const OC_API = "./php/index.php";
 const OC_LOGIN = "../../php/login.php";
 const OC_PAGINA_LOGIN = "../../login.html";
+// TIPO DE OPERACIÓN DEL MÓDULO
+
+const OC_TIPO_OPERACION = new URLSearchParams(
+    window.location.search
+).get("tipo_operacion") === "compras_inventario"
+    ? "compras_inventario"
+    : "ordenes_compra";
+
+const OC_ES_INVENTARIO =
+    OC_TIPO_OPERACION === "compras_inventario";
+
+// GENERAR RUTAS DEL MÓDULO
+
+function ocRuta(pagina, id = 0) {
+
+    const parametros = new URLSearchParams();
+
+    parametros.set(
+        "tipo_operacion",
+        OC_TIPO_OPERACION
+    );
+
+    if (Number.isInteger(Number(id)) && Number(id) > 0) {
+
+        parametros.set("id", Number(id));
+
+    }
+
+    return pagina + "?" + parametros.toString();
+
+}
 
 
 // VALIDAR SESIÓN DEL COLABORADOR
@@ -87,6 +118,7 @@ function ocAjax(
 
     const parametros = $.extend({}, datos || {}, {
         action: action,
+        tipo_operacion: OC_TIPO_OPERACION,
         tokenColaborador: window.CSM_TOKEN
     });
 
@@ -306,9 +338,9 @@ function ocEstado(estado) {
 
     const estados = {
         REGISTRADA: {
-    nombre: "Registrada",
-    clase: "success"
-},
+            nombre: "Registrada",
+            clase: "success"
+        },
         BORRADOR: {
             nombre: "Borrador",
             clase: "secondary"
@@ -344,7 +376,27 @@ function ocEstado(estado) {
         CANCELADA: {
             nombre: "Cancelada",
             clase: "danger"
-        }
+        },
+        EN_TRANSITO: {
+            nombre: "En tránsito",
+            clase: "warning"
+        },
+        VINCULANDO: {
+            nombre: "Generando compra",
+            clase: "secondary"
+        },
+        APLICANDO: {
+            nombre: "Procesando recepción",
+            clase: "info"
+        },
+        APLICADA: {
+            nombre: "Recibida",
+            clase: "success"
+        },
+        CANCELANDO: {
+            nombre: "Procesando cancelación",
+            clase: "warning"
+        },
     };
 
     const actual = estados[estado] || {

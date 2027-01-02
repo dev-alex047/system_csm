@@ -25,6 +25,35 @@ const ocListado = {
 // INICIALIZACIÓN
 
 $(document).ready(function() {
+    if (OC_ES_INVENTARIO) {
+
+        document.title = "Compras de inventario | SM Corp";
+
+        $(".oc-page-header .oc-heading")
+            .text("Compras de inventario");
+
+        $("#ocNuevoRegistro").html(`
+            <i class="bi bi-plus-lg me-1"></i>
+            Nueva compra
+        `);
+
+        $("#ocEstado").html(`
+            <option value="TODAS">Todas</option>
+            <option value="EN_TRANSITO">En tránsito</option>
+            <option value="PARCIAL">Recepción parcial</option>
+            <option value="APLICADA">Recibidas</option>
+            <option value="CANCELADA">Canceladas</option>
+        `);
+
+        $("#ocVerPdf")
+            .prop("hidden", true)
+            .addClass("d-none");
+
+        $(".oc-table-listado thead th")
+            .first()
+            .text("Compra");
+
+    }
     ocEventosListado();
 
     $("#ocFiltros").prop("disabled", true);
@@ -34,6 +63,8 @@ $(document).ready(function() {
         ocCargarContextoListado();
 
     });
+
+    $("#ocNuevoRegistro").attr("href", ocRuta("set.html"));
 
 });
 
@@ -316,7 +347,7 @@ function ocCargarContextoListado() {
                 history.replaceState(
                     null,
                     "",
-                    window.location.pathname
+                    ocRuta("get.html")
                 );
 
             }
@@ -417,7 +448,11 @@ function ocConsultarOrdenes() {
             <td colspan="${columnas}" class="text-center py-5">
                 <div class="spinner-border text-success mb-2"></div>
                 <div class="text-body-secondary">
-                    Consultando órdenes de compra...
+                                        Consultando ${
+                        OC_ES_INVENTARIO
+                            ? "compras de inventario"
+                            : "órdenes de compra"
+                    }...
                 </div>
             </td>
         </tr>
@@ -447,7 +482,7 @@ function ocConsultarOrdenes() {
 
             $("#ocContador").text(
                 Number(r.total || 0).toLocaleString("es-MX") +
-                " órdenes"
+                (OC_ES_INVENTARIO ? " compras" : " órdenes")
             );
 
             $("#ocPaginaTexto").text(
@@ -495,7 +530,6 @@ function ocConsultarOrdenes() {
 
 }
 
-
 // RENDERIZAR RESULTADOS DEL LISTADO
 
 function ocRenderizarOrdenes(ordenes) {
@@ -511,17 +545,32 @@ function ocRenderizarOrdenes(ordenes) {
                     <i class="bi bi-clipboard display-5 text-body-tertiary"></i>
 
                     <h6 class="mt-3 mb-1">
-                        No encontramos órdenes de compra
+                        ${
+                            OC_ES_INVENTARIO
+                                ? "No encontramos compras de inventario"
+                                : "No encontramos órdenes de compra"
+                        }
                     </h6>
 
                     <p class="text-body-secondary small mb-3">
-                        Cambia los filtros o registra una nueva orden.
+                        Cambia los filtros o registra ${
+                            OC_ES_INVENTARIO
+                                ? "una nueva compra."
+                                : "una nueva orden."
+                        }
                     </p>
 
-                    <a href="set.html"
+                    <a href="${ocRuta("set.html")}"
                        class="btn btn-success btn-sm">
+
                         <i class="bi bi-plus-lg me-1"></i>
-                        Nueva orden
+
+                        ${
+                            OC_ES_INVENTARIO
+                                ? "Nueva compra"
+                                : "Nueva orden"
+                        }
+
                     </a>
                 </td>
             </tr>
@@ -595,7 +644,7 @@ function ocRenderizarOrdenes(ordenes) {
                         ${
                             Number(orden.puede_editar) === 1
                                 ? `
-                                    <a href="set.html?id=${id}"
+                                    <a href="${ocRuta("set.html", id)}"
                                        class="btn btn-sm btn-outline-success"
                                        title="Editar orden">
                                         <i class="bi bi-pencil"></i>
@@ -635,7 +684,13 @@ function ocConsultarDetalle(id) {
 
     ocLimpiarAviso("#ocDetalleAviso");
 
-    $("#ocDetalleTitulo").text("Orden de compra");
+        $("#ocDetalleTitulo").text(
+
+        OC_ES_INVENTARIO
+            ? "Compra de inventario"
+            : "Orden de compra"
+
+    );
     $("#ocDetalleEstado").empty();
     $("#ocAccionesEstado").empty();
 
@@ -1012,7 +1067,7 @@ ${orden.condicion_pago === "CREDITO" ? `
     `);
 
     $("#ocEditar")
-        .attr("href", "set.html?id=" + Number(orden.id))
+        .attr("href", ocRuta("set.html", Number(orden.id)))
         .prop("hidden", !orden.puede_editar)
         .toggleClass("d-none", !orden.puede_editar);
 
@@ -1028,36 +1083,80 @@ function ocRenderizarAccionesEstado(orden) {
 
     let html = "";
 
-    // ENVÍO AL PROVEEDOR TEMPORALMENTE DESACTIVADO
+    // ACCIONES DE COMPRAS DE INVENTARIO
 
-    /*
-    if ([
-        "REGISTRADA",
-        "AUTORIZADA",
-        "ENVIADA"
-    ].includes(orden.estado)) {
+    if (OC_ES_INVENTARIO) {
+
+        if (orden.puede_recibir) {
+
+            html += `
+                <div class="alert alert-info mb-0">
+
+                    <i class="bi bi-truck me-2"></i>
+
+                    Esta compra está pendiente de recepción.
+
+                </div>
+            `;
+
+        }
+
+        $("#ocAccionesEstado").html(html);
+
+        return;
+
+    }
+
+    // CERRAR ORDEN Y GENERAR COMPRA
+
+    if (orden.puede_cerrar) {
 
         html += `
             <button type="button"
-                class="btn btn-oc"
-                data-compartir-orden>
+                    class="btn btn-oc"
+                    data-estado="CERRADA">
 
-                <i class="bi bi-send me-1"></i>
+                <i class="bi bi-check-circle me-1"></i>
 
-                Enviar al proveedor
+                ${
+                    orden.compra_estado === "VINCULANDO"
+                        ? "Continuar cierre"
+                        : "Cerrar y generar compra"
+                }
 
             </button>
         `;
 
+    } else if (orden.compra_id) {
+
+        html += `
+            <div class="alert alert-light border mb-2">
+
+                <i class="bi bi-link-45deg me-1"></i>
+
+                Compra vinculada:
+
+                <strong>
+                    ${ocEscapar(
+                        orden.compra_folio || orden.compra_id
+                    )}
+                </strong>
+
+                ${ocEstado(orden.compra_estado)}
+
+            </div>
+        `;
+
     }
-    */
+
+    // CANCELAR ORDEN
 
     if (orden.puede_cancelar) {
 
         html += `
             <button type="button"
-                class="btn btn-outline-danger"
-                data-estado="CANCELADA">
+                    class="btn btn-outline-danger"
+                    data-estado="CANCELADA">
 
                 <i class="bi bi-x-circle me-1"></i>
 
@@ -1097,7 +1196,18 @@ function ocPrepararCambioEstado(estado) {
         motivo: true,
         clase: "danger"
 
-    }
+    },
+    CERRADA: {
+
+        titulo: "Cerrar orden de compra",
+
+        mensaje: "Se generará una compra de inventario en tránsito. Las existencias no se modificarán hasta registrar la recepción.",
+
+        motivo: false,
+
+        clase: "success"
+
+    },
 
 };
 
@@ -1182,7 +1292,10 @@ function ocCambiarEstado() {
         .prop("disabled", true);
 
     const peticion = ocAjax(
-    "cambiarEstadoOrdenCompra",
+
+        estado === "CERRADA"
+            ? "cerrarOrdenCompra"
+            : "cambiarEstadoOrdenCompra",
     {
         id: orden.id,
         version: orden.version,
@@ -1193,6 +1306,18 @@ function ocCambiarEstado() {
 
         ocCerrarPdf();
         ocCerrarConfirmacion();
+
+        if (estado === "CERRADA") {
+
+            ocConsultarOrdenes();
+
+            ocConsultarDetalle(
+                Number(orden.id)
+            );
+
+            return;
+
+        }
 
         ocListado.orden = r;
 

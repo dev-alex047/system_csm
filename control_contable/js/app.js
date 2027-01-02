@@ -2057,25 +2057,13 @@ return $(this).data("submodulo") === activo;
 
 // CONTENIDO DE MÓDULOS
 function cargarContenidoModulo(modulo, submodulo, item) {
-        if (modulo === "compras") {
-
-        if (submodulo === "ordenes_compra") {
-
-            renderOrdenesCompra();
-
+    if (modulo === "compras") {
+        if (["ordenes_compra", "compras_inventario"].includes(submodulo)) {
+            renderOrdenesCompra(submodulo);
             return;
-
         }
-
-        if (submodulo === "compras_inventario") {
-
-            renderComprasInventarioPendiente();
-
-            return;
-
-        }
-
     }
+
     if (modulo === "almacenes") {
         renderAlmacenes(submodulo);
         return;
@@ -2125,11 +2113,24 @@ if (modulo === "ventas" && submodulo === "cotizador") {
 
 // ÓRDENES DE COMPRA
 
-// ÓRDENES DE COMPRA
-
-function renderOrdenesCompra() {
+function renderOrdenesCompra(
+    tipoOperacion = "ordenes_compra"
+) {
 
     if (!window.CSM_ES_ADMIN) return;
+
+    if (![
+        "ordenes_compra",
+        "compras_inventario"
+    ].includes(tipoOperacion)) {
+
+        return;
+
+    }
+
+    const titulo = tipoOperacion === "compras_inventario"
+        ? "Compras de inventario"
+        : "Órdenes de compra";
 
     $(".contenedor-principal")
         .addClass("contenedor-compras");
@@ -2140,8 +2141,8 @@ function renderOrdenesCompra() {
     $("#contenidoModulo").html(`
 
         <iframe id="iframeOrdenesCompra"
-                src="modulos/ordenes_compra/get.html"
-                title="Órdenes de compra">
+                src="modulos/ordenes_compra/get.html?tipo_operacion=${tipoOperacion}"
+                title="${titulo}">
         </iframe>
 
     `);
@@ -6470,14 +6471,14 @@ function getCajasVenta() {
 
         cajas.forEach(function(item) {
 
-            $select.append(
-                $("<option>", {
-                    value: String(item.id),
-                    text: item.name + " · Caja #" + item.id
-                })
-            );
+    $select.append(
+        $("<option>", {
+            value: String(item.id),
+            text: item.name
+        })
+    );
 
-        });
+});
 
         const cajaActual = String(venta.caja_id || "");
 
@@ -6491,11 +6492,15 @@ function getCajasVenta() {
             venta.caja_id = cajaActual;
 
         // SELECCIONAR LA PRIMERA CAJA POR DEFECTO
-        } else if (!cajaActual && !venta.tipoBloqueado) {
+        } else if (
+    !cajaActual &&
+    !venta.tipoBloqueado &&
+    cajas.length === 1
+) {
 
-            venta.caja_id = String(cajas[0].id);
+    venta.caja_id = String(cajas[0].id);
 
-        }
+}
 
         // NO CAMBIAR SILENCIOSAMENTE UNA CAJA ANTERIOR
         // QUE YA NO ESTÁ DISPONIBLE
